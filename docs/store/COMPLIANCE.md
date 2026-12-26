@@ -6,9 +6,9 @@ Checked on 25 December 2026 against [Apple's review guidelines](https://develope
 
 | App | Store | Answer |
 | --- | --- | --- |
-| iPhone and iPad | App Store | Technically ready to package |
+| iPhone and iPad | App Store | Packaged and signed, ready to upload |
 | Android phone | Google Play | Package ready to sign with a release key |
-| Mac | Mac App Store | No. Offer it as a notarized download, which keeps every feature |
+| Mac | Mac App Store | No. The notarized download is ready and keeps every feature |
 | Gym Monster helper | None | Stays a download. It presses buttons in another app, which stores restrict, and is installed over Wi-Fi |
 
 ## Speediance's permission
@@ -32,7 +32,7 @@ rule 2.1 wants Apple to agree to a demo mode first, and wants it to show every f
 | Says which health data it reads and where it goes, before asking | Fixed |
 | Privacy policy inside the app | Fixed |
 | Background microphone | Runs only while Hot Mic is on. Explain it in the review notes |
-| Signed for the store | Needs the paid Apple account |
+| Signed for the store | Pass. Version 1.1.0 signed with the App Store certificate, not uploaded |
 | Encryption question | Asked at upload. The app uses only Apple's built-in encryption; the account holder answers |
 
 ## Android phone
@@ -59,7 +59,7 @@ when the person installed Xcode themselves. Notarized downloads have no such rul
 | Works as before with the project folder beside it | Pass. It then uses the folder, its data, and the buttons that build from source |
 | Hardened runtime, every part signed | Fixed |
 | No folder names or email address from the build Mac inside | Fixed |
-| Developer ID signature and notarization | To do. Needs the account holder's certificate, then `macos-app/notarize.sh` |
+| Developer ID signature and notarization | Pass. Apple accepted version 1.2.0 on 25 December 2026. `macos-app/notarize.sh` does it for later versions |
 
 `adb` is Google's build, with its notices. Its source is Apache 2.0, but the Android SDK terms cover Google's ready-made copy, so read them before
 sharing the download.

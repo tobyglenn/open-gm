@@ -34,7 +34,8 @@ java -jar "$BUNDLETOOL" validate --bundle="$AAB" >/dev/null
 
 if [ -f "${OPENGM_UPLOAD_KEYSTORE:-}" ]; then
   jarsigner -keystore "$OPENGM_UPLOAD_KEYSTORE" "$AAB" "${OPENGM_UPLOAD_ALIAS:-upload}"
-  jarsigner -verify "$AAB" | grep -q "jar verified" || { echo "The signature did not check out." >&2; exit 1; }
+  CHECK="$(jarsigner -verify "$AAB" 2>&1 || true)"
+  [[ "$CHECK" == *"jar verified"* ]] || { echo "The signature did not check out." >&2; exit 1; }
   echo "Signed and ready to upload:"
 else
   echo "Not signed yet. Set OPENGM_UPLOAD_KEYSTORE to your upload key and run this again:"

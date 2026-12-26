@@ -31,6 +31,8 @@ put them in a file called `local.env`. For your own iPhone, put your developer t
 
 ---
 
+**Mac download:** get the newest version from [Releases](https://github.com/tobyglenn/open-gm/releases/latest). It needs an Apple silicon Mac with macOS 14 or later.
+
 ## Credit and Lineage
 
 Open Manager is built on earlier open-source work, and that code is part of this project. **[docs/CREDITS.md](docs/CREDITS.md) lists which files
