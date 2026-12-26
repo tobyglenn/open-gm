@@ -425,7 +425,17 @@ final class AppController: ObservableObject {
         guard !webServerRunning else { return }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: pythonBin)
-        proc.arguments = ["-c", "import app; app.app.run(debug=False, host='0.0.0.0', port=5001, use_reloader=False)"]
+        // The watcher ends it when OpenGM is gone, even after a crash. Otherwise it would hold the port and block the next start.
+        proc.arguments = ["-c", """
+        import os, threading, time
+        def watch():
+            while os.getppid() != 1:
+                time.sleep(1)
+            os._exit(0)
+        threading.Thread(target=watch, daemon=True).start()
+        import app
+        app.app.run(debug=False, host='0.0.0.0', port=5001, use_reloader=False)
+        """]
         proc.currentDirectoryURL = URL(fileURLWithPath: managerPath)
         proc.environment = ProcessInfo.processInfo.environment.merging(managerEnvironment) { $1 }
 
@@ -1215,7 +1225,7 @@ final class AppController: ObservableObject {
             // On an external drive with a BuildCache folder, keep the large build there.
             let parts = repoPath.split(separator: "/")
             let external = parts.count > 2 && parts[0] == "Volumes" ? "/Volumes/\(parts[1])/BuildCache" : ""
-            let out = FileManager.default.fileExists(atPath: external) ? "\(external)/opengm-ios-device"
+            let out = FileManager.default.fileExists(atPath: external) ? "\(external)/opengm-ios-device.noindex"  // ".noindex" keeps the build out of Spotlight
                 : FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("OpenGM/ios").path
             let (bCode, bOut) = await runCommand("/usr/bin/xcodebuild", ["-project", "mobile-ios/OpenGMVoice.xcodeproj", "-scheme", "OpenGMVoice", "-configuration", "Release",
                                                                         "-destination", "id=\(phone.id)", "-derivedDataPath", out, "-allowProvisioningUpdates", "-quiet", "build"], timeout: 900)
