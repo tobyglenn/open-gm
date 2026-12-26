@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Packs Open Manager, Python, adb and the Android apps into the Mac app, so it works without this project folder.
+# Usage: pack_standalone.sh <the app's Resources folder>. Needs uv (https://docs.astral.sh/uv/), which supplies Python.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RES="$1"
+if ! command -v uv >/dev/null; then
+  echo "uv is not installed, so this app will need the project folder beside it."; exit 0
+fi
+. "$ROOT/tools/build-env.sh"
+
+echo "Packing Open Manager..."
+mkdir -p "$RES/OpenManager/bridge" "$RES/android"
+for f in accounts adaptive_training api_client api_v1 app coach coach_claude community debug_routes gm_features gm_store history mcp_server muscles nearby_pairing services; do
+  cp "$ROOT/$f.py" "$RES/OpenManager/"
+done
+cp "$ROOT/bridge/gm_wifi_bridge.py" "$RES/OpenManager/bridge/"
+cp -R "$ROOT/templates" "$ROOT/contracts" "$RES/OpenManager/"
+mkdir "$RES/OpenManager/static"; cp "$ROOT"/static/*.js "$ROOT"/static/*.css "$RES/OpenManager/static/"  # not media_cache
+cp "$ROOT/LICENSE" "$ROOT/docs/CREDITS.md" "$RES/OpenManager/"
+
+echo "Packing Python..."
+uv python install 3.14 >/dev/null 2>&1 || true
+PY="$(uv python find --managed-python --no-project --resolve-links 3.14)"
+PYROOT="$(cd "$(dirname "$PY")/.." && pwd)"
+mkdir -p "$RES/python/bin" "$RES/python/lib"
+cp "$PYROOT/bin/python3.14" "$RES/python/bin/python3"
+rsync -a --exclude __pycache__ --exclude site-packages --exclude tkinter --exclude idlelib --exclude ensurepip --exclude turtledemo \
+  --exclude test --exclude "_tkinter*" --exclude "config-3.14*" --exclude EXTERNALLY-MANAGED --exclude "_sysconfig_vars*" --exclude build-details.json "$PYROOT/lib/python3.14" "$RES/python/lib/"
+uv pip install --quiet --python "$PY" --target "$RES/python/lib/python3.14/site-packages" --link-mode copy -r "$ROOT/requirements.txt"
+rm -rf "$RES/python/lib/python3.14/site-packages/bin"
+sed -i "" "s|$PYROOT|/python|g" "$RES/python/lib/python3.14/_sysconfigdata__darwin_darwin.py"
+# Compiled ahead of time, because nothing may be written inside a signed app.
+"$PY" -m compileall -q -f -s "$RES" --invalidation-mode unchecked-hash "$RES/python/lib/python3.14" "$RES/OpenManager" >/dev/null  # -s keeps this Mac's folder names out
+
+echo "Packing adb and the Android apps..."
+cp "$SDK/platform-tools/adb" "$RES/adb"
+cp "$SDK/platform-tools/NOTICE.txt" "$RES/adb-NOTICE.txt"
+for a in helper-android:open-gm-helper mobile-android:open-gm-voice; do
+  apk="$ROOT/${a%%:*}/build/${a##*:}-debug.apk"
+  [ -f "$apk" ] || bash "$ROOT/${a%%:*}/build_apk.sh" >/dev/null
+  cp "$apk" "$RES/android/${a##*:}.apk"
+done

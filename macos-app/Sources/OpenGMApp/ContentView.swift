@@ -266,7 +266,7 @@ struct OverviewView: View {
                         Spacer(minLength: 4)
                         HStack(spacing: 8) {
                             Button("Copy MCP Config") { ctrl.copyMCPConfig() }.buttonStyle(.borderedProminent).tint(MacTheme.blue)
-                            Button("Show in Finder") { ctrl.openInFinder(ctrl.repoPath) }.buttonStyle(.bordered)
+                            Button("Show in Finder") { ctrl.openMainFolder() }.buttonStyle(.bordered)
                         }
                     }
                 }
@@ -277,8 +277,8 @@ struct OverviewView: View {
                             ctrl.startMockServer()
                             ctrl.startWebManager()
                         }.buttonStyle(.borderedProminent).tint(MacTheme.green)
-                        Button("Rebuild Both APKs") { ctrl.rebuildAPKs() }.buttonStyle(.bordered).disabled(ctrl.isBusyADB)
-                        Button("Open APKs Folder") { ctrl.openInFinder("\(ctrl.repoPath)/helper-android/build") }.buttonStyle(.bordered)
+                        if ctrl.hasProject { Button("Rebuild Both APKs") { ctrl.rebuildAPKs() }.buttonStyle(.bordered).disabled(ctrl.isBusyADB) }
+                        Button("Open APKs Folder") { ctrl.openAPKFolder() }.buttonStyle(.bordered)
                         Spacer()
                     }
                 }
@@ -338,6 +338,7 @@ struct PairingView: View {
     private var currentStep: Int? { (1...5).first { !isDone($0) } }
 
     private var nextAction: String {
+        if ctrl.useMockTarget { return "The pretend Gym Monster is on. Stop it on the Overview page to go back to your real one." }
         switch currentStep {
         case 1: return "Open the settings on your Gym Monster."
         case 2: return "Pair this Mac with your Gym Monster."
@@ -1146,7 +1147,7 @@ struct LogsView: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(activeLog, forType: .string)
                 }.buttonStyle(.bordered)
-                Button("Open Project Folder") { ctrl.openInFinder(ctrl.repoPath) }.buttonStyle(.bordered)
+                Button(ctrl.hasProject ? "Open Project Folder" : "Open Data Folder") { ctrl.openMainFolder() }.buttonStyle(.bordered)
             }
 
             Picker("", selection: $logTab) {

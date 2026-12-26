@@ -70,6 +70,8 @@ else:
     current_dir = app.root_path
     
 CACHE_ROOT = os.path.join(current_dir, 'static', 'media_cache')
+if os.environ.get("OPENGM_DATA_DIR"):  # the program's own folder may be read-only, as it is inside the Mac app
+    CACHE_ROOT = os.path.join(accounts.data_dir(), 'media_cache')
 
 def get_cache_path(url):
     """Determines local path and subfolder based on URL extension."""

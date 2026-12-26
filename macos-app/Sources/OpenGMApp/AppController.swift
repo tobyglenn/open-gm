@@ -158,15 +158,39 @@ final class AppController: ObservableObject {
         HelperClient(host: activeHost, port: activePort, token: activeToken)
     }
 
+    // With the project folder beside it, the app runs that copy and its data. Otherwise it uses the copies packed inside itself.
+    private static let packed = Bundle.main.resourceURL?.path ?? ""
+    var hasProject: Bool { !repoPath.isEmpty }
+    private var projectPython: String? {
+        let p = "\(repoPath)/.venv/bin/python"
+        return hasProject && FileManager.default.isExecutableFile(atPath: p) ? p : nil
+    }
+    var managerPath: String { projectPython != nil || !FileManager.default.fileExists(atPath: "\(Self.packed)/OpenManager/app.py") ? repoPath : "\(Self.packed)/OpenManager" }
     var pythonBin: String {
-        let venvPy = "\(repoPath)/.venv/bin/python"
-        if FileManager.default.isExecutableFile(atPath: venvPy) { return venvPy }
-        return "/opt/homebrew/bin/python3"
+        let inside = "\(Self.packed)/python/bin/python3"
+        return projectPython ?? (FileManager.default.isExecutableFile(atPath: inside) ? inside : "/opt/homebrew/bin/python3")
+    }
+    /// Where Open Manager keeps its data. nil means the project folder, as it always was.
+    var managerDataPath: String? {
+        if managerPath == repoPath { return nil }
+        if hasProject { return repoPath }
+        if let given = ProcessInfo.processInfo.environment["OPENGM_DATA_DIR"], !given.isEmpty { return given }
+        return NSHomeDirectory() + "/Library/Application Support/OpenGM"
+    }
+    var managerEnvironment: [String: String] {
+        var env = ["PYTHONUNBUFFERED": "1", "ADB_PATH": adbBin, "ADB_LIBUSB": "0"]
+        if let data = managerDataPath { env["OPENGM_DATA_DIR"] = data; env["PYTHONDONTWRITEBYTECODE"] = "1" }
+        return env
+    }
+    private func packedOr(_ name: String, _ built: String) -> String {
+        let own = "\(repoPath)/\(built)"
+        return hasProject && FileManager.default.fileExists(atPath: own) ? own : "\(Self.packed)/android/\(name)"
     }
 
     var adbBin: String {
         let sdk = "sdk/platform-tools/adb"
         for cand in [
+            "\(Self.packed)/adb",
             Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent(sdk).path,
             URL(fileURLWithPath: repoPath).deletingLastPathComponent().appendingPathComponent(sdk).path,
             NSHomeDirectory() + "/Library/Android/" + sdk,
@@ -178,8 +202,8 @@ final class AppController: ObservableObject {
         return "adb"
     }
 
-    var helperApkPath: String { "\(repoPath)/helper-android/build/open-gm-helper-debug.apk" }
-    var voiceApkPath: String { "\(repoPath)/mobile-android/build/open-gm-voice-debug.apk" }
+    var helperApkPath: String { packedOr("open-gm-helper.apk", "helper-android/build/open-gm-helper-debug.apk") }
+    var voiceApkPath: String { packedOr("open-gm-voice.apk", "mobile-android/build/open-gm-voice-debug.apk") }
 
     init() {
         resolveRepoPath()
@@ -189,7 +213,7 @@ final class AppController: ObservableObject {
             helperToken = generateToken()
             pairingToken = helperToken
         }
-        appendLog(&appLogs, "OpenGM ready. Repo: \(repoPath)")
+        appendLog(&appLogs, hasProject ? "OpenGM ready. Project: \(repoPath)" : "OpenGM ready. Using the copies inside the app.")
         initHostFingerprint()
         startBonjourAdvertising()
         refreshInputDevices()
@@ -402,10 +426,8 @@ final class AppController: ObservableObject {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: pythonBin)
         proc.arguments = ["-c", "import app; app.app.run(debug=False, host='0.0.0.0', port=5001, use_reloader=False)"]
-        proc.currentDirectoryURL = URL(fileURLWithPath: repoPath)
-        var env = ProcessInfo.processInfo.environment
-        env["PYTHONUNBUFFERED"] = "1"
-        proc.environment = env
+        proc.currentDirectoryURL = URL(fileURLWithPath: managerPath)
+        proc.environment = ProcessInfo.processInfo.environment.merging(managerEnvironment) { $1 }
 
         let pipe = Pipe()
         proc.standardOutput = pipe
@@ -453,10 +475,8 @@ final class AppController: ObservableObject {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: pythonBin)
         proc.arguments = ["bridge/gm_wifi_bridge.py", "mock-server", "--host", "0.0.0.0", "--port", "18765", "--token", "dev-token"]
-        proc.currentDirectoryURL = URL(fileURLWithPath: repoPath)
-        var env = ProcessInfo.processInfo.environment
-        env["PYTHONUNBUFFERED"] = "1"
-        proc.environment = env
+        proc.currentDirectoryURL = URL(fileURLWithPath: managerPath)
+        proc.environment = ProcessInfo.processInfo.environment.merging(managerEnvironment) { $1 }
 
         let pipe = Pipe()
         proc.standardOutput = pipe
@@ -497,6 +517,7 @@ final class AppController: ObservableObject {
         mockProcess?.terminate()
         mockProcess = nil
         mockServerRunning = false
+        useMockTarget = false  // back to the real one
         mockStatusText = "Stopped"
         appendLog(&appLogs, "Stopped Mock Gym Monster.")
     }
@@ -809,7 +830,7 @@ final class AppController: ObservableObject {
 
     /// Output goes to a file: adb leaves a server running that would keep a pipe open forever.
     private func runCommand(_ executable: String, _ args: [String], timeout: TimeInterval = 600, env: [String: String] = [:]) async -> (Int32, String) {
-        let cwd = self.repoPath
+        let cwd = hasProject ? repoPath : NSTemporaryDirectory()
         return await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("opengm-\(UUID().uuidString).log")
@@ -819,7 +840,7 @@ final class AppController: ObservableObject {
                 p.executableURL = URL(fileURLWithPath: executable)
                 p.arguments = args
                 p.currentDirectoryURL = URL(fileURLWithPath: cwd)
-                if !env.isEmpty { p.environment = ProcessInfo.processInfo.environment.merging(env) { $1 } }
+                p.environment = ProcessInfo.processInfo.environment.merging(["ADB_LIBUSB": "0"].merging(env) { $1 }) { $1 }  // adb's newer USB code crashes when another adb holds a phone
                 do {
                     let h = try FileHandle(forWritingTo: file)
                     p.standardOutput = h
@@ -1268,12 +1289,13 @@ final class AppController: ObservableObject {
     // MARK: - Utilities
 
     func copyMCPConfig() {
+        let env = managerDataPath.map { ",\n              \"env\": {\"OPENGM_DATA_DIR\": \"\($0)\", \"PYTHONDONTWRITEBYTECODE\": \"1\"}" } ?? ""
         let cfg = """
         {
           "mcpServers": {
             "open-gm-manager": {
               "command": "\(pythonBin)",
-              "args": ["\(repoPath)/mcp_server.py"]
+              "args": ["\(managerPath)/mcp_server.py"]\(env)
             }
           }
         }
@@ -1282,6 +1304,10 @@ final class AppController: ObservableObject {
         NSPasteboard.general.setString(cfg, forType: .string)
         appendLog(&appLogs, "Copied MCP JSON config to clipboard.")
     }
+
+    /// The project folder, or the folder with your data when there is none.
+    func openMainFolder() { openInFinder(hasProject ? repoPath : managerDataPath ?? NSHomeDirectory()) }
+    func openAPKFolder() { openInFinder(URL(fileURLWithPath: helperApkPath).deletingLastPathComponent().path) }
 
     func openInFinder(_ path: String) {
         NSWorkspace.shared.open(URL(fileURLWithPath: path))

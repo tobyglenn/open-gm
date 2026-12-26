@@ -3,7 +3,7 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_NAME="OpenGM"
-INSTALL_APP="${OPENGM_APP_DIR:-$(cd "$DIR/../.." && pwd)}/${APP_NAME}.app"  # beside the project folder, which is where the app looks for it
+INSTALL_APP="${OPENGM_APP_DIR:-$(cd "$DIR/../.." && pwd)}/${APP_NAME}.app"  # beside the project folder: there the app uses the folder, anywhere else its own copies
 ICONSET="$DIR/.build/AppIcon.iconset"
 
 cd "$DIR"
@@ -21,6 +21,7 @@ rm -rf "$INSTALL_APP" "$ICONSET"
 mkdir -p "$INSTALL_APP/Contents/MacOS" "$INSTALL_APP/Contents/Resources" "$ICONSET"
 
 cp "$BIN_PATH" "$INSTALL_APP/Contents/MacOS/${APP_NAME}"
+strip -S -x "$INSTALL_APP/Contents/MacOS/${APP_NAME}"  # leaves out debug notes, which name folders on this Mac
 chmod +x "$INSTALL_APP/Contents/MacOS/${APP_NAME}"
 if [ -f "$DIR/../contracts/voice-commands.json" ]; then
   cp "$DIR/../contracts/voice-commands.json" "$INSTALL_APP/Contents/Resources/voice-commands.json"
@@ -96,9 +97,9 @@ cat > "$INSTALL_APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.1.1</string>
+  <string>1.2.0</string>
   <key>CFBundleVersion</key>
-  <string>3</string>
+  <string>4</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -126,17 +127,27 @@ cat > "$INSTALL_APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+bash "$DIR/pack_standalone.sh" "$INSTALL_APP/Contents/Resources"
+
+# Developer ID is what Apple notarizes for people who download the app. Apple Development is fine for your own Mac.
 SIGN_ID="${CODESIGN_IDENTITY:-}"
-if [ -z "$SIGN_ID" ]; then
-  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development:[^"]*\)".*/\1/p' | head -n 1 || true)"
-fi
+for kind in "Developer ID Application" "Apple Development"; do
+  [ -n "$SIGN_ID" ] || SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | sed -n "s/.*\"\($kind:[^\"]*\)\".*/\1/p" | head -n 1 || true)"
+done
+STAMP=--timestamp=none
+case "$SIGN_ID" in "Developer ID"*) STAMP=--timestamp;; esac
 if [ -n "$SIGN_ID" ]; then
-  echo "Signing with stable identity: $SIGN_ID"
-  codesign --force --deep --sign "$SIGN_ID" "$INSTALL_APP"
+  echo "Signing with: ${SIGN_ID%%:*}"
+  SIGN=(codesign --force --options runtime "$STAMP" --sign "$SIGN_ID")
 else
-  echo "No Apple Development identity found; using ad-hoc signature."
-  codesign --force --deep --sign - "$INSTALL_APP"
+  echo "No signing certificate found; using an ad-hoc signature that only works on this Mac."
+  SIGN=(codesign --force --sign -)
 fi
+# Everything that runs has to be signed, from the inside out.
+find "$INSTALL_APP/Contents/Resources" -type f \( -name "*.so" -o -name "*.dylib" -o -perm -u+x \) -print0 | while IFS= read -r -d '' f; do
+  if file -b "$f" | grep -q Mach-O; then "${SIGN[@]}" "$f" 2>/dev/null || { echo "Could not sign $f" >&2; exit 1; }; fi
+done
+"${SIGN[@]}" --entitlements "$DIR/OpenGM.entitlements" "$INSTALL_APP"
 codesign --verify --deep --strict "$INSTALL_APP"
 echo "Built and signed: $INSTALL_APP"
-ls -lh "$INSTALL_APP/Contents/MacOS/${APP_NAME}"
+du -sh "$INSTALL_APP"

@@ -15,7 +15,7 @@ Monster 2S with Speediance 3.17. Open Manager has not yet been tried with a real
 | Android phone app | `mobile-android/` | `bash mobile-android/build_apk.sh` |
 | iPhone app | `mobile-ios/` | open `mobile-ios/OpenGMVoice.xcodeproj` |
 | Gym Monster helper | `helper-android/` | `bash helper-android/build_apk.sh` |
-| Mac app | `macos-app/` | `cd macos-app && swift build` (`build_app.sh` also replaces the installed app) |
+| Mac app | `macos-app/` | `cd macos-app && swift build` (`build_app.sh` also replaces the installed app, and with [uv](https://docs.astral.sh/uv/) installed packs in everything it needs to run on its own) |
 | AI assistants (MCP) | `mcp_server.py` | `python3 mcp_server.py`, or the `/mcp` address shown in GM Hub, Access |
 | Pretend Gym Monster | `bridge/gm_wifi_bridge.py` | `python3 bridge/gm_wifi_bridge.py mock-server` |
 

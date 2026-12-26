@@ -46,7 +46,7 @@ def default_db_path() -> str:
     env_path = os.environ.get("GM_MANAGER_DB_PATH")
     if env_path:
         return env_path
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "gm_manager.db")
+    return os.path.join(os.environ.get("OPENGM_DATA_DIR") or os.path.dirname(os.path.abspath(__file__)), "gm_manager.db")
 
 
 def hash_token(raw_token: str) -> str:

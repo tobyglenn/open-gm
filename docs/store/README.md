@@ -10,9 +10,9 @@ Nothing here has been sent to Apple or Google. Only the phone apps go to the sto
 | | iPhone | Android |
 | --- | --- | --- |
 | Account | Paid Apple developer account | Google Play developer account |
-| Package | Build signed for the store | App bundle (`.aab`) with a release key. Today's script makes a debug `.apk` |
+| Package | Build signed for the store | App bundle (`.aab`) from `mobile-android/build_bundle.sh`, signed with a release key |
 | Forms | App Privacy answers, age rating, HealthKit use | Data safety, content rating, health apps declaration, microphone service declaration with a video |
-| Both | Screenshots. Speediance's permission, see [COMPLIANCE.md](COMPLIANCE.md) | The same |
+| Both | Screenshots. Speediance's permission in writing, see [COMPLIANCE.md](COMPLIANCE.md) | The same |
 
 - Privacy policy address: <https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md>
 - Support address: <https://github.com/tobyglenn/open-gm/issues>

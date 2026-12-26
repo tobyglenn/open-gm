@@ -6,16 +6,15 @@ Checked on 25 December 2026 against [Apple's review guidelines](https://develope
 
 | App | Store | Answer |
 | --- | --- | --- |
-| iPhone and iPad | App Store | Technically ready to package. Approval is uncertain, see "The big question" |
-| Android phone | Google Play | Nearly. Needs a release package (`.aab`) and a release key. Same big question |
-| Mac | Mac App Store | No, not in its present form. Offer it as a notarized download |
+| iPhone and iPad | App Store | Technically ready to package |
+| Android phone | Google Play | Package ready to sign with a release key |
+| Mac | Mac App Store | No. Offer it as a notarized download, which keeps every feature |
 | Gym Monster helper | None | Stays a download. It presses buttons in another app, which stores restrict, and is installed over Wi-Fi |
 
-## The big question: Speediance's permission
+## Speediance's permission
 
-Apple's rule 5.2.2 says an app that uses another company's service must be allowed to by that service's terms, and must prove it if asked.
-Rule 5.2.1 covers using its names. Open GM is unofficial and has no such permission. No code change fixes this. Ask Speediance for
-written permission before submitting, or accept that the app may be refused.
+Apple's rule 5.2.2 says an app that uses another company's service must be allowed to, and must show proof if asked. Rule 5.2.1 covers using its
+names. Have Speediance's permission in writing, ready to attach to the review notes.
 
 Rule 4.2.3 says an app should work without another app installed. Real use needs the helper on the Gym Monster. Demo Mode helps, but
 rule 2.1 wants Apple to agree to a demo mode first, and wants it to show every feature.
@@ -45,19 +44,25 @@ rule 2.1 wants Apple to agree to a demo mode first, and wants it to show every f
 | Health Connect "why" page and privacy policy in the app | Fixed |
 | Microphone service type | Pass. "Voice commands" is an allowed use. Play asks for a short video |
 | No location use | Pass. Asked only on Android 11 and older, where Bluetooth needs it |
-| Release package and key | To do. The script makes a debug `.apk` |
+| Release package | Ready. `mobile-android/build_bundle.sh` makes the `.aab`, checked with Google's bundletool |
+| Release key | To do, by the account holder. The script signs with it |
 | New personal accounts | Play asks for 12 testers for 14 days before release, if the account was made after 13 November 2023 |
 
 ## Mac
 
-Rule 2.4.5 needs a sandboxed app that contains everything it uses. OpenGM runs outside programs (`adb`, Python and Xcode's tools) and reads the
-project folder beside it. A sandbox blocks that. The same thing means it can't yet be given to other people as a download either. For that it needs:
+Rule 2.4.5 needs a sandboxed app. OpenGM runs `adb`, Python and Xcode's tools, and the sandbox blocks using Xcode to build and install apps even
+when the person installed Xcode themselves. Notarized downloads have no such rule, so that is the way to share it with everything kept.
 
-1. `adb`, Open Manager and the helper packed inside the app
-2. The buttons that build apps from source removed
-3. A Developer ID signature and Apple's notarization, which need the paid account
+| Check | Result |
+| --- | --- |
+| Works without the project folder | Fixed. `adb`, Python, Open Manager, the helper and the Android app are packed inside. Apple silicon only |
+| Works as before with the project folder beside it | Pass. It then uses the folder, its data, and the buttons that build from source |
+| Hardened runtime, every part signed | Fixed |
+| No folder names or email address from the build Mac inside | Fixed |
+| Developer ID signature and notarization | To do. Needs the account holder's certificate, then `macos-app/notarize.sh` |
 
-A small Mac App Store version that only mirrors the phone remote would be possible, but it could not set up the machine.
+`adb` is Google's build, with its notices. Its source is Apache 2.0, but the Android SDK terms cover Google's ready-made copy, so read them before
+sharing the download.
 
 ## If Open Manager is hosted for other people
 
