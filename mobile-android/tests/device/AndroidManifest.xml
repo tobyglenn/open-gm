@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.opengm.voice.test">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <instrumentation android:name="com.opengm.voice.test.SpeechProbe" android:targetPackage="com.opengm.voice" />
+    <application android:hasCode="true" />
+</manifest>

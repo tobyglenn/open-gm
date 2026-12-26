@@ -1,0 +1,241 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+/* Begin PBXBuildFile section */
+		1C272FF09E234F96A48AC874 /* AudioPassthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E1F1DF2010B7DF6729CAB67 /* AudioPassthrough.swift */; };
+		49C0C2978FC841DFD1D6B8F7 /* BleTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B261790BE18632E057ADD018 /* BleTransport.swift */; };
+		403B4348850DB60616BC92A5 /* HealthSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB9F061B7940B55732069E6B /* HealthSync.swift */; };
+		12F295D894997058D2200D33 /* HostDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD086E2C02BFD7CC7D5C243B /* HostDiscovery.swift */; };
+		0C3C8BEC8087E2EE5F94D718 /* HotMic.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9DD3E44DD29AFABA5F4A98C /* HotMic.swift */; };
+		777AB06B599FA988E64E6F26 /* MirrorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED2353DE9C8661160D0C6828 /* MirrorView.swift */; };
+		E90E6AA4D34CAD70FDA0B70A /* OpenGMVoiceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCE47A4CB6FA0F7E98C6955E /* OpenGMVoiceApp.swift */; };
+		1C9E7F0C938CEC19A1EFCD33 /* PairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCFA5C68F6024412828BD7A4 /* PairingStore.swift */; };
+		B0237D7D59FFBF8341F9B9A6 /* Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4CD3F24723272371558AE55 /* Remote.swift */; };
+		5341F57D8ECEC6C48E866737 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2D254976853BD1CB38ED21 /* Shortcuts.swift */; };
+		38A95D8755EF9B87F25CF739 /* CommandParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47CC65E10321DF9B45896645 /* CommandParser.swift */; };
+		DA73493ACA7ECDA1C4EAB0B7 /* FieldDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D4FA9763016F5D9721E6367 /* FieldDebug.swift */; };
+		77BDE2A406E621AC584ECA0E /* HelperClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EBB51134C8090E3C8AA13F /* HelperClient.swift */; };
+		6A0EEB975900BAF02D1B423C /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDAAA6BD3F6BDC92FB0F18B5 /* Link.swift */; };
+		8D5A0ED1859415DDC642C774 /* LinkProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B0DCE4ED1FFCA59646DD103 /* LinkProtocol.swift */; };
+		5145EC5BE641B9E5FD5D392E /* VoiceGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF04EF65763525D5BDCBF173 /* VoiceGuard.swift */; };
+		2036EDEFFA0095C4F675D052 /* voice-commands.json in Resources */ = {isa = PBXBuildFile; fileRef = 249DD5A68F774B2AB16D4172 /* voice-commands.json */; };
+		DB2D8A914D2DD55507F4E6B6 /* voiceprint-model.json in Resources */ = {isa = PBXBuildFile; fileRef = 053F667721D2AD7108DC75C4 /* voiceprint-model.json */; };
+		B70D2F1FAED795B3B7353E70 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4AF57FD163046E7C1831E244 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		6E1F1DF2010B7DF6729CAB67 /* AudioPassthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/AudioPassthrough.swift"; sourceTree = "<group>"; };
+		B261790BE18632E057ADD018 /* BleTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/BleTransport.swift"; sourceTree = "<group>"; };
+		AB9F061B7940B55732069E6B /* HealthSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/HealthSync.swift"; sourceTree = "<group>"; };
+		CD086E2C02BFD7CC7D5C243B /* HostDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/HostDiscovery.swift"; sourceTree = "<group>"; };
+		B9DD3E44DD29AFABA5F4A98C /* HotMic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/HotMic.swift"; sourceTree = "<group>"; };
+		ED2353DE9C8661160D0C6828 /* MirrorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/MirrorView.swift"; sourceTree = "<group>"; };
+		FCE47A4CB6FA0F7E98C6955E /* OpenGMVoiceApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/OpenGMVoiceApp.swift"; sourceTree = "<group>"; };
+		FCFA5C68F6024412828BD7A4 /* PairingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/PairingStore.swift"; sourceTree = "<group>"; };
+		F4CD3F24723272371558AE55 /* Remote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Remote.swift"; sourceTree = "<group>"; };
+		1A2D254976853BD1CB38ED21 /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Shortcuts.swift"; sourceTree = "<group>"; };
+		47CC65E10321DF9B45896645 /* CommandParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/CommandParser.swift"; sourceTree = "<group>"; };
+		6D4FA9763016F5D9721E6367 /* FieldDebug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/FieldDebug.swift"; sourceTree = "<group>"; };
+		D5EBB51134C8090E3C8AA13F /* HelperClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/HelperClient.swift"; sourceTree = "<group>"; };
+		EDAAA6BD3F6BDC92FB0F18B5 /* Link.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/Link.swift"; sourceTree = "<group>"; };
+		9B0DCE4ED1FFCA59646DD103 /* LinkProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/LinkProtocol.swift"; sourceTree = "<group>"; };
+		BF04EF65763525D5BDCBF173 /* VoiceGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/VoiceGuard.swift"; sourceTree = "<group>"; };
+		249DD5A68F774B2AB16D4172 /* voice-commands.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "App/voice-commands.json"; sourceTree = "<group>"; };
+		053F667721D2AD7108DC75C4 /* voiceprint-model.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "App/voiceprint-model.json"; sourceTree = "<group>"; };
+		4AF57FD163046E7C1831E244 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "App/Assets.xcassets"; sourceTree = "<group>"; };
+		D0F98F4159EFDA9A0679BAF3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "App/Info.plist"; sourceTree = "<group>"; };
+		66A8A885C037D0B8ECF30216 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Signing.xcconfig"; sourceTree = "<group>"; };
+		845F65209D19F1E91A3C573D /* OpenGMVoice.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenGMVoice.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		FE7006A0F8A8753331FC7CCD /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AB48CFA305015276AB5620D4 = {
+			isa = PBXGroup;
+			children = (
+				6E1F1DF2010B7DF6729CAB67 /* AudioPassthrough.swift */,
+				B261790BE18632E057ADD018 /* BleTransport.swift */,
+				AB9F061B7940B55732069E6B /* HealthSync.swift */,
+				CD086E2C02BFD7CC7D5C243B /* HostDiscovery.swift */,
+				B9DD3E44DD29AFABA5F4A98C /* HotMic.swift */,
+				ED2353DE9C8661160D0C6828 /* MirrorView.swift */,
+				FCE47A4CB6FA0F7E98C6955E /* OpenGMVoiceApp.swift */,
+				FCFA5C68F6024412828BD7A4 /* PairingStore.swift */,
+				F4CD3F24723272371558AE55 /* Remote.swift */,
+				1A2D254976853BD1CB38ED21 /* Shortcuts.swift */,
+				47CC65E10321DF9B45896645 /* CommandParser.swift */,
+				6D4FA9763016F5D9721E6367 /* FieldDebug.swift */,
+				D5EBB51134C8090E3C8AA13F /* HelperClient.swift */,
+				EDAAA6BD3F6BDC92FB0F18B5 /* Link.swift */,
+				9B0DCE4ED1FFCA59646DD103 /* LinkProtocol.swift */,
+				BF04EF65763525D5BDCBF173 /* VoiceGuard.swift */,
+				249DD5A68F774B2AB16D4172 /* voice-commands.json */,
+				053F667721D2AD7108DC75C4 /* voiceprint-model.json */,
+				4AF57FD163046E7C1831E244 /* Assets.xcassets */,
+				D0F98F4159EFDA9A0679BAF3 /* Info.plist */,
+				66A8A885C037D0B8ECF30216 /* Signing.xcconfig */,
+				692092DE1C1C8624E142B71D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		692092DE1C1C8624E142B71D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				845F65209D19F1E91A3C573D /* OpenGMVoice.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0E8A3AD980EC179856012B7E /* OpenGMVoice */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3CC201F9AC800BDE2716E489;
+			buildPhases = (
+				9E199EDCB17B4C967EDEA5CE /* Sources */,
+				FE7006A0F8A8753331FC7CCD /* Frameworks */,
+				AB2660E5E1235C14F8623B10 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = OpenGMVoice;
+			productName = OpenGMVoice;
+			productReference = 845F65209D19F1E91A3C573D /* OpenGMVoice.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; };
+			buildConfigurationList = 6351CA98AB1CD103101D32B1;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, cs, fr, es, it, de, pt, Base);
+			mainGroup = AB48CFA305015276AB5620D4;
+			productRefGroup = 692092DE1C1C8624E142B71D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = ( 0E8A3AD980EC179856012B7E /* OpenGMVoice */, );
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AB2660E5E1235C14F8623B10 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2036EDEFFA0095C4F675D052 /* voice-commands.json in Resources */,
+				DB2D8A914D2DD55507F4E6B6 /* voiceprint-model.json in Resources */,
+				B70D2F1FAED795B3B7353E70 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		9E199EDCB17B4C967EDEA5CE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1C272FF09E234F96A48AC874 /* AudioPassthrough.swift in Sources */,
+				49C0C2978FC841DFD1D6B8F7 /* BleTransport.swift in Sources */,
+				403B4348850DB60616BC92A5 /* HealthSync.swift in Sources */,
+				12F295D894997058D2200D33 /* HostDiscovery.swift in Sources */,
+				0C3C8BEC8087E2EE5F94D718 /* HotMic.swift in Sources */,
+				777AB06B599FA988E64E6F26 /* MirrorView.swift in Sources */,
+				E90E6AA4D34CAD70FDA0B70A /* OpenGMVoiceApp.swift in Sources */,
+				1C9E7F0C938CEC19A1EFCD33 /* PairingStore.swift in Sources */,
+				B0237D7D59FFBF8341F9B9A6 /* Remote.swift in Sources */,
+				5341F57D8ECEC6C48E866737 /* Shortcuts.swift in Sources */,
+				38A95D8755EF9B87F25CF739 /* CommandParser.swift in Sources */,
+				DA73493ACA7ECDA1C4EAB0B7 /* FieldDebug.swift in Sources */,
+				77BDE2A406E621AC584ECA0E /* HelperClient.swift in Sources */,
+				6A0EEB975900BAF02D1B423C /* Link.swift in Sources */,
+				8D5A0ED1859415DDC642C774 /* LinkProtocol.swift in Sources */,
+				5145EC5BE641B9E5FD5D392E /* VoiceGuard.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		D43131BD72BF79AC522D27C7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		5A2B4B5EAC7203B9C9353AF4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		FDE08A6CBD13D03867AF19CA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 66A8A885C037D0B8ECF30216 /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/OpenGMVoice.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.imobuild.opengmvoice;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BBF83C47F8ECB90E0265C975 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 66A8A885C037D0B8ECF30216 /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/OpenGMVoice.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.imobuild.opengmvoice;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6351CA98AB1CD103101D32B1 = { isa = XCConfigurationList; buildConfigurations = (D43131BD72BF79AC522D27C7, 5A2B4B5EAC7203B9C9353AF4); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		3CC201F9AC800BDE2716E489 = { isa = XCConfigurationList; buildConfigurations = (FDE08A6CBD13D03867AF19CA, BBF83C47F8ECB90E0265C975); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0;
+}

@@ -23,7 +23,7 @@
 
     <div id="equipmentBanner" class="hidden bg-blue-900/30 border border-blue-600 p-3 rounded mb-4 text-sm text-blue-200 items-center justify-between">
         <span id="equipmentBannerText"></span>
-        <a href="/settings" class="text-blue-400 hover:text-blue-300 underline ml-2 flex-shrink-0">Change in Settings</a>
+        <a href="{{ base }}/settings" class="text-blue-400 hover:text-blue-300 underline ml-2 flex-shrink-0">Change in Settings</a>
     </div>
 
     <div class="flex flex-wrap gap-2 mb-4 justify-center md:justify-start">
@@ -51,9 +51,10 @@
         {% endif %}
         
         <div class="ml-auto pl-4 border-l border-gray-700 flex gap-2">
-            <a href="/library/refresh" class="px-3 py-2 rounded-full text-sm font-medium bg-gray-700 text-gray-300 hover:bg-gray-600 transition flex items-center justify-center" title="Refresh Library">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-            </a>
+            <select id="show-filter" aria-label="Which exercises to show" onchange="refilter()" class="px-3 py-2 rounded-full text-sm bg-gray-800 text-gray-300 border border-gray-700">
+                <option value="all">All but hidden</option><option value="favorites">★ Favorites</option><option value="hidden">Hidden</option>
+            </select>
+            <form action="{{ base }}/library/refresh" method="POST"><button class="px-3 py-2 rounded-full text-sm font-medium bg-gray-700 text-gray-300 hover:bg-gray-600 transition flex items-center justify-center" title="Refresh Library" aria-label="Refresh Library"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg></button></form>
             <button id="view-toggle-btn" onclick="toggleView()" class="px-4 py-2 rounded-full text-sm font-medium bg-purple-600 text-white hover:bg-purple-700 transition flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
                 Table View
@@ -86,7 +87,7 @@
                 </thead>
                 <tbody class="bg-gray-800 divide-y divide-gray-700">
                     {% for ex in exercises %}
-                    <tr class="hover:bg-gray-700/50 exercise-row cursor-pointer" onclick="window.location.href='/exercise/{{ ex.id }}'" data-title="{{ ex.title | lower }}" data-muscle="{{ ex.trainingPartId2 }}" data-category="{{ ex.category_id }}" data-device="{{ ex.device_type_tag | default(ex.device_type) }}" data-accessories="{{ ex.accessories }}">
+                    <tr class="hover:bg-gray-700/50 exercise-row cursor-pointer" data-id="{{ ex.id }}" onclick="window.location.href='{{ base }}/exercise/{{ ex.id }}'" data-title="{{ ex.title | lower }}" data-muscle="{{ ex.trainingPartId2 }}" data-category="{{ ex.category_id }}" data-device="{{ ex.device_type_tag | default(ex.device_type) }}" data-accessories="{{ ex.accessories }}">
                         <td class="px-4 py-2 font-mono text-xs text-gray-500 align-top">{{ ex.id }}</td>
                         <td class="px-4 py-2 font-bold text-white align-top">
                             {{ ex.title }}
@@ -125,8 +126,9 @@
 
     <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6" id="exercise-grid">
         {% for ex in exercises %}
-        <a href="/exercise/{{ ex.id }}" 
+        <a href="{{ base }}/exercise/{{ ex.id }}" 
            class="exercise-card group block bg-gray-800 rounded-lg overflow-hidden border border-gray-700 hover:border-green-500 transition shadow-lg hover:shadow-green-500/10"
+           data-id="{{ ex.id }}"
            data-title="{{ ex.title | lower }}"
            data-muscle="{{ ex.trainingPartId2 }}"
            data-category="{{ ex.category_id }}"
@@ -136,6 +138,10 @@
             <div class="aspect-square bg-gray-900 overflow-hidden relative">
                 <img src="{{ ex.img | local_cache }}" alt="{{ ex.title }}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" loading="lazy">
                 
+                <div class="absolute top-2 right-2 z-10 flex gap-1">
+                    <button type="button" class="pref-fav w-9 h-9 rounded-full bg-black/60 text-yellow-300 text-lg" onclick="togglePref(event, '{{ ex.id }}', 'favorite')"></button>
+                    <button type="button" class="pref-hide w-9 h-9 rounded-full bg-black/60 text-gray-200 text-sm" onclick="togglePref(event, '{{ ex.id }}', 'hidden')"></button>
+                </div>
                 <div class="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-30 transition flex items-center justify-center">
                     <svg class="w-10 h-10 text-white opacity-0 group-hover:opacity-100 transition transform scale-75 group-hover:scale-100" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                 </div>
@@ -190,6 +196,36 @@
         if (required.length === 0) return true;
         return required.every(id => ownedAccessories.has(parseInt(id)));
     }
+
+    // Favorites and hidden exercises
+    const prefs = { favorite: new Set({{ favorites | tojson }}), hidden: new Set({{ hidden | tojson }}) };
+
+    function paintPrefs() {
+        document.querySelectorAll('.exercise-card').forEach(c => {
+            const id = c.dataset.id, fav = prefs.favorite.has(id), hid = prefs.hidden.has(id);
+            const f = c.querySelector('.pref-fav'), h = c.querySelector('.pref-hide');
+            f.textContent = fav ? '★' : '☆'; f.title = fav ? 'Remove from favorites' : 'Add to favorites';
+            h.textContent = hid ? '↺' : '✕'; h.title = hid ? 'Show this exercise again' : 'Hide this exercise';
+            [f, h].forEach(b => b.setAttribute('aria-label', b.title));
+        });
+    }
+
+    async function togglePref(ev, id, kind) {
+        ev.preventDefault(); ev.stopPropagation();
+        const on = !prefs[kind].has(id);
+        try {
+            await api(`/exercises/${id}/${kind}`, { body: { [kind === 'favorite' ? 'is_favorite' : 'is_hidden']: on, exercise_name: ev.target.closest('.exercise-card').querySelector('h3').textContent } });
+            on ? prefs[kind].add(id) : prefs[kind].delete(id);
+            paintPrefs(); refilter();
+        } catch (e) { alert(e.message); }
+    }
+
+    function passesShow(id) {
+        const show = document.getElementById('show-filter').value;
+        return show === 'hidden' ? prefs.hidden.has(id) : !prefs.hidden.has(id) && (show === 'all' || prefs.favorite.has(id));
+    }
+
+    function refilter() { applyFilters(searchInput.value.toLowerCase(), currentFilter, currentCategory, currentDevice); }
 
     // Simple Client-Side Filtering
     const searchInput = document.getElementById('search-input');
@@ -272,7 +308,7 @@
             const matchesMuscle = (muscleId === 'all') || (cardMuscle === muscleId);
             const matchesCategory = categoryMatch(cardCategory, catId);
             const matchesDevice = (deviceType === 'all') || cardDevice.includes(deviceType);
-            const matchesAccessories = passesAccessoryFilter(cardAccessories, cardCategory);
+            const matchesAccessories = passesAccessoryFilter(cardAccessories, cardCategory) && passesShow(card.dataset.id);
 
             if (matchesSearch && matchesMuscle && matchesCategory && matchesDevice && matchesAccessories) {
                 card.style.display = 'block';
@@ -294,7 +330,7 @@
             const matchesMuscle = (muscleId === 'all') || (rowMuscle === muscleId);
             const matchesCategory = categoryMatch(rowCategory, catId);
             const matchesDevice = (deviceType === 'all') || rowDevice.includes(deviceType);
-            const matchesAccessories = passesAccessoryFilter(rowAccessories, rowCategory);
+            const matchesAccessories = passesAccessoryFilter(rowAccessories, rowCategory) && passesShow(row.dataset.id);
 
             if (matchesSearch && matchesMuscle && matchesCategory && matchesDevice && matchesAccessories) {
                 row.style.display = 'table-row';
@@ -347,6 +383,9 @@
             alert('Table copied to clipboard! You can now paste it into your LLM.');
         });
     }
+
+    paintPrefs();
+    refilter();
 
     // Apply accessory filter on page load and show banner
     if (ownedAccessories.size > 0) {

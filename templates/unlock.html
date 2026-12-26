@@ -1,0 +1,12 @@
+{% extends "layout.html" %}
+{% block content %}
+<div class="max-w-md mx-auto bg-gray-800 p-8 rounded-lg">
+    <h1 class="text-2xl font-bold text-white mb-3">Open this on another device</h1>
+    <p class="text-sm text-gray-400 mb-4">On the computer that runs Open Manager, open the GM Hub, go to Access, and create a full-access token. Paste it here once. This browser then stays signed in for a month.</p>
+    <form method="POST" class="space-y-3">
+        <label class="block text-sm font-bold text-gray-300" for="token">Token</label>
+        <input id="token" name="token" type="password" autocomplete="off" required class="w-full p-2 bg-gray-700 rounded text-white border border-gray-600">
+        <button class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">Unlock</button>
+    </form>
+</div>
+{% endblock %}

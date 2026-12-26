@@ -1,0 +1,486 @@
+{
+ "version": 31700,
+ "languages": {
+  "English": {
+   "rtl": false,
+   "home_free_lift": "Free Lift",
+   "turn_on": "TURN ON",
+   "modes": {
+    "standard": "Standard",
+    "chain": "Chain",
+    "eccentric": "Eccentric",
+    "constant_speed": "Isokinetic",
+    "pilates": "Pilates",
+    "rowing": "Rowing",
+    "skiing": "Skiing"
+   },
+   "accessories": {
+    "non_barbell": "Non-Barbell",
+    "barbell": "Barbell",
+    "dual_load": "Dual Load"
+   },
+   "turn_off": "TURN OFF",
+   "settings_language": "Switch Language"
+  },
+  "中文(简体)": {
+   "rtl": false,
+   "home_free_lift": "自由训练",
+   "turn_on": "开启重量",
+   "modes": {
+    "standard": "标准",
+    "chain": "铁链",
+    "eccentric": "离心",
+    "constant_speed": "等速",
+    "pilates": "普拉提",
+    "rowing": "划船",
+    "skiing": "滑雪"
+   },
+   "accessories": {
+    "non_barbell": "非杠铃",
+    "barbell": "杠铃",
+    "dual_load": "独立配重"
+   },
+   "settings_language": "切换语言"
+  },
+  "中文(繁体)": {
+   "rtl": false,
+   "home_free_lift": "自由訓練",
+   "turn_on": "開啟重量",
+   "modes": {
+    "standard": "標準",
+    "chain": "鐵鏈",
+    "eccentric": "離心",
+    "constant_speed": "等速",
+    "pilates": "普拉提",
+    "rowing": "劃船",
+    "skiing": "滑雪"
+   },
+   "accessories": {
+    "non_barbell": "非杠鈴",
+    "barbell": "杠鈴",
+    "dual_load": "獨立配重"
+   },
+   "settings_language": "切換語言"
+  },
+  "Deutsch": {
+   "rtl": false,
+   "home_free_lift": "Freier Aufzug",
+   "turn_on": "EINSCHALTEN",
+   "modes": {
+    "standard": "Standard",
+    "chain": "Kette",
+    "eccentric": "Exzentrisch",
+    "constant_speed": "Fixgeschw",
+    "pilates": "Pilates",
+    "rowing": "Rudern",
+    "skiing": "Skifahren"
+   },
+   "accessories": {
+    "non_barbell": "Kurzhantel",
+    "barbell": "Langhantel",
+    "dual_load": "Dual Load"
+   },
+   "settings_language": "Sprache wechseln"
+  },
+  "한국어": {
+   "rtl": false,
+   "home_free_lift": "무료 교육",
+   "turn_on": "오프닝 무게",
+   "modes": {
+    "standard": "기본",
+    "chain": "체인",
+    "eccentric": "이센트릭",
+    "constant_speed": "등속성",
+    "pilates": "필라테스",
+    "rowing": "로잉",
+    "skiing": "스키"
+   },
+   "accessories": {
+    "non_barbell": "덤벨",
+    "barbell": "바벨",
+    "dual_load": "독립적 인 균형추"
+   },
+   "settings_language": "언어 선택"
+  },
+  "اللغة العربية": {
+   "rtl": true,
+   "home_free_lift": "رفع مجاني",
+   "turn_on": "تشغيل",
+   "modes": {
+    "standard": "قياسي",
+    "chain": "سلسلة",
+    "eccentric": "لامركزي",
+    "constant_speed": "السرعة الثابتة",
+    "pilates": "البيلاتس",
+    "rowing": "التجديف",
+    "skiing": "التزلج"
+   },
+   "accessories": {
+    "non_barbell": "تمرين من دون بار",
+    "barbell": "البار",
+    "dual_load": "تحميل مزدوج"
+   },
+   "settings_language": "تبديل اللغة"
+  },
+  "Español": {
+   "rtl": false,
+   "home_free_lift": "Elevación gratuita",
+   "turn_on": "ENCENDIDO",
+   "modes": {
+    "standard": "Standard",
+    "chain": "Cadena de hierro",
+    "eccentric": "Centrífugo",
+    "constant_speed": "Constante",
+    "pilates": "Pilates",
+    "rowing": "Remo",
+    "skiing": "Esquí"
+   },
+   "accessories": {
+    "non_barbell": "Mancuerna",
+    "barbell": "Barra",
+    "dual_load": "Carga dual"
+   },
+   "settings_language": "Escoger idioma"
+  },
+  "Türkçe": {
+   "rtl": false,
+   "home_free_lift": "Ücretsiz Asansör",
+   "turn_on": "AÇ ŞUNU",
+   "modes": {
+    "standard": "Standart",
+    "chain": "Zincir",
+    "eccentric": "Eksantrik",
+    "constant_speed": "Sabit Hız",
+    "pilates": "Pilates",
+    "rowing": "Kürek",
+    "skiing": "Kayak"
+   },
+   "accessories": {
+    "non_barbell": "Dambıl",
+    "barbell": "Halter Barı",
+    "dual_load": "Çift yük"
+   },
+   "settings_language": "Dil Seç"
+  },
+  "Italiano": {
+   "rtl": false,
+   "home_free_lift": "Sollevamento gratuito",
+   "turn_on": "ACCENDI",
+   "modes": {
+    "standard": "Standard",
+    "chain": "Catena",
+    "eccentric": "Eccentrico",
+    "constant_speed": "Velocità costante",
+    "pilates": "Pilates",
+    "rowing": "Vogatore",
+    "skiing": "Sci"
+   },
+   "accessories": {
+    "non_barbell": "Non a bilanciere",
+    "barbell": "Bilanciere",
+    "dual_load": "Doppio carico"
+   },
+   "settings_language": "Cambia lingua"
+  },
+  "עברית": {
+   "rtl": true,
+   "home_free_lift": "הרמה בחינם",
+   "turn_on": "להדליק",
+   "modes": {
+    "standard": "סטנדרטי",
+    "chain": "שרשרת",
+    "eccentric": "אקסצנטרי",
+    "constant_speed": "מהירות קבועה",
+    "pilates": "פילאטיס",
+    "rowing": "חתירה",
+    "skiing": "סקי"
+   },
+   "accessories": {
+    "non_barbell": "משקולת יד",
+    "barbell": "משקולת בר (ברבל)",
+    "dual_load": "עומס כפול"
+   },
+   "settings_language": "בחר שפה"
+  },
+  "Tiếng Việt": {
+   "rtl": false,
+   "home_free_lift": "Nâng tự do",
+   "turn_on": "BẬT",
+   "modes": {
+    "standard": "Tiêu chuẩn",
+    "chain": "Xích",
+    "eccentric": "Ly tâm",
+    "constant_speed": "Tốc độ cố định",
+    "pilates": "Pilates",
+    "rowing": "Chèo thuyền",
+    "skiing": "Trượt tuyết"
+   },
+   "accessories": {
+    "non_barbell": "Tạ tay",
+    "barbell": "Tạ đòn",
+    "dual_load": "Tải kép"
+   },
+   "settings_language": "Chuyển đổi ngôn ngữ"
+  },
+  "Norsk bokmål": {
+   "rtl": false,
+   "home_free_lift": "Gratis heis",
+   "turn_on": "SLÅ PÅ",
+   "modes": {
+    "standard": "Standard",
+    "chain": "Kjede",
+    "eccentric": "Eksentrisk",
+    "constant_speed": "Fast fart",
+    "pilates": "Pilates",
+    "rowing": "Roring",
+    "skiing": "Skiinnstilling"
+   },
+   "accessories": {
+    "non_barbell": "Håndvægt",
+    "barbell": "Barbelle",
+    "dual_load": "Dobbelt belastning"
+   },
+   "settings_language": "Vel språk"
+  },
+  "ไทย": {
+   "rtl": false,
+   "home_free_lift": "ยกฟรี",
+   "turn_on": "เปิดใช้งาน",
+   "modes": {
+    "standard": "มาตรฐาน",
+    "chain": "โซ่",
+    "eccentric": "แหกคอก",
+    "constant_speed": "ความเร็วคงที่",
+    "pilates": "พิลาทิส",
+    "rowing": "การพายเรือ",
+    "skiing": "การเล่นสกี"
+   },
+   "accessories": {
+    "non_barbell": "ไม่ใช้บาร์เบล",
+    "barbell": "บาร์เบล",
+    "dual_load": "โหลดคู่"
+   },
+   "settings_language": "เปลี่ยนภาษา"
+  },
+  "Français": {
+   "rtl": false,
+   "home_free_lift": "Levage gratuit",
+   "turn_on": "ALLUMER",
+   "modes": {
+    "standard": "Standard",
+    "chain": "Chaîne",
+    "eccentric": "Excentrique",
+    "constant_speed": "Vitesse constante",
+    "pilates": "Pilates",
+    "rowing": "Aviron",
+    "skiing": "Ski"
+   },
+   "accessories": {
+    "non_barbell": "Sans haltère",
+    "barbell": "Haltère",
+    "dual_load": "Double charge"
+   },
+   "settings_language": "Choisissez la langue"
+  },
+  "Dansk": {
+   "rtl": false,
+   "home_free_lift": "Gratis lift",
+   "turn_on": "TÆND",
+   "modes": {
+    "standard": "Standard",
+    "chain": "Kæde",
+    "eccentric": "Excentrisk",
+    "constant_speed": "Fast hastighed",
+    "pilates": "Pilates",
+    "rowing": "Roning",
+    "skiing": "Skiløb"
+   },
+   "accessories": {
+    "non_barbell": "Håndvægt",
+    "barbell": "Vægtstang",
+    "dual_load": "Dobbelt belastning"
+   },
+   "settings_language": "Vælg sprog"
+  },
+  "Svenska": {
+   "rtl": false,
+   "home_free_lift": "Fri hiss",
+   "turn_on": "SÄTTA PÅ",
+   "modes": {
+    "standard": "Standard",
+    "chain": "Kedja",
+    "eccentric": "Excentrisk",
+    "constant_speed": "Fast hastighet",
+    "pilates": "Pilates",
+    "rowing": "Rodd",
+    "skiing": "Skidåkning"
+   },
+   "accessories": {
+    "non_barbell": "Hantel",
+    "barbell": "Skivstång",
+    "dual_load": "Dubbel belastning"
+   },
+   "settings_language": "Välj språk"
+  },
+  "Suomi": {
+   "rtl": false,
+   "home_free_lift": "Ilmainen nosto",
+   "turn_on": "KÄYNNISTÄ",
+   "modes": {
+    "standard": "Standardi",
+    "chain": "Ketju",
+    "eccentric": "Epäkeskinen",
+    "constant_speed": "Kiinteä nopeus",
+    "pilates": "Pilates",
+    "rowing": "Soutu",
+    "skiing": "Hiihto"
+   },
+   "accessories": {
+    "non_barbell": "Käsipaino",
+    "barbell": "Levytanko",
+    "dual_load": "Kaksoiskuormitus"
+   },
+   "settings_language": "Valitse kieli"
+  },
+  "日本語": {
+   "rtl": false,
+   "home_free_lift": "自由練習",
+   "turn_on": "オンにします",
+   "modes": {
+    "standard": "スタンダード",
+    "chain": "チェーン",
+    "eccentric": "エキセントリック",
+    "constant_speed": "等速",
+    "pilates": "ピラティス",
+    "rowing": "ローイング",
+    "skiing": "スキー"
+   },
+   "accessories": {
+    "non_barbell": "バーベルを用いない",
+    "barbell": "バーベル",
+    "dual_load": "独立カウンターウェイト"
+   },
+   "settings_language": "言語の切り替え"
+  },
+  "Русский язык": {
+   "rtl": false,
+   "home_free_lift": "Бесплатный подъём",
+   "turn_on": "ВКЛЮЧИТЕ",
+   "modes": {
+    "standard": "Стандарт",
+    "chain": "Цепь",
+    "eccentric": "Эксцентричный",
+    "constant_speed": "Фиксированная скорость",
+    "pilates": "Пилатес",
+    "rowing": "Гребля",
+    "skiing": "Катание на лыжах"
+   },
+   "accessories": {
+    "non_barbell": "Гантель",
+    "barbell": "Штанга",
+    "dual_load": "Двойная нагрузка"
+   },
+   "settings_language": "Выберите язык"
+  },
+  "Serbian": {
+   "rtl": false,
+   "home_free_lift": "Besplatno dizanje",
+   "turn_on": "УКЉУЧИ",
+   "modes": {
+    "standard": "Standardno",
+    "chain": "Lanac",
+    "eccentric": "Ekscentričan",
+    "constant_speed": "Konstantno",
+    "pilates": "Pilates",
+    "rowing": "Veslanje",
+    "skiing": "Skijanje"
+   },
+   "accessories": {
+    "non_barbell": "Tegovi",
+    "barbell": "Šipka",
+    "dual_load": "Dvostruko opterećenje"
+   },
+   "settings_language": "Izaberite Jezik"
+  },
+  "Polski": {
+   "rtl": false,
+   "home_free_lift": "Bezpłatny podnośnik",
+   "turn_on": "WŁĄCZ",
+   "modes": {
+    "standard": "Standardowe",
+    "chain": "Łańcuchowy",
+    "eccentric": "Ekscentryczny",
+    "constant_speed": "Stała szybkość",
+    "pilates": "Pilates",
+    "rowing": "Wioślarstwo",
+    "skiing": "Jazda na nartach"
+   },
+   "accessories": {
+    "non_barbell": "Bez sztangi",
+    "barbell": "Sztanga",
+    "dual_load": "Podwójne obciążenie"
+   },
+   "settings_language": "Zmień język"
+  },
+  "Česky": {
+   "rtl": false,
+   "home_free_lift": "Volný zdvih",
+   "turn_on": "ZAPNOUT ZÁTĚŽ",
+   "modes": {
+    "standard": "Standardní",
+    "chain": "Řetězový",
+    "eccentric": "Excentrický",
+    "constant_speed": "Konstantní rychlost",
+    "pilates": "Pilates",
+    "rowing": "Veslování",
+    "skiing": "Lyžování"
+   },
+   "accessories": {
+    "non_barbell": "Jednoručky",
+    "barbell": "Dlouhá osa",
+    "dual_load": "Nezávislá zátěž"
+   },
+   "settings_language": "Přepnout jazyk"
+  },
+  "Magyar": {
+   "rtl": false,
+   "home_free_lift": "Ingyenes emelés",
+   "turn_on": "BEKAPCSOLÁSA",
+   "modes": {
+    "standard": "Alapértelmezett",
+    "chain": "Lánc",
+    "eccentric": "Excentrikus (edzésfázis)",
+    "constant_speed": "Állandó sebesség",
+    "pilates": "Pilates",
+    "rowing": "Evezés",
+    "skiing": "Síelés"
+   },
+   "accessories": {
+    "non_barbell": "Súlyzó",
+    "barbell": "Súlyzó",
+    "dual_load": "Kettős terhelés"
+   },
+   "settings_language": "Válassz nyelvet"
+  },
+  "Português": {
+   "rtl": false,
+   "home_free_lift": "Elevação Gratuita",
+   "turn_on": "ATIVAR",
+   "modes": {
+    "standard": "Padrão",
+    "chain": "Cadeia",
+    "eccentric": "Excêntrico",
+    "constant_speed": "Velocidade constante",
+    "pilates": "Pilates",
+    "rowing": "Remo",
+    "skiing": "Esqui"
+   },
+   "accessories": {
+    "non_barbell": "Sem barras",
+    "barbell": "Barra",
+    "dual_load": "Carga dupla"
+   },
+   "settings_language": "Alternar idioma"
+  }
+ }
+}

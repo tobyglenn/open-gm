@@ -14,6 +14,10 @@
             {% endfor %}
         </select>
 
+        <select id="show-filter" aria-label="Which exercises to show" class="w-full bg-gray-900 border border-gray-600 p-2 rounded mb-4 text-white focus:border-green-500 outline-none text-sm">
+            <option value="all">All but hidden</option><option value="favorites">★ Favorites</option><option value="mine">My own exercises</option><option value="hidden">Hidden</option>
+        </select>
+
         {% if device_type == 2 and allow_monster_moves %}
         <div class="flex gap-2 mb-3 text-xs">
             <button type="button" onclick="filterByDevice('all', this)" class="device-btn active px-2 py-1 rounded-full font-medium bg-yellow-600 text-white hover:bg-yellow-700 transition">All Devices</button>
@@ -23,19 +27,32 @@
         {% endif %}
         
         <div class="overflow-y-auto flex-grow space-y-2 pr-2" id="library-list">
+            {% for ex in my_exercises | default([]) %}
+            <div class="bg-gray-700/50 p-3 rounded cursor-pointer hover:bg-gray-700 border-l-4 border-green-700 hover:border-green-500 flex items-center gap-3 exercise-item transition-all"
+                 onclick="addMyExercise({{ loop.index0 }})" data-mine="1" data-category="" data-device="">
+                <div class="min-w-0">
+                    <div class="font-bold text-sm text-gray-200" data-title="{{ (ex.name ~ ' ' ~ ex.base_name)|lower }}">{{ ex.name }}</div>
+                    <div class="text-xs text-gray-400">Yours, based on {{ ex.base_name }}</div>
+                    {% if ex.cues %}<div class="text-xs text-gray-500 truncate">{{ ex.cues }}</div>{% endif %}
+                </div>
+            </div>
+            {% endfor %}
             {% for ex in library %}
             <div class="bg-gray-700/50 p-3 rounded cursor-pointer hover:bg-gray-700 hover:border-l-4 hover:border-green-500 flex items-center gap-3 exercise-item transition-all" 
-                 onclick="addExerciseToPlan('{{ ex.id }}', '{{ ex.title|escape }}', '{{ ex.img | local_cache }}')"
+                 onclick="addExerciseToPlan(this.dataset.id, this.dataset.name, this.dataset.img)"
+                 data-id="{{ ex.id }}" data-name="{{ ex.title }}" data-img="{{ ex.img | local_cache }}"
                  data-category="{{ ex.category_id }}"
                  data-device="{{ ex.device_type_tag | default(ex.device_type) }}">
                 <img src="{{ ex.img | local_cache }}" class="w-12 h-12 object-cover rounded bg-black">
-                <div>
+                <div class="flex-grow min-w-0">
                     <div class="font-bold text-sm text-gray-200" data-title="{{ ex.title|lower }}">{{ ex.title }}</div>
                     <div class="text-xs text-gray-500">
                         {{ ex.category_name }}
                         {% if ex.trainingPartId2 == 11 %} • Chest{% elif ex.trainingPartId2 == 15 %} • Legs{% endif %}
                     </div>
                 </div>
+                <button type="button" class="pref-fav px-2 text-yellow-300 text-lg" onclick="togglePref(event, 'favorite')"></button>
+                <button type="button" class="pref-hide px-2 text-gray-400 hover:text-white" onclick="togglePref(event, 'hidden')"></button>
             </div>
             {% endfor %}
         </div>
@@ -229,9 +246,11 @@
     </div>
 </div>
 
-<script src="/static/workout-logic.js"></script>
+<script src="{{ base }}/static/workout-logic.js"></script>
 <script>
-    const customInstruction = `{{ custom_instruction | safe }}`;
+    const customInstruction = {{ (custom_instruction or '') | tojson }};
+    const myExercises = {{ my_exercises | default([]) | tojson }};
+    const prefs = { favorite: new Set({{ favorites | default([]) | tojson }}), hidden: new Set({{ hidden | default([]) | tojson }}) };
 
     const userUnit = {{ unit | default(0) }}; // 0=Metric, 1=Imperial
 
@@ -255,6 +274,27 @@
         const libraryList = document.getElementById('library-list');
         const items = libraryList.querySelectorAll('.exercise-item');
         let currentDevice = 'all';
+        const showFilter = document.getElementById('show-filter');
+
+        function paintPrefs() {
+            items.forEach(i => {
+                if (i.dataset.mine) return;
+                const fav = prefs.favorite.has(i.dataset.id), hid = prefs.hidden.has(i.dataset.id), f = i.querySelector('.pref-fav'), h = i.querySelector('.pref-hide');
+                f.textContent = fav ? '★' : '☆'; f.title = fav ? 'Remove from favorites' : 'Add to favorites';
+                h.textContent = hid ? '↺' : '✕'; h.title = hid ? 'Show this exercise again' : 'Hide this exercise';
+                [f, h].forEach(b => b.setAttribute('aria-label', b.title));
+            });
+        }
+
+        window.togglePref = async (ev, kind) => {
+            ev.stopPropagation();
+            const item = ev.target.closest('.exercise-item'), id = item.dataset.id, on = !prefs[kind].has(id);
+            try {
+                await api(`/exercises/${id}/${kind}`, { body: { [kind === 'favorite' ? 'is_favorite' : 'is_hidden']: on, exercise_name: item.dataset.name } });
+                on ? prefs[kind].add(id) : prefs[kind].delete(id);
+                paintPrefs(); filterLibrary();
+            } catch (e) { alert(e.message); }
+        };
 
         function matchCategoryFilter(itemCat, catId) {
             if (catId === 'all') return true;
@@ -273,9 +313,12 @@
                 
                 const matchesSearch = title.includes(term);
                 const matchesCat = matchCategoryFilter(itemCat, catId);
-                const matchesDevice = (currentDevice === 'all') || itemDevices.includes(currentDevice);
+                const mine = item.dataset.mine === '1', id = item.dataset.id, show = showFilter.value;
+                const matchesDevice = mine || (currentDevice === 'all') || itemDevices.includes(currentDevice);
+                const matchesShow = show === 'mine' ? mine : mine ? show === 'all' && catId === 'all' : show === 'hidden' ? prefs.hidden.has(id)
+                    : !prefs.hidden.has(id) && (show === 'all' || prefs.favorite.has(id));
 
-                if (matchesSearch && matchesCat && matchesDevice) {
+                if (matchesSearch && (matchesCat || mine) && matchesDevice && matchesShow) {
                     item.classList.remove('hidden');
                     item.classList.add('flex');
                 } else {
@@ -298,6 +341,9 @@
 
         searchInput.addEventListener('input', filterLibrary);
         categoryFilter.addEventListener('change', filterLibrary);
+        showFilter.addEventListener('change', filterLibrary);
+        paintPrefs();
+        filterLibrary();
 
         if (existingData) {
             await loadExistingWorkout(existingData);
@@ -309,7 +355,7 @@
     // --- LADE LOGIK ---
     async function fetchExerciseMetadata(groupId) {
         try {
-            const res = await fetch(`/api/exercise/${groupId}`);
+            const res = await fetch(`{{ base }}/api/exercise/${groupId}`);
             const details = await res.json();
             return {
                 variants: details.actionLibraryList || [],
@@ -407,6 +453,16 @@
     }
 
     // --- ADD EXERCISE ---
+    async function addMyExercise(i) {
+        const mine = myExercises[i], before = workoutData.length;
+        await addExerciseToPlan(mine.base_id, mine.base_name, mine.img);
+        const ex = workoutData[before];
+        if (!ex) return;
+        const lbs = userUnit === 1, convert = w => mine.unit === (lbs ? 'lbs' : 'kg') ? w : lbs ? WorkoutLogic.kgToLbs(w) : WorkoutLogic.lbsToKg(w);
+        ex.sets = mine.sets.flatMap(s => { const one = { reps: s.reps, weight: convert(s.weight), mode: s.mode || 1, rest: s.rest, unit: s.unit || 'reps' }; return ex.isUnilateral ? [one, { ...one }] : [one]; });
+        renderBuilder();
+    }
+
     async function addExerciseToPlan(groupId, title, img) {
         if (workoutData.length >= 50) {
             alert('Speediance limits custom workouts to 50 exercises. Remove one before adding another.');
@@ -753,8 +809,8 @@
                     <div class="flex-grow">
                         <div class="flex justify-between">
                             <div class="flex items-center gap-2 flex-wrap">
-                                <h3 class="font-bold text-lg text-white">${ex.title}</h3>
-                                <a href="/exercise/${ex.groupId}" target="_blank" class="text-gray-400 hover:text-blue-400 transition" title="Show Details">
+                                <h3 class="font-bold text-lg text-white">${esc(ex.title)}</h3>
+                                <a href="{{ base }}/exercise/${ex.groupId}" target="_blank" class="text-gray-400 hover:text-blue-400 transition" title="Show Details">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                                 </a>
                             </div>
@@ -771,7 +827,7 @@
                                 <button onclick="moveExTo(${exIndex}, 'bottom')" class="text-gray-400 hover:text-white disabled:opacity-30" ${exIndex === workoutData.length - 1 ? 'disabled' : ''} title="Move to Bottom">
                                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 13l-7 7-7-7M19 5l-7 7-7-7"></path></svg>
                                 </button>
-                                <button onclick="openStats(${ex.groupId}, '${ex.title.replace(/'/g, "\\'")}')" class="text-blue-400 hover:text-blue-300 ml-2" title="View Stats">
+                                <button data-name="${esc(ex.title)}" onclick="openStats(${ex.groupId}, this.dataset.name)" class="text-blue-400 hover:text-blue-300 ml-2" title="View Stats">
                                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
                                 </button>
                                 <button onclick="removeEx(${exIndex})" class="text-red-500 hover:text-red-400 text-sm ml-2">✖ Remove</button>
@@ -975,7 +1031,7 @@
         // Save Custom Instructions
         const currentCustomInstruction = document.getElementById('prompt-custom-instruction').value;
         try {
-            await fetch('/settings/custom_instruction', {
+            await fetch('{{ base }}/settings/custom_instruction', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({ instruction: currentCustomInstruction })
@@ -1287,7 +1343,7 @@ You must output a JSON object with the following structure:
             })
         }));
 
-        const res = await fetch('/create', {
+        const res = await fetch('{{ base }}/create', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
@@ -1299,7 +1355,7 @@ You must output a JSON object with the following structure:
         
         const json = await res.json();
         if(json.status === 'success') {
-            window.location.href = '/';
+            window.location.href='{{ base }}/';
         } else {
             alert("Error: " + json.message);
         }
@@ -1322,7 +1378,7 @@ You must output a JSON object with the following structure:
         empty.classList.add('hidden');
 
         try {
-            const res = await fetch(`/api/stats/${groupId}`);
+            const res = await fetch(`{{ base }}/api/stats/${groupId}`);
             const json = await res.json();
 
             loading.classList.add('hidden');

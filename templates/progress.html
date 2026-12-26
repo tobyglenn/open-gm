@@ -1,0 +1,165 @@
+{% extends "layout.html" %}
+{% block head %}<link rel="stylesheet" href="{{ base }}/static/charts.css"><script src="{{ base }}/static/charts.js"></script>{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="text-3xl font-bold text-white">Progress</h1>
+      <p id="syncNote" class="text-sm text-gray-400" aria-live="polite">Loading your history…</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <label class="text-sm text-gray-400" for="range">Show</label>
+      <select id="range" class="pick"><option value="8">8 weeks</option><option value="12" selected>12 weeks</option><option value="26">6 months</option><option value="52">1 year</option></select>
+      <button id="syncBtn" class="px-4 py-2 rounded bg-green-700 hover:bg-green-600 text-sm font-medium text-white">Sync from Speediance</button>
+    </div>
+  </div>
+
+  <div id="tiles" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
+
+  <section class="panel">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <h2 id="weekTitle" class="font-semibold text-white"></h2>
+      <div id="measure" class="flex flex-wrap gap-2" role="group" aria-label="What to show per week">
+        <button class="pick" data-k="volume" aria-pressed="true">Volume</button><button class="pick" data-k="minutes" aria-pressed="false">Time</button>
+        <button class="pick" data-k="calories" aria-pressed="false">Calories</button><button class="pick" data-k="sessions" aria-pressed="false">Sessions</button>
+      </div>
+    </div>
+    <div id="weekChart"></div>
+    <details class="mt-3 text-sm"><summary class="cursor-pointer text-gray-400">Show as a table</summary><div id="weekTable" class="overflow-x-auto mt-2"></div></details>
+  </section>
+
+  <div class="grid lg:grid-cols-3 gap-4">
+    <section class="panel lg:col-span-2">
+      <h2 class="font-semibold text-white mb-3">Training days, last 12 months</h2>
+      <div id="heat" class="overflow-x-auto"></div>
+      <p id="heatKey" class="mt-3 flex items-center gap-1 text-xs text-gray-400"><span class="mr-1">Less</span><span class="key h0"></span><span class="key h1"></span><span class="key h2"></span><span class="key h3"></span><span class="key h4"></span><span class="ml-1">More minutes</span></p>
+    </section>
+    <section class="panel">
+      <h2 id="muscleTitle" class="font-semibold text-white mb-3"></h2>
+      <div id="muscles"></div>
+    </section>
+  </div>
+
+  <div class="grid lg:grid-cols-5 gap-4">
+    <section class="panel lg:col-span-2">
+      <h2 class="font-semibold text-white mb-1">Personal records</h2>
+      <p class="text-xs text-gray-400 mb-3">Pick an exercise to see every session of it.</p>
+      <input id="recSearch" placeholder="Search exercises" aria-label="Search exercises" class="w-full mb-3 px-3 py-2 rounded bg-gray-950 border border-gray-700 text-sm">
+      <div id="records" class="max-h-[28rem] overflow-y-auto"></div>
+    </section>
+    <section class="panel lg:col-span-3" id="exercise">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 id="exTitle" class="font-semibold text-white">Exercise</h2>
+        <div id="exMeasure" class="flex flex-wrap gap-2" role="group" aria-label="What to show for this exercise">
+          <button class="pick" data-k="top_weight" aria-pressed="true">Top weight</button><button class="pick" data-k="one_rep_max" aria-pressed="false">Est. 1-rep max</button><button class="pick" data-k="volume" aria-pressed="false">Volume</button>
+        </div>
+      </div>
+      <div id="exChart"></div>
+      <div id="exSets" class="mt-4 max-h-64 overflow-auto"></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2 class="font-semibold text-white mb-3">Sessions, set by set</h2>
+    <div id="sessions" class="divide-y divide-gray-800"></div>
+    <button id="more" class="pick mt-3 hidden">Show more</button>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = { volume: 'Volume', minutes: 'Time', calories: 'Calories', sessions: 'Sessions', top_weight: 'Top weight', one_rep_max: 'Estimated one-rep max' };
+let data, sessions = [], shown = 10, week = 'volume', exWeek = 'top_weight', current;
+const unitOf = k => ({ volume: ' ' + data.unit, minutes: ' min', calories: ' kcal', sessions: '', top_weight: ' ' + data.unit, one_rep_max: ' ' + data.unit }[k]);
+const say = (n, k) => Math.round(n * 10) / 10 === 1 && k === 'sessions' ? '1 session' : (Math.round(n * 10) / 10).toLocaleString() + (k === 'sessions' ? ' sessions' : unitOf(k));
+
+function press(group, k) { group.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k)); }
+
+function drawWeeks() {
+  press($('measure'), week);
+  $('weekTitle').textContent = `${NAMES[week]} per week` + (unitOf(week) ? ` (${unitOf(week).trim()})` : '');
+  Charts.bars($('weekChart'), data.weeks.map(w => ({ label: Charts.niceDate(w.week), value: w[week], tip: `<b>${say(w[week], week)}</b><br>Week of ${Charts.niceDate(w.week)}` })), { none: 'No training in this period yet.' });
+  $('weekTable').innerHTML = Charts.table(['Week of', 'Sessions', 'Minutes', 'Calories', `Volume (${data.unit})`], [...data.weeks].reverse().map(w => [Charts.niceDate(w.week), w.sessions, w.minutes, w.calories.toLocaleString(), w.volume.toLocaleString()]));
+}
+
+function drawTiles() {
+  // Compares full weeks only, so the current week does not look like a drop.
+  const full = data.weeks.slice(0, -1), now = full.slice(-4), before = full.slice(-8, -4), sum = (ws, k) => ws.reduce((a, w) => a + w[k], 0);
+  $('tiles').innerHTML = ['sessions', 'minutes', 'volume', 'calories'].map(k => {
+    const a = sum(now, k), b = sum(before, k), pct = b ? Math.round((a - b) / b * 100) : null;
+    return `<div class="panel"><p class="text-sm text-gray-400">${NAMES[k]}, last 4 full weeks</p><p class="text-2xl font-semibold text-white mt-1">${Math.round(a).toLocaleString()}<span class="text-sm font-normal text-gray-400">${unitOf(k)}</span></p>
+      <p class="text-sm text-gray-400 mt-1">${pct === null ? 'Nothing earlier to compare' : pct === 0 ? 'Same as the 4 weeks before' : `${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}% against the 4 weeks before`}</p></div>`;
+  }).join('');
+}
+
+function drawRecords() {
+  const q = $('recSearch').value.toLowerCase(), rows = data.records.filter(r => r.name.toLowerCase().includes(q));
+  $('records').innerHTML = rows.map(r => `<button data-id="${esc(r.exercise_id)}" class="w-full text-left py-2 px-2 rounded hover:bg-gray-800 flex justify-between gap-3 ${current && current.exercise_id === r.exercise_id ? 'bg-gray-800' : ''}">
+    <span class="min-w-0"><span class="block text-gray-100 truncate">${esc(r.name)}</span><span class="text-xs text-gray-400">${esc(r.muscle || '')}${r.weight_date ? ' · ' + Charts.niceDate(r.weight_date) : ''}</span></span>
+    <span class="text-right whitespace-nowrap"><span class="block text-gray-100">${r.weight ? `${r.weight} ${data.unit} × ${r.weight_reps}` : '–'}</span><span class="text-xs text-gray-400">${r.one_rep_max ? `est. max ${r.one_rep_max}` : ''}</span></span></button>`).join('')
+    || `<p class="text-sm text-gray-500 py-4">${data.records.length ? 'No exercise matches.' : 'Records appear after your first sync.'}</p>`;
+  $('records').querySelectorAll('button').forEach(b => b.onclick = () => openExercise(b.dataset.id));
+}
+
+function drawExercise() {
+  press($('exMeasure'), exWeek);
+  $('exTitle').textContent = current ? `${current.name} (${data.unit})` : 'Exercise';
+  Charts.line($('exChart'), (current?.sessions || []).map(s => ({ date: s.date, value: s[exWeek], tip: `<b>${say(s[exWeek], exWeek)}</b><br>${Charts.niceDate(s.date)} · ${esc(s.title)}<br>${esc(sets(s.sets))}` })), { height: 220, none: 'Pick an exercise on the left.' });
+  $('exSets').innerHTML = current ? Charts.table(['Date', 'Workout', 'Sets', 'Top', 'Est. max', 'Volume'], [...current.sessions].reverse().map(s => [Charts.niceDate(s.date), s.title, sets(s.sets), s.top_weight, s.one_rep_max, s.volume.toLocaleString()])) : '';
+}
+const sets = list => list.map(s => (s.side ? s.side + ' ' : '') + (s.reps && s.seconds ? `${s.reps} in ${s.seconds} s` : s.reps ? `${s.reps} × ${s.weight}` : `${s.seconds} s`)).join(', ');
+
+async function openExercise(id) {
+  current = await api('/history/exercises/' + encodeURIComponent(id));
+  drawRecords(); drawExercise();
+}
+
+function drawSessions() {
+  $('sessions').innerHTML = sessions.slice(0, shown).map(s => `<details data-id="${esc(s.id)}" data-src="${esc(s.source)}" class="py-3"><summary class="cursor-pointer flex flex-wrap justify-between gap-2"><span class="text-gray-100">${esc(s.title)}</span>
+    <span class="text-sm text-gray-400">${[Charts.niceDate(s.activity_date), s.duration_min ? Math.round(s.duration_min) + ' min' : '', s.volume ? Math.round(s.volume).toLocaleString() + ' ' + data.unit : '', s.distance_m ? (s.distance_m / 1000).toFixed(1) + ' km' : '', s.calories ? Math.round(s.calories) + ' kcal' : ''].filter(Boolean).join(' · ')}</span></summary><div class="body text-sm text-gray-300 pt-3 overflow-x-auto"></div></details>`).join('')
+    || '<p class="text-sm text-gray-500 py-4">No sessions yet. Sync from Speediance to bring them in.</p>';
+  $('more').classList.toggle('hidden', sessions.length <= shown);
+  $('sessions').querySelectorAll('details').forEach(d => d.addEventListener('toggle', async () => {
+    const box = d.querySelector('.body');
+    if (!d.open || box.innerHTML) return;
+    if (d.dataset.src !== 'speediance') { box.textContent = 'This activity has no sets.'; return; }
+    try {
+      const one = await api('/history/sessions/' + encodeURIComponent(d.dataset.id));
+      box.innerHTML = Charts.table(['Exercise', 'Set', 'Reps', 'Target', `Weight (${data.unit})`], one.exercises.flatMap(e => e.sets.map((s, i) => [i ? '' : e.name, `${i + 1}${s.side ? ' ' + s.side : ''}`, s.reps && s.seconds ? `${s.reps} in ${s.seconds} s` : s.reps || `${s.seconds} s`, s.target ? s.target + (s.seconds ? ' s' : '') : '–', s.weight || '–'])));
+    } catch (e) { box.textContent = e.message; }
+  }));
+}
+
+async function load() {
+  data = await api('/history/analytics?weeks=' + $('range').value);
+  sessions = (await api('/history/sessions')).sessions;
+  $('syncNote').textContent = data.synced_to ? `Synced through ${Charts.niceDate(data.synced_to)}.` : 'Not synced yet. Sync to copy your finished sessions here.';
+  drawTiles(); drawWeeks();
+  const mins = Object.fromEntries(Object.entries(data.heatmap.days).map(([d, v]) => [d, v.minutes || v.sessions]));
+  Charts.heatmap($('heat'), mins, data.heatmap.start, data.heatmap.end, d => { const v = data.heatmap.days[d]; return v ? `<b>${Charts.niceDate(d)}</b><br>${v.sessions} session${v.sessions > 1 ? 's' : ''}, ${Math.round(v.minutes)} min` : `${Charts.niceDate(d)}: rest`; });
+  $('muscleTitle').textContent = `Sets per muscle, ${$('range').selectedOptions[0].textContent}`;
+  Charts.ranked($('muscles'), Object.entries(data.muscles).sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value, tip: `<b>${value} sets</b><br>${esc(label)}` })), 'No sets in this period yet.');
+  drawSessions();
+  if (!current && data.records.length) await openExercise(data.records[0].exercise_id); else { drawRecords(); drawExercise(); }
+}
+
+async function sync() {
+  const btn = $('syncBtn'); btn.disabled = true;
+  try {
+    let r, read = 0;
+    do { r = await api('/history/sync', { method: 'POST' }); read += r.read; $('syncNote').textContent = `Syncing… ${read} read, ${r.remaining} to go.`; } while (r.remaining && r.read);
+    await load();
+  } catch (e) { $('syncNote').textContent = e.message; }
+  btn.disabled = false;
+}
+
+$('measure').onclick = e => { if (e.target.dataset.k) { week = e.target.dataset.k; drawWeeks(); } };
+$('exMeasure').onclick = e => { if (e.target.dataset.k) { exWeek = e.target.dataset.k; drawExercise(); } };
+$('recSearch').oninput = drawRecords;
+$('range').onchange = load;
+$('more').onclick = () => { shown += 20; drawSessions(); };
+$('syncBtn').onclick = sync;
+let timer; addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(() => { if (data) { drawWeeks(); drawExercise(); } }, 150); });
+load().then(() => { if ({{ signed_in | tojson }}) sync(); }).catch(e => { $('syncNote').textContent = e.message; });
+</script>
+{% endblock %}

@@ -1,0 +1,1298 @@
+{
+  "schema_version": "1.1.0",
+  "description": "Canonical offline voice-command grammar shared by Web Manager, Python bridge, Android app, iOS app, and On-Machine Helper APK.",
+  "wake_word": {
+    "default": "fred",
+    "optional": true,
+    "aliases": [
+      "hey fred",
+      "hey monster",
+      "fred"
+    ]
+  },
+  "chaining": {
+    "max_actions": 2,
+    "separators": [
+      " and then ",
+      " then ",
+      " after that "
+    ],
+    "soft_separator": " and ",
+    "reject_if_any_part_unrecognized": true
+  },
+  "supported_ui_locales": [
+    "en",
+    "cs",
+    "fr",
+    "es",
+    "it",
+    "de",
+    "pt"
+  ],
+  "pilates_bands": {
+    "yellow": {
+      "max_kg": 4.5,
+      "max_lbs": 10.0,
+      "order": 1
+    },
+    "pink": {
+      "max_kg": 6.5,
+      "max_lbs": 14.3,
+      "order": 2
+    },
+    "blue": {
+      "max_kg": 10.0,
+      "max_lbs": 22.0,
+      "order": 3
+    },
+    "orange": {
+      "max_kg": 11.0,
+      "max_lbs": 24.3,
+      "order": 4
+    },
+    "green": {
+      "max_kg": 13.0,
+      "max_lbs": 28.7,
+      "order": 5
+    },
+    "purple": {
+      "max_kg": 15.0,
+      "max_lbs": 33.1,
+      "order": 6
+    }
+  },
+  "default_band_keyword": "band",
+  "resistance_modes": {
+    "standard": {
+      "api_value": 1,
+      "aliases": [
+        "standard",
+        "normal",
+        "regular"
+      ]
+    },
+    "chain": {
+      "api_value": 2,
+      "aliases": [
+        "chain",
+        "chains",
+        "chained"
+      ]
+    },
+    "eccentric": {
+      "api_value": 3,
+      "aliases": [
+        "eccentric",
+        "negative",
+        "negatives"
+      ]
+    },
+    "constant_speed": {
+      "api_value": 4,
+      "aliases": [
+        "constant speed",
+        "isokinetic",
+        "constant"
+      ]
+    }
+  },
+  "assistance_modes": {
+    "zero": {
+      "level": 0,
+      "aliases": [
+        "zero assistance",
+        "no assistance",
+        "assistance off",
+        "spotter off"
+      ]
+    },
+    "low": {
+      "level": 1,
+      "aliases": [
+        "low assistance",
+        "light assistance",
+        "spotter low"
+      ]
+    },
+    "high": {
+      "level": 2,
+      "aliases": [
+        "high assistance",
+        "full assistance",
+        "spotter high"
+      ]
+    }
+  },
+  "commands": {
+    "turn_on": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "turn on",
+        "turn the weight on",
+        "turn the weights on",
+        "turn weight on",
+        "turn weights on",
+        "turn on the weight",
+        "turn on the weights",
+        "turn on weight",
+        "turn it on",
+        "weight on",
+        "weights on",
+        "barbell on",
+        "start weight",
+        "engage",
+        "let's go",
+        "lets go"
+      ]
+    },
+    "turn_off": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "protected_default": false,
+      "phrases": [
+        "turn off",
+        "turn the weight off",
+        "turn the weights off",
+        "turn weight off",
+        "turn weights off",
+        "turn off the weight",
+        "turn off the weights",
+        "turn off weight",
+        "turn it off",
+        "weight off",
+        "weights off",
+        "barbell off",
+        "deload",
+        "release",
+        "drop weight",
+        "stop weight"
+      ]
+    },
+    "cancel_turn_off": {
+      "category": "device",
+      "modes": [
+        "free_lift"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "cancel turn off",
+        "keep weight on",
+        "stay on",
+        "never mind turn off"
+      ]
+    },
+    "flip_screen": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "flip screen",
+        "rotate screen",
+        "flip display",
+        "flip the screen"
+      ]
+    },
+    "skip_step": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "skip step",
+        "skip",
+        "next exercise",
+        "skip exercise"
+      ]
+    },
+    "pause": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "protected_default": false,
+      "phrases": [
+        "pause",
+        "pause workout",
+        "hold workout"
+      ]
+    },
+    "resume": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "resume",
+        "resume workout",
+        "unpause"
+      ]
+    },
+    "next_screen": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "next screen",
+        "next page"
+      ]
+    },
+    "previous_screen": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "previous screen",
+        "back screen",
+        "previous page",
+        "go back"
+      ]
+    },
+    "more_time_15s": {
+      "category": "device",
+      "modes": [
+        "guided",
+        "pilates"
+      ],
+      "requires_guided_pilates": true,
+      "protected_default": true,
+      "phrases": [
+        "15 more seconds",
+        "fifteen more seconds",
+        "add 15 seconds",
+        "more rest",
+        "15 seconds more"
+      ]
+    },
+    "continue_training": {
+      "category": "device",
+      "modes": [
+        "guided"
+      ],
+      "requires_predefined": true,
+      "protected_default": true,
+      "phrases": [
+        "continue training",
+        "keep training",
+        "continue workout"
+      ]
+    },
+    "turn_left": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "rowing"
+      ],
+      "requires_ring_mode": true,
+      "protected_default": true,
+      "phrases": [
+        "turn left",
+        "dial left",
+        "rotate left"
+      ]
+    },
+    "turn_right": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "rowing"
+      ],
+      "requires_ring_mode": true,
+      "protected_default": true,
+      "phrases": [
+        "turn right",
+        "dial right",
+        "rotate right"
+      ]
+    },
+    "cancel_command": {
+      "category": "device",
+      "modes": [
+        "free_lift",
+        "guided",
+        "rowing"
+      ],
+      "protected_default": false,
+      "phrases": [
+        "cancel command",
+        "cancel",
+        "abort"
+      ]
+    },
+    "add_weight": {
+      "category": "workout",
+      "modes": [
+        "free_lift",
+        "guided"
+      ],
+      "protected_default": true,
+      "params": [
+        "delta",
+        "unit"
+      ],
+      "patterns": [
+        "add {delta} {unit}",
+        "increase by {delta} {unit}",
+        "up {delta} {unit}",
+        "plus {delta} {unit}"
+      ]
+    },
+    "remove_weight": {
+      "category": "workout",
+      "modes": [
+        "free_lift",
+        "guided"
+      ],
+      "protected_default": true,
+      "params": [
+        "delta",
+        "unit"
+      ],
+      "patterns": [
+        "remove {delta} {unit}",
+        "decrease by {delta} {unit}",
+        "drop {delta} {unit}",
+        "down {delta} {unit}",
+        "minus {delta} {unit}"
+      ]
+    },
+    "change_weight": {
+      "category": "workout",
+      "modes": [
+        "free_lift",
+        "guided"
+      ],
+      "protected_default": true,
+      "params": [
+        "from_weight",
+        "to_weight",
+        "unit"
+      ],
+      "patterns": [
+        "change {from_weight} to {to_weight} {unit}",
+        "change {from_weight} {unit} to {to_weight} {unit}",
+        "from {from_weight} to {to_weight} {unit}"
+      ]
+    },
+    "set_weight": {
+      "category": "workout",
+      "modes": [
+        "free_lift",
+        "guided"
+      ],
+      "protected_default": true,
+      "params": [
+        "weight",
+        "unit"
+      ],
+      "patterns": [
+        "set weight to {weight} {unit}",
+        "set {weight} {unit}",
+        "weight {weight} {unit}"
+      ]
+    },
+    "set_extra_weight": {
+      "category": "workout",
+      "modes": [
+        "free_lift",
+        "guided"
+      ],
+      "protected_default": true,
+      "requires_helper_api": true,
+      "params": [
+        "weight",
+        "unit"
+      ],
+      "patterns": [
+        "set extra weight to {weight} {unit}",
+        "extra weight {weight} {unit}",
+        "set extra {weight} {unit}"
+      ]
+    },
+    "set_barbell": {
+      "category": "workout",
+      "modes": [
+        "free_lift",
+        "guided"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "set barbell",
+        "barbell mode",
+        "switch to barbell"
+      ]
+    },
+    "set_dumbbell": {
+      "category": "workout",
+      "modes": [
+        "free_lift",
+        "guided"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "set dumbbell",
+        "dumbbell mode",
+        "switch to dumbbell",
+        "handles mode"
+      ]
+    },
+    "set_mode": {
+      "category": "workout",
+      "modes": [
+        "free_lift",
+        "guided"
+      ],
+      "protected_default": true,
+      "params": [
+        "mode"
+      ],
+      "patterns": [
+        "set {mode}",
+        "set {mode} mode",
+        "{mode} mode"
+      ]
+    },
+    "set_assistance": {
+      "category": "workout",
+      "modes": [
+        "free_lift",
+        "guided"
+      ],
+      "protected_default": true,
+      "params": [
+        "level"
+      ],
+      "patterns": [
+        "set {level} assistance",
+        "{level} assistance"
+      ]
+    },
+    "add_band": {
+      "category": "workout",
+      "modes": [
+        "pilates"
+      ],
+      "protected_default": true,
+      "params": [
+        "bands"
+      ],
+      "patterns": [
+        "add {bands} {band_keyword}",
+        "add {bands}"
+      ]
+    },
+    "remove_band": {
+      "category": "workout",
+      "modes": [
+        "pilates"
+      ],
+      "protected_default": true,
+      "params": [
+        "bands"
+      ],
+      "patterns": [
+        "remove {bands} {band_keyword}",
+        "remove {bands}"
+      ]
+    },
+    "set_bands": {
+      "category": "workout",
+      "modes": [
+        "pilates"
+      ],
+      "protected_default": true,
+      "params": [
+        "bands"
+      ],
+      "patterns": [
+        "set {bands} {band_keyword}",
+        "set bands {bands}",
+        "set {bands}"
+      ]
+    },
+    "remove_all_bands": {
+      "category": "workout",
+      "modes": [
+        "pilates"
+      ],
+      "protected_default": true,
+      "phrases": [
+        "remove all bands",
+        "clear bands",
+        "all bands off"
+      ]
+    },
+    "add_levels": {
+      "category": "workout",
+      "modes": [
+        "rowing"
+      ],
+      "protected_default": true,
+      "params": [
+        "delta"
+      ],
+      "patterns": [
+        "add {delta} levels",
+        "add {delta} level",
+        "up {delta} levels",
+        "increase {delta} levels"
+      ]
+    },
+    "remove_levels": {
+      "category": "workout",
+      "modes": [
+        "rowing"
+      ],
+      "protected_default": true,
+      "params": [
+        "delta"
+      ],
+      "patterns": [
+        "remove {delta} levels",
+        "remove {delta} level",
+        "down {delta} levels",
+        "decrease {delta} levels"
+      ]
+    },
+    "ring_long_press": {
+      "category": "dongle_optional",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "requires_dongle": true,
+      "protected_default": true,
+      "phrases": [
+        "long press",
+        "ring long press"
+      ]
+    },
+    "ring_double_press": {
+      "category": "dongle_optional",
+      "modes": [
+        "free_lift",
+        "guided",
+        "pilates",
+        "rowing"
+      ],
+      "requires_dongle": true,
+      "protected_default": true,
+      "phrases": [
+        "double press",
+        "ring double press"
+      ]
+    }
+  },
+  "natural": {
+    "about": "Everyday ways of saying a command. When a sentence is not an exact phrase, 'strip' is taken off its ends, then the first rule that covers the whole of it and means something is used. Text is lower case with numbers as digits.",
+    "strip": [
+      "^(?:(?:please|ok|okay|hey|now|alright|all right|so|um|uh|just|go ahead and|can you|could you|would you|will you|i want to|i want you to|i need you to|i'd like to|i'd like you to|let's|lets|let me|you can|quick|quickly) )+",
+      "(?: (?:please|now|right now|for me|thanks|thank you|again|immediately|quick|quickly|already))+$"
+    ],
+    "rules": [
+      {
+        "say": "(?:(?:stop|off|whoa) ?)+(?:it|this|that)?",
+        "means": "turn off"
+      },
+      {
+        "say": "(?:stop|drop|release|kill|cut|unload|deload|remove|lose|disengage|disable|deactivate|shut off|turn off|switch off|power off|take off|let go of) (?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:(?:weights?|barbell|bar|resistance|cables?|load)|it|them|everything)",
+        "means": "turn off"
+      },
+      {
+        "say": "(?:turn|switch|power|shut|take|get) (?:(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|it|them|this|that|everything) (?:back )?off",
+        "means": "turn off"
+      },
+      {
+        "say": "(?:turn|switch|power|shut)(?: back)? off",
+        "means": "turn off"
+      },
+      {
+        "say": "(?:power|shut) down",
+        "means": "turn off"
+      },
+      {
+        "say": "(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load) off",
+        "means": "turn off"
+      },
+      {
+        "say": "let go|drop|i'm done|i am done|all done|too heavy|(?:it's|this is|that's) too heavy|help|help me|emergency",
+        "means": "turn off"
+      },
+      {
+        "say": "(?:turn|switch|power) (?:(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|it|them|this|that|everything) (?:back )?on",
+        "means": "turn on"
+      },
+      {
+        "say": "(?:turn|switch|power)(?: back)? on(?: (?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load))?",
+        "means": "turn on"
+      },
+      {
+        "say": "(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load) (?:back )?on",
+        "means": "turn on"
+      },
+      {
+        "say": "(?:start|activate|engage|enable|load) (?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)",
+        "means": "turn on"
+      },
+      {
+        "say": "give me (?:the |my |some )?weights?",
+        "means": "turn on"
+      },
+      {
+        "say": "(?:keep|leave) (?:(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|it|them) on|don't (?:turn|switch) (?:(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|it|them) off|don't (?:turn|switch) off(?: (?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load))?|don't stop",
+        "means": "keep weight on",
+        "modes": [
+          "free_lift"
+        ]
+      },
+      {
+        "say": "(?:(?:set|make|change|put|add) )?(?:the |my )?(?:extra|added|chain|eccentric)(?: weight)?(?: to| at)? (\\d+(?:\\.\\d+)?)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?",
+        "means": "set extra weight to $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:set|change|make|put|move|bring|switch|adjust|increase|raise|decrease|lower|drop|reduce|take)(?: the| my)?(?: (?:weights?|resistance|load|it|this|that))?(?: up| down)?(?: to| at) (\\d+(?:\\.\\d+)?)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?",
+        "means": "set weight to $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:make|set) (?:it|this|that|the weights?|my weights?|weights) (\\d+(?:\\.\\d+)?)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?",
+        "means": "set weight to $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:go|jump)(?: back)?(?: up| down)? to (\\d+(?:\\.\\d+)?)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?",
+        "means": "set weight to $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:the )?weights? (?:to|at) (\\d+(?:\\.\\d+)?)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?",
+        "means": "set weight to $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:give me|i need) (\\d+(?:\\.\\d+)?) ?(kg|kgs|kilos?|kilograms?|lbs?|pounds?)",
+        "means": "set weight to $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:add|increase|raise|bump|up|go up|move up|plus|put on|throw on)(?: the| my)?(?: (?:weights?|resistance|load|it|this|that))?(?: up| down)?(?: by)?(?: another| an extra| an additional)? (\\d+(?:\\.\\d+)?)(?: more| extra)?( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?(?: more| extra| heavier)?(?: (?:to|from|on|off) (?:it|that|the weights?|my weights?|the bar|the barbell|each side|both sides))?",
+        "means": "add $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:give me |put |go )?(?:another )?(\\d+(?:\\.\\d+)?) (?:more|extra)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?",
+        "means": "add $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:give me |go |make it )?(\\d+(?:\\.\\d+)?)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))? (?:more|heavier|extra)",
+        "means": "add $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:give me )?another (\\d+(?:\\.\\d+)?)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?",
+        "means": "add $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:remove|decrease|lower|reduce|drop|down|go down|move down|take off|take away|take|subtract|minus|lose|cut|less)(?: the| my)?(?: (?:weights?|resistance|load|it|this|that))?(?: up| down)?(?: by)?(?: another| an extra| an additional)? (\\d+(?:\\.\\d+)?)(?: more)?( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?(?: more| less| lighter| off| down)?(?: (?:to|from|on|off) (?:it|that|the weights?|my weights?|the bar|the barbell|each side|both sides))?",
+        "means": "remove $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:go |make it )?(\\d+(?:\\.\\d+)?)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))? (?:less|lighter|off)",
+        "means": "remove $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:add|up) (?:a|another|one more) (pound|kilo)",
+        "means": "add 1 $1",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:remove|drop|down|take off) (?:a|another) (pound|kilo)",
+        "means": "remove 1 $1",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:(?:go|make it|a bit|a little|a little bit|bit|little) )*heavier|too light|(?:it's|this is|that's) too light|more weight|add (?:some |more )?weight",
+        "means": "add 5 lbs",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:(?:go|make it|a bit|a little|a little bit|bit|little) )*lighter|less weight|(?:lower|reduce|decrease) the weight",
+        "means": "remove 5 lbs",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:raise|increase) the weight",
+        "means": "add 5 lbs",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:(?:set|turn|switch|put|change|make) )?(?:the |my )?(?:spotter|spotting|spot|assistance|assist|help)(?: to| at)? (?:off|0|none)",
+        "means": "no assistance",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:(?:set|turn|switch|put|change|make) )?(?:the |my )?(?:spotter|spotting|spot|assistance|assist|help)(?: to| at)? (?:on|low|light|on low|1|level 1)",
+        "means": "low assistance",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:(?:set|turn|switch|put|change|make) )?(?:the |my )?(?:spotter|spotting|spot|assistance|assist|help)(?: to| at)? (?:high|full|max|on high|on full|2|level 2)",
+        "means": "high assistance",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:turn|switch) off (?:the |my )?(?:spotter|spotting|spot|assistance|assist|help)|(?:no|0) (?:spotter|spotting|spot|assistance|assist|help)",
+        "means": "no assistance",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:turn|switch) on (?:the |my )?(?:spotter|spotting|spot|assistance|assist|help)|spot me|(?:set )?(?:low|light) (?:spotter|spotting|spot|assistance|assist|help)",
+        "means": "low assistance",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:set )?(?:high|full|max) (?:spotter|spotting|spot|assistance|assist|help)",
+        "means": "high assistance",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:set|switch|change|go|put|use|turn on|do|start|give me|back)(?: it| that| me| back)*(?: to| in| into| on)?(?: the| my)? (standard|normal|regular|chains?|chained|eccentric|negatives?|constant speed|isokinetic|constant)(?: mode| weights?| resistance)?",
+        "means": "$1 mode",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(eccentric|chains?|isokinetic|constant speed)(?: weights?| resistance)?",
+        "means": "$1 mode",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:(?:set|switch|change|go|put|use|turn on|do|start|give me|back)(?: it| that| me| back)*(?: to| in| into| on)?(?: the| my)? |the )?(?:barbell|bar|long bar)(?: mode)?",
+        "means": "barbell mode",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "(?:(?:set|switch|change|go|put|use|turn on|do|start|give me|back)(?: it| that| me| back)*(?: to| in| into| on)?(?: the| my)? |the )?(?:dumb ?bells?|handles?|both handles|2 handles|dual load)(?: mode)?",
+        "means": "dumbbell mode",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
+        "say": "flip(?: this| the| that| my)?(?: screen| display| it| monitor)?(?: over| around| upside down)?|(?:turn|rotate|spin)(?: this| the| that| my)? (?:screen|display|monitor)(?: over| around| upside down)?",
+        "means": "flip screen"
+      },
+      {
+        "say": "skip(?: this| the| that| my)?(?: it| step| exercise| one| set| movement| move| rest)?|next (?:one|set|movement|move|step)|move on",
+        "means": "skip"
+      },
+      {
+        "say": "(?:pause|hold on|hold it|hold|wait|take a break)(?: it)?(?: this| the| that| my)?(?: workout| set| session| exercise)?",
+        "means": "pause"
+      },
+      {
+        "say": "(?:resume|unpause|continue|carry on|keep going|start again|i'm back|i'm ready)(?: it)?(?: this| the| that| my)?(?: workout| set| session| exercise)?",
+        "means": "resume"
+      },
+      {
+        "say": "(?:show me |show |go to |go )?(?:the )?next (?:screen|page)|swipe left",
+        "means": "next screen"
+      },
+      {
+        "say": "(?:show me |show |go to |go )?(?:the )?(?:previous|last) (?:screen|page)|(?:go )?back(?: a)?(?: screen| page)?|swipe right",
+        "means": "previous screen"
+      },
+      {
+        "say": "(?:add |give me |i need )?(?:another )?15(?: more| extra)?(?: seconds)?(?: more)?(?: of rest)?|(?:give me |i need )?(?:more|extra|longer)(?: rest)?(?: time)?|(?:give me|i need)(?: a)? (?:longer rest|minute|break)",
+        "means": "15 more seconds",
+        "modes": [
+          "guided",
+          "pilates"
+        ]
+      },
+      {
+        "say": "never ?mind|forget it|cancel (?:that|it|this)|scratch that|ignore that",
+        "means": "cancel command"
+      },
+      {
+        "say": "(?:remove|clear|take off|drop|lose|take away|get rid of)(?: all)?(?: of)?(?: the| my)? bands?|no bands|clear(?: all| everything)?|take (?:all )?(?:the )?bands off",
+        "means": "remove all bands",
+        "modes": [
+          "pilates"
+        ]
+      },
+      {
+        "say": "(?:switch to|change to|use|go to|only|just use|make it) (.+)",
+        "means": "set $1",
+        "modes": [
+          "pilates"
+        ]
+      },
+      {
+        "say": "(?:put on|put|give me|throw on|plus) (.+?)(?: on)?",
+        "means": "add $1",
+        "modes": [
+          "pilates"
+        ]
+      },
+      {
+        "say": "(?:take off|take away|drop|lose|minus|get rid of) (.+)|take (.+) off",
+        "means": "remove $1$2",
+        "modes": [
+          "pilates"
+        ]
+      },
+      {
+        "say": "(.+ bands?)",
+        "means": "add $1",
+        "modes": [
+          "pilates"
+        ]
+      },
+      {
+        "say": "(?:add|go up|move up|up|increase|raise|turn up)(?: it| the)?(?: level| resistance)?(?: up)?(?: by)? (\\d+)(?: more)?(?: levels?)?",
+        "means": "add $1 levels",
+        "modes": [
+          "rowing"
+        ]
+      },
+      {
+        "say": "(?:remove|go down|move down|down|decrease|lower|drop|turn down)(?: it| the)?(?: level| resistance)?(?: down)?(?: by)? (\\d+)(?: more)?(?: levels?)?",
+        "means": "remove $1 levels",
+        "modes": [
+          "rowing"
+        ]
+      },
+      {
+        "say": "(?:add|go up|up|increase|raise)(?: a| another| the| by a)?(?: level| resistance)|level up|turn (?:it|the resistance|the level) up|(?:go |make it |a little |a bit )*(?:harder|heavier)|more resistance|too easy",
+        "means": "add 1 level",
+        "modes": [
+          "rowing"
+        ]
+      },
+      {
+        "say": "(?:remove|go down|down|decrease|lower|drop)(?: a| another| the| by a)?(?: level| resistance)|level down|turn (?:it|the resistance|the level) down|(?:go |make it |a little |a bit )*(?:easier|lighter)|less resistance|too hard",
+        "means": "remove 1 level",
+        "modes": [
+          "rowing"
+        ]
+      }
+    ]
+  },
+  "help": [
+    {
+      "title": "Weight on",
+      "say": [
+        "turn on",
+        "turn the weights on",
+        "weights on",
+        "switch it back on"
+      ]
+    },
+    {
+      "title": "Weight off",
+      "say": [
+        "stop",
+        "off",
+        "turn it off",
+        "drop the weight",
+        "too heavy",
+        "I'm done"
+      ]
+    },
+    {
+      "title": "Keep it on while it is turning off",
+      "say": [
+        "keep the weight on",
+        "don't turn it off"
+      ],
+      "modes": [
+        "free_lift"
+      ]
+    },
+    {
+      "title": "Set the weight",
+      "say": [
+        "set weight to 40 pounds",
+        "make it 40",
+        "go to 40 pounds",
+        "change 5 to 10 pounds"
+      ],
+      "modes": [
+        "free_lift",
+        "guided"
+      ]
+    },
+    {
+      "title": "Heavier",
+      "say": [
+        "add 5 pounds",
+        "5 more pounds",
+        "increase the weight by 5",
+        "heavier"
+      ],
+      "modes": [
+        "free_lift",
+        "guided"
+      ]
+    },
+    {
+      "title": "Lighter",
+      "say": [
+        "take off 5 pounds",
+        "drop 5 pounds",
+        "lower the weight by 5",
+        "lighter"
+      ],
+      "modes": [
+        "free_lift",
+        "guided"
+      ]
+    },
+    {
+      "title": "Extra weight (Chain or Eccentric)",
+      "say": [
+        "set extra weight to 10 pounds",
+        "extra 10"
+      ],
+      "modes": [
+        "free_lift",
+        "guided"
+      ]
+    },
+    {
+      "title": "Mode",
+      "say": [
+        "standard mode",
+        "switch to chains",
+        "eccentric",
+        "constant speed"
+      ],
+      "modes": [
+        "free_lift",
+        "guided"
+      ]
+    },
+    {
+      "title": "Accessory",
+      "say": [
+        "barbell",
+        "use the bar",
+        "dumbbells",
+        "handles"
+      ],
+      "modes": [
+        "free_lift",
+        "guided"
+      ]
+    },
+    {
+      "title": "Spotter",
+      "say": [
+        "spotter off",
+        "spotter low",
+        "spotter high",
+        "spot me"
+      ],
+      "modes": [
+        "free_lift",
+        "guided"
+      ]
+    },
+    {
+      "title": "Add bands",
+      "say": [
+        "add a yellow band",
+        "put on two pink bands",
+        "blue band"
+      ],
+      "modes": [
+        "pilates"
+      ]
+    },
+    {
+      "title": "Take bands off",
+      "say": [
+        "take off the pink band",
+        "remove all bands",
+        "clear"
+      ],
+      "modes": [
+        "pilates"
+      ]
+    },
+    {
+      "title": "Choose the bands",
+      "say": [
+        "set yellow and blue",
+        "switch to green"
+      ],
+      "modes": [
+        "pilates"
+      ]
+    },
+    {
+      "title": "Harder",
+      "say": [
+        "add 2 levels",
+        "level up",
+        "harder"
+      ],
+      "modes": [
+        "rowing"
+      ]
+    },
+    {
+      "title": "Easier",
+      "say": [
+        "remove 2 levels",
+        "level down",
+        "easier"
+      ],
+      "modes": [
+        "rowing"
+      ]
+    },
+    {
+      "title": "Flip the screen",
+      "say": [
+        "flip",
+        "flip the screen"
+      ]
+    },
+    {
+      "title": "Pause and carry on",
+      "say": [
+        "pause",
+        "hold on",
+        "resume",
+        "keep going"
+      ],
+      "modes": [
+        "guided",
+        "pilates",
+        "rowing"
+      ]
+    },
+    {
+      "title": "Skip",
+      "say": [
+        "skip",
+        "next exercise",
+        "skip this set"
+      ],
+      "modes": [
+        "guided",
+        "pilates"
+      ]
+    },
+    {
+      "title": "Screens",
+      "say": [
+        "next screen",
+        "go back"
+      ],
+      "modes": [
+        "guided",
+        "pilates",
+        "rowing"
+      ]
+    },
+    {
+      "title": "More rest",
+      "say": [
+        "15 more seconds",
+        "more rest"
+      ],
+      "modes": [
+        "guided",
+        "pilates"
+      ]
+    },
+    {
+      "title": "Continue training",
+      "say": [
+        "continue training"
+      ],
+      "modes": [
+        "guided"
+      ]
+    },
+    {
+      "title": "Ring dial",
+      "say": [
+        "turn left",
+        "turn right"
+      ],
+      "modes": [
+        "guided",
+        "free_lift",
+        "rowing"
+      ]
+    },
+    {
+      "title": "Cancel",
+      "say": [
+        "never mind",
+        "cancel that"
+      ],
+      "modes": [
+        "free_lift",
+        "guided",
+        "rowing"
+      ]
+    },
+    {
+      "title": "Two at once",
+      "say": [
+        "add 5 pounds and then turn on"
+      ],
+      "modes": [
+        "free_lift",
+        "guided"
+      ]
+    },
+    {
+      "title": "Two at once",
+      "say": [
+        "add a yellow band and then turn on"
+      ],
+      "modes": [
+        "pilates"
+      ]
+    },
+    {
+      "title": "Two at once",
+      "say": [
+        "add 2 levels and then turn on"
+      ],
+      "modes": [
+        "rowing"
+      ]
+    }
+  ]
+}

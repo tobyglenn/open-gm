@@ -1,45 +1,60 @@
-# Unofficial SmartGym Workout Manager — OpenClaw / Aria Public Fork
+# Open GM and Open Manager
 
-> **This is a personal fork** of the original project by [hbui3](https://github.com/hbui3/UnofficialSpeedianceWorkoutManager).
-> All credit for the original work goes to him and to the contributors who built the public Speediance/SmartGym manager foundation.
-> There is no intention to take credit for or create confusion with the original project.
+Hands-free voice control for the Speediance Gym Monster, and a web manager for workouts, calendar, progress and coaching. MIT licensed.
+It needs no USB dongle.
 
----
+> Unofficial. Not made, approved or supported by Speediance. Speediance has no public API, so anything that uses your account can stop
+> working at any time. Voice commands change real resistance: keep the machine's own off control in reach.
 
-## Notice from the Original Developer
+**What works and what is still unproven: [docs/PARITY_MATRIX.md](docs/PARITY_MATRIX.md).** The controls have been tried on one real Gym
+Monster 2S with Speediance 3.17. Open Manager has not yet been tried with a real Speediance account.
 
-> This project is being discontinued as Speediance is implementing security upgrades to their API infrastructure. Official alternatives for custom template management and desktop workflows are currently under development by the vendor's team.
-> Thank you to everyone who contributed feedback, ideas, and support.
+| Part | Where | Build or run |
+| --- | --- | --- |
+| Open Manager (web) | `app.py`, pages Dashboard, Create, Library, Progress, GM Hub | `.venv/bin/python app.py` |
+| Android phone app | `mobile-android/` | `bash mobile-android/build_apk.sh` |
+| iPhone app | `mobile-ios/` | open `mobile-ios/OpenGMVoice.xcodeproj` |
+| Gym Monster helper | `helper-android/` | `bash helper-android/build_apk.sh` |
+| Mac app | `macos-app/` | `cd macos-app && swift build` (`build_app.sh` also replaces the installed app) |
+| AI assistants (MCP) | `mcp_server.py` | `python3 mcp_server.py`, or the `/mcp` address shown in GM Hub, Access |
+| Pretend Gym Monster | `bridge/gm_wifi_bridge.py` | `python3 bridge/gm_wifi_bridge.py mock-server` |
 
-*— [hbui3](https://github.com/hbui3/UnofficialSpeedianceWorkoutManager)*
+- Pairing with the machine: [docs/SETUP_WIFI_PAIRING.md](docs/SETUP_WIFI_PAIRING.md)
+- Running it as a website, for example under `/opengm`: [docs/HOSTING.md](docs/HOSTING.md)
+- Everything you can say: [docs/VOICE_COMMANDS.md](docs/VOICE_COMMANDS.md)
+- How the parts talk: [docs/PROTOCOL.md](docs/PROTOCOL.md) and `contracts/`
 
----
+By default only this computer can use GM Hub. Set `OPENGM_ALLOW_LAN=1` to open it to your home network.
 
-This fork may continue to function as long as the API remains accessible, but is subject to the same limitations described above. Use at your own risk.
+The build scripts look for the Android SDK and Android Studio in their usual places. To use others, set `ANDROID_HOME` and `ANDROID_STUDIO`, or
+put them in a file called `local.env`. For your own iPhone, put your developer team in `mobile-ios/Local.xcconfig`. Git ignores both.
 
 ---
 
 ## Credit and Lineage
 
-This repository is a public, non-secret publication copy used by OpenClaw / Aria as a Speediance connector and planning reference.
+Open Manager is built on earlier open-source work, and that code is part of this project. **[docs/CREDITS.md](docs/CREDITS.md) lists which files
+came from where**, and the problems reported in the older project that are fixed here.
 
-### Original project: hbui3
+- **[hbui3/UnofficialSpeedianceWorkoutManager](https://github.com/hbui3/UnofficialSpeedianceWorkoutManager)** made the original. All credit for it goes
+  to hbui3 and its contributors.
+- **[ANPC86/SmartGymWorkoutManager](https://github.com/ANPC86/SmartGymWorkoutManager)** carried it on.
+- **[clawdassistant85-netizen/speediance-smartgym-workout-manager](https://github.com/clawdassistant85-netizen/speediance-smartgym-workout-manager)**
+  (OpenClaw / Aria) added the adaptive planner. Open GM started from this one.
+- **[labatt](https://github.com/labatt)** worked out how Speediance reports Vita exercises and per-rep data.
 
-Credit to [hbui3/UnofficialSpeedianceWorkoutManager](https://github.com/hbui3/UnofficialSpeedianceWorkoutManager) for the original unofficial Speediance desktop manager, including the core Flask app, Speediance API client, login/config flow, settings UI, custom workout management, exercise/library screens, workout builder foundations, prompt/export workflow, and test scaffolding.
+hbui3 has since ended the original project:
 
-### Practical continuation: ANPC86 fork
+> This project is being discontinued as Speediance is implementing security upgrades to their API infrastructure. Official alternatives for custom template management and desktop workflows are currently under development by the vendor's team.
+> Thank you to everyone who contributed feedback, ideas, and support.
 
-Credit to [ANPC86/SmartGymWorkoutManager](https://github.com/ANPC86/SmartGymWorkoutManager) for the practical fork this public copy was based on. The ANPC86 fork added and/or carried forward many of the day-to-day usability improvements listed below, including workout-builder polish, history/export work, calendar fixes, debug tooling, Docker setup, and regression coverage.
-
-### OpenClaw / Aria additions
-
-This public fork adds the OpenClaw / Aria-specific pieces needed for agent-readable fitness automation without publishing credentials, cached vendor payloads, or personal exports.
+Why this exists: [Why Official APIs Are Not Enough for Your Fitness Data Ecosystem](https://tobyonfitnesstech.com/blog/apis-are-not-enough-speediance-whoop-garmin-and-your-data/).
 
 ---
 
-## Current Changes and Features
+## Features carried over from the earlier projects
 
-### OpenClaw / Aria additions in this public repo
+### From OpenClaw / Aria
 
 - **Adaptive Speediance planner** — `adaptive_training.py` builds readiness-aware Speediance plans from normalized training signals.
 - **Readiness buckets** — classifies days into build, maintain, recover, protect, or post-BJJ-brutal modes.
@@ -53,7 +68,7 @@ This public fork adds the OpenClaw / Aria-specific pieces needed for agent-reada
 - **Public safety scaffolding** — includes `.env.example`, `PUBLICATION_SAFETY.md`, and ignore rules for config files, library caches, exports, logs, databases, and virtualenvs.
 - **Self-contained tests** — adaptive planner tests use fake movement pools and temp directories instead of requiring local OpenClaw data.
 
-### ANPC86 fork additions preserved here
+### From ANPC86
 
 #### Workout Builder Enhancements
 - **Live stats bar** — shows total exercises, estimated volume, total time, and rest time as you build
@@ -104,17 +119,24 @@ Use `.env.example` and `config.example.json` as templates only.
 
 ## Running Tests
 
-Python unit tests:
-
 ```bash
-python3 -m unittest -v tests/test_unit.py tests/test_adaptive_training.py
+.venv/bin/python -m unittest discover -s tests
 ```
 
-JavaScript workout-logic tests:
+```bash
+node --test tests/*.test.mjs
+```
 
 ```bash
-node --test tests/workout-logic.test.mjs
+bash mobile-android/run_core_tests.sh && bash helper-android/run_core_tests.sh
 ```
+
+```bash
+cd mobile-ios && swift test
+```
+
+`tools/test_helper_emulator.py --serial <emulator>` drives the Gym Monster helper against a pretend Speediance app
+(`tools/fake-gym-monster`) in an Android emulator. `tools/mock_speediance.py` is a pretend Speediance server.
 
 The top-level `test_e2e_workouts.py` file is intentionally credential-gated and skips when no Speediance credentials are configured.
 

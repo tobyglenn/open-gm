@@ -44,7 +44,7 @@
         </div>
         <textarea id="headers" rows="10"
           class="mt-2 w-full p-3 bg-gray-900 rounded text-white border border-gray-700 font-mono text-xs"
-          placeholder='{"Accept":"*/*","Versioncode":"40304"}'></textarea>
+          placeholder='{"Accept":"*/*","Versioncode":"40400"}'></textarea>
       </div>
 
       <div>
@@ -179,7 +179,7 @@
     setCopyButtonState(false);
 
     try {
-      const resp = await fetch('/debug/proxy', {
+      const resp = await fetch('{{ base }}/debug/proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -194,7 +194,7 @@
 
   async function loadLast() {
     document.getElementById('result').textContent = "Loading...";
-    const resp = await fetch('/debug/last_response');
+    const resp = await fetch('{{ base }}/debug/last_response');
     const data = await resp.json();
     document.getElementById('result').textContent = JSON.stringify(data, null, 2);
     setCopyButtonState(true);

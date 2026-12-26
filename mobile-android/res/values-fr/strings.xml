@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Open GM Voice</string>
+    <string name="tab_remote">Télécommande</string>
+    <string name="tab_dashboard">Tableau</string>
+    <string name="tab_coach">Coach</string>
+    <string name="tab_health">Santé</string>
+    <string name="action_barbell_on">Activer barre</string>
+    <string name="action_long_press">Appui long</string>
+    <string name="rec_pill">REC · toucher = ignoré</string>
+    <string name="voice_guard_title">Voice Guard</string>
+</resources>

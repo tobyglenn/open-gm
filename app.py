@@ -1,8 +1,15 @@
-from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, send_from_directory, Response
-from api_client import SpeedianceClient, SpeedianceAuthError
+from flask import Flask, g, render_template, request, redirect, session, url_for, flash, jsonify, send_from_directory, Response
+import accounts
+import services
+from api_client import SpeedianceAuthError
+from api_v1 import create_api_v1_blueprint
 from debug_routes import init_debug
+from community import open_community
+from mcp_server import register_http
+import ipaddress
 import json
 import os
+import socket
 import sys
 import webbrowser
 from threading import Timer, Thread
@@ -26,9 +33,27 @@ else:
     # If running as script, use default paths
     app = Flask(__name__)
 
-app.secret_key = "speediance_secret_key" # For Flash Messages
-client = SpeedianceClient()
+all_accounts = accounts.install(app)
+# These two point at whichever account the current request belongs to.
+client = accounts.client_proxy
+gm_store = accounts.store_proxy
+app.extensions["opengm_community"] = open_community(accounts.data_dir(), all_accounts.key)
 app.register_blueprint(init_debug(client))
+app.register_blueprint(create_api_v1_blueprint(client, gm_store))
+register_http(app, client, gm_store)
+
+
+@app.context_processor
+def _page_basics():
+    """`base` goes in front of every address in a page, so the app also works below a path such as /opengm."""
+    return {"base": request.script_root, "hosted": accounts.hosted(), "signed_in": bool(client.credentials.get("token"))}
+
+
+def _prefs(kind):
+    try:
+        return [p["exercise_id"] for p in gm_store.list_exercise_prefs() if p[kind]]
+    except PermissionError:
+        return []
 
 
 def _is_auth_error(error):
@@ -68,6 +93,7 @@ def get_cache_path(url):
 def local_cache_filter(url, force=False):
     """Jinja filter to rewrite remote URLs to local proxy URLs."""
     if not url: return ""
+    if accounts.hosted(): return url  # one person's cache is no use to a server full of people
     
     # Check if file exists locally
     local_path, _ = get_cache_path(url)
@@ -81,16 +107,27 @@ def local_cache_filter(url, force=False):
     # If not cached and not forced, return original URL to let browser fetch directly
     return url
 
+def _is_public_media(url):
+    """Stops this address from being used to reach devices on the home network."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname or (get_cache_path(url)[1] or 'misc') == 'misc':
+        return False
+    try:
+        found = {ipaddress.ip_address(i[4][0].split('%')[0]) for i in socket.getaddrinfo(parsed.hostname, None)}
+    except (OSError, ValueError):
+        return False
+    return bool(found) and all(a.is_global for a in found)
+
 @app.route('/media_proxy')
 def media_proxy():
     """Downloads and serves media files locally."""
     remote_url = request.args.get('url')
     if not remote_url:
         return "No URL provided", 400
+    if accounts.hosted() or not _is_public_media(remote_url):
+        return "Only pictures, videos and sounds from public addresses can be cached.", 400
 
     local_path, subfolder = get_cache_path(remote_url)
-    if not local_path:
-        return redirect(remote_url) # Fallback if filename parsing fails
 
     filename = os.path.basename(local_path)
 
@@ -107,7 +144,7 @@ def media_proxy():
         
         # Stream download
         print(f"[CACHE MISS] Downloading {filename} from CDN...")
-        resp = requests.get(remote_url, stream=True, timeout=10)
+        resp = requests.get(remote_url, stream=True, timeout=10, allow_redirects=False)
         if resp.status_code == 200:
             with open(local_path, 'wb') as f:
                 for chunk in resp.iter_content(chunk_size=8192):
@@ -164,7 +201,7 @@ def settings():
         flash("Settings saved!", "success")
         return redirect(url_for('index'))
     
-    creds = client.load_config()
+    creds = dict(client.credentials)
     # Ensure new fields exist for older configs
     if 'owned_accessories' not in creds:
         creds['owned_accessories'] = []
@@ -183,19 +220,7 @@ def update_custom_instruction():
     data = request.json
     instruction = data.get('instruction', '')
     
-    # Update only the instruction, keep other settings
-    creds = client.credentials
-    client.save_config(
-        creds.get('user_id'),
-        creds.get('token'),
-        creds.get('region'),
-        creds.get('unit', 0),
-        instruction,
-        creds.get('device_type', 1),
-        creds.get('allow_monster_moves', False),
-        creds.get('owned_accessories', []),
-        creds.get('owned_devices', []),
-    )
+    client.update_settings(custom_instruction=instruction)
     return jsonify({"status": "success"})
 
 @app.route('/settings/unit', methods=['POST'])
@@ -212,18 +237,7 @@ def update_unit():
 def update_accessories():
     selected = request.form.getlist('accessories')
     owned = [int(x) for x in selected]
-    creds = client.credentials
-    client.save_config(
-        creds.get('user_id'),
-        creds.get('token'),
-        creds.get('region'),
-        creds.get('unit', 0),
-        creds.get('custom_instruction', ''),
-        creds.get('device_type', 1),
-        creds.get('allow_monster_moves', False),
-        owned,
-        creds.get('owned_devices', []),
-    )
+    client.update_settings(owned_accessories=owned)
     flash("Accessory settings updated!", "success")
     return redirect(url_for('settings'))
 
@@ -231,18 +245,7 @@ def update_accessories():
 def update_owned_devices():
     selected = request.form.getlist('owned_devices')
     owned = [int(x) for x in selected]
-    creds = client.credentials
-    client.save_config(
-        creds.get('user_id'),
-        creds.get('token'),
-        creds.get('region'),
-        creds.get('unit', 0),
-        creds.get('custom_instruction', ''),
-        creds.get('device_type', 1),
-        creds.get('allow_monster_moves', False),
-        creds.get('owned_accessories', []),
-        owned,
-    )
+    client.update_settings(owned_devices=owned)
     flash("Owned devices updated!", "success")
     return redirect(url_for('settings'))
 
@@ -256,31 +259,67 @@ def login():
         flash("Email and password required", "error")
         return redirect(url_for('settings'))
     
-    # Update client region before login attempt
-    client.region = region
-    client.host = "euapi.speediance.com" if region == "EU" else "api2.speediance.com"
-    client.base_url = "https://" + client.host
-        
-    success, message, debug_info = client.login(email, password)
-    if success:
-        flash("Login successful!", "success")
-        return redirect(url_for('index'))
-    else:
-        flash(message, "error")
-        if debug_info:
-            flash(debug_info, "debug")
+    if accounts.hosted() and accounts.too_many_attempts(request.remote_addr):
+        flash("Too many attempts. Wait ten minutes and try again.", "error")
         return redirect(url_for('settings'))
 
-@app.route('/logout')
+    account, message = all_accounts.sign_in(email, password, region)
+    if account:
+        g.account = account
+        if accounts.hosted():
+            session.clear()
+            session["uid"] = account.id
+            session.permanent = True
+        flash("Login successful!", "success")
+        return redirect(url_for('index'))
+    flash(message, "error")
+    return redirect(url_for('settings'))
+
+@app.route('/logout', methods=['POST'])
 def logout():
-    client.logout()
+    if accounts.hosted():
+        session.clear()  # this browser only; tokens and calendar feeds work until they are revoked
+    else:
+        client.logout()
     flash("Logged out successfully", "success")
     return redirect(url_for('settings'))
+
+@app.route('/account/delete', methods=['POST'])
+def delete_account():
+    """Hosted servers only: removes the stored sign-in, history, notes, tokens and shared items."""
+    if not accounts.hosted() or request.form.get('confirm') != 'DELETE':
+        flash("Type DELETE to confirm.", "error")
+        return redirect(url_for('settings'))
+    app.extensions["opengm_community"].remove_all(g.account.id)
+    all_accounts.delete(g.account.id)
+    session.clear()
+    g.account = None
+    flash("Everything kept here for your account was deleted. Your Speediance account itself was not changed.", "success")
+    return redirect(url_for('settings'))
+
+@app.route('/unlock', methods=['GET', 'POST'])
+def unlock():
+    """Lets another device on the network open the pages, once, with a token made on the computer that runs the app."""
+    if accounts.hosted():
+        return redirect(url_for('settings'))
+    if request.method == 'POST':
+        if accounts.too_many_attempts(request.remote_addr):
+            flash("Too many attempts. Wait ten minutes and try again.", "error")
+            return redirect(url_for('unlock'))
+        _, token = all_accounts.from_token((request.form.get('token') or '').strip())
+        if token and "write" in token["scopes"] and "link" not in token["scopes"]:
+            session["hub"] = True
+            session.permanent = True
+            return redirect(url_for('index'))
+        flash("That token is not valid. Create a full-access token in the hub on the computer that runs Open Manager.", "error")
+    return render_template('unlock.html')
 
 @app.route('/settings/preload')
 def preload_assets():
     """Streamed response that downloads all assets."""
     if not client.credentials.get("token"): return "Unauthorized", 401
+    if accounts.hosted(): return "Not available on a hosted server.", 404
+    speediance = client._get_current_object()  # the download goes on after this request ends
 
     def download_url(url):
         if not url or not url.startswith('http'): return "Skipped (Invalid URL)"
@@ -347,7 +386,7 @@ def preload_assets():
         # 1. Accessories
         yield "--- Processing Accessories ---\n"
         try:
-            accessories = client.get_accessories()
+            accessories = speediance.get_accessories()
             for acc in accessories:
                 if acc.get('img'): 
                     res = download_url(acc['img'])
@@ -359,7 +398,7 @@ def preload_assets():
         yield "\n--- Processing Exercise Library ---\n"
         try:
             # Get the list of groups first
-            library_groups = client.get_library()
+            library_groups = speediance.get_library()
             total_groups = len(library_groups)
             
             for i, group in enumerate(library_groups):
@@ -370,7 +409,7 @@ def preload_assets():
                 # Fetch FULL details for this exercise group
                 # This ensures we get all variants and videos even if the list endpoint was incomplete
                 try:
-                    detail = client.get_exercise_detail(group_id)
+                    detail = speediance.get_exercise_detail(group_id)
                     if not detail:
                         yield "Failed to fetch details.\n"
                         continue
@@ -442,15 +481,17 @@ def library():
         allow_monster_moves=client.allow_monster_moves,
         owned_accessories=owned_accessories,
         owned_devices=owned_devices,
+        favorites=_prefs('is_favorite'),
+        hidden=_prefs('is_hidden'),
     )
 
-@app.route('/library/refresh')
+@app.route('/library/refresh', methods=['POST'])
 def refresh_library():
     if not client.credentials.get("token"): return redirect(url_for('settings'))
     
     # Clear memory and disk cache
     client.library_cache = None
-    if os.path.exists(client.library_cache_file):
+    if client.library_cache_file and os.path.exists(client.library_cache_file):
         try:
             os.remove(client.library_cache_file)
         except Exception as e:
@@ -724,6 +765,9 @@ def edit(code):
         categories=categories,
         device_type=client.device_type,
         allow_monster_moves=client.allow_monster_moves,
+        favorites=_prefs('is_favorite'),
+        hidden=_prefs('is_hidden'),
+        my_exercises=services.my_exercises(gm_store),
     )
 
 
@@ -774,13 +818,26 @@ def create():
         categories=categories,
         device_type=client.device_type,
         allow_monster_moves=client.allow_monster_moves,
+        favorites=_prefs('is_favorite'),
+        hidden=_prefs('is_hidden'),
+        my_exercises=services.my_exercises(gm_store),
     )
 
-@app.route('/delete/<int:id>')
+@app.route('/delete/<int:id>', methods=['POST'])
 def delete(id):
+    if not client.credentials.get("token"): return redirect(url_for('settings'))
     client.delete_workout(id)
     flash("Workout deleted.", "info")
     return redirect(url_for('index'))
+
+@app.route('/gm-hub')
+@app.route('/hub')
+def gm_hub():
+    return render_template('gm_hub.html')
+
+@app.route('/progress')
+def progress_page():
+    return render_template('progress.html')
 
 @app.route('/workout_history')
 def workout_history():
@@ -789,6 +846,8 @@ def workout_history():
 
 @app.route('/api/workout_history', methods=['GET'])
 def api_workout_history():
+    if not client.credentials.get("token"):
+        return jsonify({"error": "Unauthorized"}), 401
     start = request.args.get('start')
     end = request.args.get('end')
     if not start or not end:
@@ -800,8 +859,10 @@ def api_workout_history():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-@app.route('/api/workout_history/detail/<path:record_id>')
+@app.route('/api/workout_history/detail/<int:record_id>')
 def api_workout_history_detail(record_id):
+    if not client.credentials.get("token"):
+        return jsonify({"error": "Unauthorized"}), 401
     training_type = request.args.get('type', default=2, type=int)
 
     if training_type == 5:
@@ -899,4 +960,4 @@ if __name__ == '__main__':
     if getattr(sys, 'frozen', False):
         start_gui()
     else:
-        app.run(debug=True, port=5001, host='0.0.0.0')
+        app.run(debug=accounts.env_flag("OPENGM_DEBUG"), port=int(os.environ.get("PORT") or 5001), host=os.environ.get("OPENGM_BIND") or '0.0.0.0', threaded=True)

@@ -15,6 +15,9 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - TZ=${TZ}
+      # Docker hides which device is asking, so this lets everyone on your home network open the app without a token.
+      # Remove it to require a token instead. Never use it on a server that is reachable from the internet: see docs/HOSTING.md.
+      - OPENGM_ALLOW_LAN=1
     command: >
       sh -c "apt-get update && apt-get install -y tzdata python3-tk libtk8.6 &&
              pip install --no-cache-dir -r requirements.txt && python app.py"

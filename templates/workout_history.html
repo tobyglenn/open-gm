@@ -241,7 +241,7 @@
         tbody.innerHTML = '<tr><td colspan="6" class="px-6 py-12 text-center text-gray-500">Loading...</td></tr>';
         
         try {
-            const res = await fetch(`/api/workout_history?start=${start}&end=${end}`);
+            const res = await fetch(`{{ base }}/api/workout_history?start=${start}&end=${end}`);
             const data = await res.json();
             
             if(data.error) {
@@ -333,7 +333,7 @@
         }
         try {
             // Updated to pass type to backend
-            const res = await fetch(`/api/workout_history/detail/${id}?type=${type}`);
+            const res = await fetch(`{{ base }}/api/workout_history/detail/${id}?type=${type}`);
             const data = await res.json();
             copyToClipboard(JSON.stringify(data, null, 2));
             alert("Detailed JSON copied to clipboard!");
@@ -349,7 +349,7 @@
             return;
         }
         try {
-            const res = await fetch(`/api/workout_history/detail/${id}?type=${type}`);
+            const res = await fetch(`{{ base }}/api/workout_history/detail/${id}?type=${type}`);
             const data = await res.json();
 
             // Create filename using training ID
@@ -399,7 +399,7 @@
             if (targetId) {
                 try {
                     // Updated to pass type to backend
-                    const res = await fetch(`/api/workout_history/detail/${targetId}?type=${type}`);
+                    const res = await fetch(`{{ base }}/api/workout_history/detail/${targetId}?type=${type}`);
                     const detail = await res.json();
                     
                     fullDataset.push({
@@ -546,7 +546,7 @@
 
         // Fetch workout history for this month
         try {
-            const res = await fetch(`/api/workout_history?start=${startDate}&end=${endDate}`);
+            const res = await fetch(`{{ base }}/api/workout_history?start=${startDate}&end=${endDate}`);
             const data = await res.json();
 
             if (!data.error) {

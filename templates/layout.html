@@ -3,30 +3,26 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Unofficial Speediance Workout Manager</title>
+    <title>Open Manager for Speediance</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>body { background-color: #0d1117; color: #c9d1d9; }</style>
+    <script>window.BASE = {{ base | tojson }};</script>
+    <script src="{{ base }}/static/common.js"></script>
     {% block head %}{% endblock %}
 </head>
 <body class="min-h-screen flex flex-col">
-    <div class="bg-gray-800 text-gray-400 text-xs py-1 border-b border-gray-700 text-center">
-        <div class="container mx-auto">
-            If this tool helped you save time, I would appreciate your support! 
-            <a href="https://buymeacoffee.com/hbui3" target="_blank" class="text-[#FFDD00] hover:underline font-bold ml-2">
-                ☕ Buy me a coffee
-            </a>
-        </div>
-    </div>
     <nav class="bg-gray-900 border-b border-gray-800 p-4">
-        <div class="container mx-auto flex justify-between items-center">
-            <a href="/" class="text-xl font-bold text-white">UNOFFICIAL <span class="text-green-500">WORKOUT MANAGER</span></a>
-            <div class="space-x-4">
-                <a href="/" class="hover:text-white">Dashboard</a>
-                <a href="/library" class="hover:text-white">Library</a>
-                <a href="/create" class="hover:text-white">Create Plan</a>
-                <a href="/history" class="hover:text-white">History</a>
-                <a href="/browse" class="hover:text-white">Browse</a>
-                <a href="/settings" class="text-gray-500 hover:text-white">Settings</a>
+        <div class="container mx-auto flex flex-wrap gap-y-2 justify-between items-center">
+            <a href="{{ base }}/" class="text-xl font-bold text-white">UNOFFICIAL <span class="text-green-500">WORKOUT MANAGER</span></a>
+            <div class="flex flex-wrap gap-x-4 gap-y-1">
+                <a href="{{ base }}/" class="hover:text-white">Dashboard</a>
+                <a href="{{ base }}/library" class="hover:text-white">Library</a>
+                <a href="{{ base }}/create" class="hover:text-white">Create Plan</a>
+                <a href="{{ base }}/history" class="hover:text-white">History</a>
+                <a href="{{ base }}/progress" class="hover:text-white">Progress</a>
+                <a href="{{ base }}/browse" class="hover:text-white">Browse</a>
+                <a href="{{ base }}/gm-hub" class="text-green-400 hover:text-green-300 font-semibold">GM Hub</a>
+                <a href="{{ base }}/settings" class="text-gray-500 hover:text-white">Settings</a>
             </div>
         </div>
     </nav>
@@ -49,6 +45,7 @@
         {% endwith %}
         {% block content %}{% endblock %}
     </main>
+    {% if not hosted %}
     <!-- Debug Button -->
     <button onclick="showDebugInfo()" class="fixed bottom-4 right-4 bg-gray-700 hover:bg-gray-600 text-white p-2 rounded-full shadow-lg border border-gray-500 z-50" title="See Last API Response">
         <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -81,7 +78,7 @@
             modal.classList.add('flex');
             
             try {
-                const response = await fetch('/debug/last_response');
+                const response = await fetch('{{ base }}/debug/last_response');
                 const data = await response.json();
                 content.textContent = JSON.stringify(data, null, 2);
             } catch (e) {
@@ -95,5 +92,6 @@
             modal.classList.remove('flex');
         }
     </script>
+    {% endif %}
 </body>
 </html>

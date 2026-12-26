@@ -22,7 +22,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 
 SPEEDIANCE_MANAGER_DIR = Path(os.path.expanduser("~/.openclaw/workspace/speediance_manager"))
-LIBRARY_CACHE = SPEEDIANCE_MANAGER_DIR / "library_cache_v2_device1_allow0.json"
+LIBRARY_CACHE = SPEEDIANCE_MANAGER_DIR / "library_cache_v3_device1_allow0.json"
 TRAINING_PLANS_DIR = Path(os.path.expanduser("~/clawd/data/training_plans"))
 
 STAMINA_PRESET_ID = 3

@@ -12,25 +12,45 @@ class SpeedianceAuthError(SpeedianceAPIError):
     """Raised when Speediance credentials are missing or expired."""
 
 
+class SpeedianceVersionError(SpeedianceAPIError):
+    """Speediance refused the request because it thinks this client is an old app version."""
+
+
 class SpeedianceProtocolError(SpeedianceAPIError):
     """Raised when the request shape no longer matches Speediance expectations."""
+
+# The Speediance app version this client says it is. Speediance hides anything newer than it: at 40304 every workout
+# with a Vita exercise fails with code 98, and the exercise library leaves Vita out without saying so. 40400 (app 4.4.0)
+# is the lowest version that gets Vita. Found by labatt, issue 3 of the project this grew from (see README, Credit).
+APP_VERSION_CODE = os.environ.get("SPEEDIANCE_VERSION_CODE", "").strip() or "40400"
+
 
 class SpeedianceClient:
     PREFERRED_COACH_ID = 31  # Liz, matching Toby's Warrior 1 instructor preference.
 
-    def __init__(self):
-        self.base_dir = os.path.dirname(os.path.abspath(__file__))
-        self.config_file = os.path.join(self.base_dir, "config.json")
+    config_file = None
+    vault = None
+
+    def __init__(self, vault=None, base_dir=os.path.dirname(os.path.abspath(__file__))):
+        """base_dir holds config.json and the library cache. None keeps everything in memory."""
+        self.vault = vault
+        self.base_dir = base_dir
+        self.config_file = os.path.join(base_dir, "config.json") if base_dir else None
         self.credentials = self.load_config()
-        self.region = self.credentials.get("region", "Global")
         self.device_type = int(self.credentials.get("device_type", 1))
         self.allow_monster_moves = bool(self.credentials.get("allow_monster_moves", False))
-        self.base_url = "https://euapi.speediance.com" if self.region == "EU" else "https://api2.speediance.com"
-        self.host = "euapi.speediance.com" if self.region == "EU" else "api2.speediance.com"
+        self.set_region(self.credentials.get("region", "Global"))
         self.library_cache_file = self._get_library_cache_file()
         self.library_cache = self._load_library_cache()
         self.last_debug_info = {}
         self.session = requests.Session()
+
+    def set_region(self, region):
+        self.region = "EU" if region == "EU" else "Global"
+        # SPEEDIANCE_BASE_URL points the app at tools/mock_speediance.py for testing without an account.
+        self.base_url = os.environ.get("SPEEDIANCE_BASE_URL", "").rstrip("/") or (
+            "https://euapi.speediance.com" if self.region == "EU" else "https://api2.speediance.com")
+        self.host = self.base_url.split("://", 1)[1]
 
     def _get_tz_headers(self):
         """Best-effort Timezone / UTC offset headers similar to the mobile app."""
@@ -57,14 +77,16 @@ class SpeedianceClient:
 
     def _get_library_cache_file(self):
         allow_flag = 1 if self.allow_monster_moves else 0
-        base_dir = getattr(self, "base_dir", os.path.dirname(os.path.abspath(__file__)))
-        return os.path.join(base_dir, f"library_cache_v2_device{self.device_type}_allow{allow_flag}.json")
+        if not self.base_dir:
+            return None
+        # v3: lists saved as v2 were fetched without the Vita exercises
+        return os.path.join(self.base_dir, f"library_cache_v3_device{self.device_type}_allow{allow_flag}.json")
 
     def _build_headers(self, include_auth=False):
         headers = {
             "Host": self.host,
             "Timestamp": str(int(time.time() * 1000)),
-            "Versioncode": "40304",
+            "Versioncode": APP_VERSION_CODE,
             "Mobiledevices": '{"brand":"google","device":"emulator64_x86_64_arm64","deviceType":"sdk_gphone64_x86_64","os":"","os_version":"31","manufacturer":"Google"}',
             "Content-Type": "application/json",
             "User-Agent": "Dart/3.9 (dart:io)",
@@ -100,7 +122,7 @@ class SpeedianceClient:
 
     def _load_library_cache(self):
         """Loads library from disk if available."""
-        if os.path.exists(self.library_cache_file):
+        if self.library_cache_file and os.path.exists(self.library_cache_file):
             try:
                 with open(self.library_cache_file, 'r', encoding='utf-8') as f:
                     return json.load(f)
@@ -110,14 +132,21 @@ class SpeedianceClient:
 
     def _save_library_cache(self, data):
         """Saves library to disk."""
+        if not self.library_cache_file:
+            return
         try:
             with open(self.library_cache_file, 'w', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False)
         except Exception as e:
             print(f"Error saving library cache: {e}")
 
+    @staticmethod
+    def _without_password(body):
+        return {**body, "password": "(hidden)"} if isinstance(body, dict) and "password" in body else body
+
     def _request(self, method, url, retry_on_auth=True, **kwargs):
         """Wrapper for requests to capture debug info and raise on API-level failures."""
+        kwargs.setdefault("timeout", 30)
         try:
             resp = self.session.request(method, url, **kwargs)
 
@@ -131,9 +160,9 @@ class SpeedianceClient:
                 "method": method,
                 "url": url,
                 "status": resp.status_code,
-                "request_headers": dict(resp.request.headers),
-                "request_body": kwargs.get('json') or kwargs.get('data'),
-                "response_body": body_preview,
+                "request_headers": {k: "(hidden)" if k.lower() == "token" else v for k, v in dict(resp.request.headers).items()},
+                "request_body": self._without_password(kwargs.get('json') or kwargs.get('data')),
+                "response_body": "(hidden)" if "/login/" in url else body_preview,
             }
 
             if isinstance(body_preview, dict):
@@ -149,6 +178,10 @@ class SpeedianceClient:
                         retry_kwargs["headers"] = self._refresh_auth_headers(kwargs.get("headers"))
                         return self._request(method, url, retry_on_auth=False, **retry_kwargs)
                     raise SpeedianceAuthError(message)
+
+                if code == 98:
+                    raise SpeedianceVersionError(f"Speediance wants a newer app version than {APP_VERSION_CODE}. Update Open Manager, or set "
+                                                 "SPEEDIANCE_VERSION_CODE to the current Speediance app version (4.4.0 is 40400) and restart it.")
 
                 if code == 1002:
                     raise SpeedianceProtocolError(message)
@@ -175,10 +208,7 @@ class SpeedianceClient:
             raise
 
     def load_config(self):
-        if os.path.exists(self.config_file):
-            with open(self.config_file, 'r') as f:
-                return json.load(f)
-        return {
+        empty = {
             "user_id": "",
             "token": "",
             "region": "Global",
@@ -189,28 +219,58 @@ class SpeedianceClient:
             "owned_accessories": [],
             "owned_devices": [],
         }
+        if not self.config_file or not os.path.exists(self.config_file):
+            return empty
+        with open(self.config_file, 'r') as f:
+            creds = {**empty, **json.load(f)}
+        sealed = creds.pop("token_encrypted", None)
+        if sealed and self.vault:
+            creds["token"] = self.vault.decrypt(sealed) or ""
+        elif creds["token"] and self.vault:
+            self._write_config(creds)  # an older version stored the token as plain text
+        return creds
+
+    def _write_config(self, creds):
+        if not self.config_file:
+            return
+        stored = dict(creds)
+        if self.vault and stored.get("token"):
+            stored["token_encrypted"] = self.vault.encrypt(stored["token"])
+            stored["token"] = ""
+        # Written to the side first, so a crash cannot leave half a file, and readable by this user only.
+        temp = self.config_file + ".new"
+        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
+            json.dump(stored, f)
+        os.replace(temp, self.config_file)
+
+    def update_settings(self, **changes):
+        """Changes some settings and keeps the rest, including the sign-in."""
+        self.save_config(**{**{k: self.credentials.get(k) for k in (
+            "user_id", "token", "region", "unit", "custom_instruction", "device_type", "allow_monster_moves",
+            "owned_accessories", "owned_devices")}, **changes})
+
+    def adopt_login(self, other):
+        """Takes over a sign-in made by another client and keeps this account's own settings."""
+        self.update_settings(user_id=other.credentials["user_id"], token=other.credentials["token"], region=other.region)
 
     def save_config(self, user_id, token, region="Global", unit=0, custom_instruction="", device_type=1, allow_monster_moves=False, owned_accessories=None, owned_devices=None):
         self.credentials = {
             "user_id": user_id,
             "token": token,
             "region": region,
-            "unit": int(unit),
-            "custom_instruction": custom_instruction,
-            "device_type": int(device_type),
+            "unit": int(unit or 0),
+            "custom_instruction": custom_instruction or "",
+            "device_type": int(device_type or 1),
             "allow_monster_moves": bool(allow_monster_moves),
             "owned_accessories": owned_accessories or [],
             "owned_devices": owned_devices or [],
         }
-        self.region = region
-        self.device_type = int(device_type)
-        self.allow_monster_moves = bool(allow_monster_moves)
-        self.host = "euapi.speediance.com" if self.region == "EU" else "api2.speediance.com"
-        self.base_url = "https://" + self.host
+        self.set_region(region)
+        self.device_type = self.credentials["device_type"]
+        self.allow_monster_moves = self.credentials["allow_monster_moves"]
         self.library_cache_file = self._get_library_cache_file()
         self.library_cache = self._load_library_cache()
-        with open(self.config_file, 'w') as f:
-            json.dump(self.credentials, f)
+        self._write_config(self.credentials)
 
     def update_unit(self, unit):
         """Updates the unit setting on the server (0=Metric, 1=Imperial)"""
@@ -220,17 +280,7 @@ class SpeedianceClient:
             resp = self._request('PUT', url, headers=self._get_headers(), json=payload)
             if resp.status_code == 200:
                 # Update local config
-                self.save_config(
-                    self.credentials.get("user_id"),
-                    self.credentials.get("token"),
-                    self.credentials.get("region"),
-                    unit,
-                    self.credentials.get("custom_instruction", ""),
-                    self.credentials.get("device_type", 1),
-                    self.credentials.get("allow_monster_moves", False),
-                    self.credentials.get("owned_accessories", []),
-                    self.credentials.get("owned_devices", []),
-                )
+                self.update_settings(unit=unit)
                 return True, "Unit updated successfully"
             else:
                 return False, f"Failed to update unit: {resp.text}"
@@ -267,17 +317,7 @@ class SpeedianceClient:
                 user_id = data.get('appUserId')
                 
                 if token and user_id:
-                    self.save_config(
-                        str(user_id),
-                        token,
-                        self.region,
-                        self.credentials.get('unit', 0),
-                        self.credentials.get('custom_instruction', ''),
-                        self.credentials.get('device_type', 1),
-                        self.credentials.get('allow_monster_moves', False),
-                        self.credentials.get('owned_accessories', []),
-                        self.credentials.get('owned_devices', []),
-                    )
+                    self.update_settings(user_id=str(user_id), token=token, region=self.region)
                     return True, "Login successful", None
                 return False, "Token or appUserId not found in response", f"Response: {resp.text}"
             else:
@@ -298,17 +338,7 @@ class SpeedianceClient:
             print(f"Logout error: {e}")
         
         # Clear credentials but keep region/unit/instructions
-        self.save_config(
-            "",
-            "",
-            self.region,
-            self.credentials.get('unit', 0),
-            self.credentials.get('custom_instruction', ''),
-            self.credentials.get('device_type', 1),
-            self.credentials.get('allow_monster_moves', False),
-            self.credentials.get('owned_accessories', []),
-            self.credentials.get('owned_devices', []),
-        )
+        self.update_settings(user_id="", token="")
         return True
 
     def _get_headers(self):
@@ -542,18 +572,6 @@ class SpeedianceClient:
         except Exception as e:
             print(f"Error fetching history: {e}")
             return []
-
-    def get_training_detail(self, training_id):
-        """
-        Fetches the full details (sets, reps, graphs) for a specific workout ID.
-        """
-        url = f"{self.base_url}/api/app/trainingInfo/cttTrainingInfoDetail/{training_id}"
-        try:
-            resp = self._request('GET', url, headers=self._get_headers())
-            return resp.json().get('data', {})
-        except Exception as e:
-            print(f"Error fetching training detail: {e}")
-            return {}
 
     def _select_action_library_variant(self, detail):
         variants = detail.get('actionLibraryList') or []

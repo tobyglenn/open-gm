@@ -1,2 +1,6 @@
 Flask>=3.0.0
 requests>=2.31.0
+# Encrypts the stored sign-in. Required when hosting for other people; without it a personal install uses a built-in fallback.
+cryptography>=42
+# Optional: lets Claude read free-form messages to the coach, with your own API key.
+# anthropic>=0.94

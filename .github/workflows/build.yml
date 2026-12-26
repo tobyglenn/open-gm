@@ -2,8 +2,7 @@ name: Build App
 
 on:
   workflow_dispatch: # Allows manual triggering
-  release:
-    types: [published] # Runs when you click "Publish release"
+  # Not run on releases: these packages predate Open GM and have not been checked with it.
 
 jobs:
   build-windows:
@@ -27,7 +26,7 @@ jobs:
 
     - name: Build Windows Exe
       run: |
-        pyinstaller --noconsole --onefile --add-data "templates;templates" --add-data "static;static" --add-data "config.example.json;." --name "UnofficialSpeedianceWorkoutManager" app.py
+        pyinstaller --noconsole --onefile --add-data "templates;templates" --add-data "static;static" --add-data "contracts;contracts" --add-data "config.example.json;." --name "UnofficialSpeedianceWorkoutManager" app.py
 
     - name: Upload Windows Artifact
       uses: actions/upload-artifact@v4
@@ -63,7 +62,7 @@ jobs:
     - name: Build Mac App
       run: |
         # Mac uses colon (:) for add-data
-        pyinstaller --noconsole --onefile --add-data "templates:templates" --add-data "static:static" --add-data "config.example.json:." --name "UnofficialSpeedianceWorkoutManager_Mac" app.py
+        pyinstaller --noconsole --onefile --add-data "templates:templates" --add-data "static:static" --add-data "contracts:contracts" --add-data "config.example.json:." --name "UnofficialSpeedianceWorkoutManager_Mac" app.py
 
     - name: Zip Mac App
       run: |

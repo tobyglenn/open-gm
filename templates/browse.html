@@ -6,7 +6,7 @@
     <!-- Equipment filter banner -->
     <div id="equipmentBanner" class="hidden bg-blue-900/30 border border-blue-600 p-3 rounded mb-4 text-sm text-blue-200 flex items-center justify-between">
         <span id="equipmentBannerText"></span>
-        <a href="/settings" class="text-blue-400 hover:text-blue-300 underline ml-2 flex-shrink-0">Change in Settings</a>
+        <a href="{{ base }}/settings" class="text-blue-400 hover:text-blue-300 underline ml-2 flex-shrink-0">Change in Settings</a>
     </div>
 
     <!-- Tabs -->
@@ -173,8 +173,8 @@
     async function fetchCourses() {
         document.getElementById('courseLoading').classList.remove('hidden');
         try {
-            const resp = await fetch('/api/browse/courses');
-            if (resp.status === 401) { window.location.href = '/settings'; return; }
+            const resp = await fetch('{{ base }}/api/browse/courses');
+            if (resp.status === 401) { window.location.href='{{ base }}/settings'; return; }
             const data = await resp.json();
             allCourses = data.courses || [];
             coursesLoaded = true;
@@ -276,7 +276,7 @@
         resetScheduleUI();
 
         try {
-            const resp = await fetch(`/api/browse/course/${courseId}`);
+            const resp = await fetch(`{{ base }}/api/browse/course/${courseId}`);
             const data = await resp.json();
             document.getElementById('courseModalLoading').classList.add('hidden');
             renderCourseDetail(data);
@@ -312,8 +312,8 @@
                 setsInfo = mins > 0
                     ? `<span class="text-purple-300">${mins} min follow-along</span>`
                     : `<span class="text-purple-300">Follow-along</span>`;
-            } else if (ex.completionMethod === 0) {
-                setsInfo = `<span class="text-blue-300">${setsReps}s timer</span>`;
+            } else if ([0, 2, 5].includes(ex.completionMethod)) {
+                setsInfo = `<span class="text-blue-300">${setsReps} s${ex.completionMethod === 5 ? ' each, reps counted' : ' timer'}</span>`;
             } else {
                 const parts = setsReps.split(',');
                 const uniqueReps = [...new Set(parts)];
@@ -340,8 +340,8 @@
     async function fetchPrograms() {
         document.getElementById('programLoading').classList.remove('hidden');
         try {
-            const resp = await fetch('/api/browse/programs?page=1');
-            if (resp.status === 401) { window.location.href = '/settings'; return; }
+            const resp = await fetch('{{ base }}/api/browse/programs?page=1');
+            if (resp.status === 401) { window.location.href='{{ base }}/settings'; return; }
             const data = await resp.json();
             allPrograms = data.programs || [];
             programLoaded = true;
@@ -427,7 +427,7 @@
         document.getElementById('programModalWeeks').innerHTML = '';
 
         try {
-            const resp = await fetch(`/api/browse/program/${planId}`);
+            const resp = await fetch(`{{ base }}/api/browse/program/${planId}`);
             const data = await resp.json();
             document.getElementById('programModalLoading').classList.add('hidden');
             renderProgramDetail(data);
@@ -488,7 +488,7 @@
         document.getElementById('courseModalCalories').textContent = '-';
         document.getElementById('courseModalVolume').textContent = '-';
 
-        fetch(`/api/browse/course/${courseId}`)
+        fetch(`{{ base }}/api/browse/course/${courseId}`)
             .then(r => r.json())
             .then(data => {
                 document.getElementById('courseModalLoading').classList.add('hidden');
@@ -530,7 +530,7 @@
         resultEl.textContent = 'Scheduling...';
 
         try {
-            const resp = await fetch('/api/schedule_course', {
+            const resp = await fetch('{{ base }}/api/schedule_course', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({ date, courseId: currentCourseId, status: 1 })

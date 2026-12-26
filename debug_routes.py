@@ -32,6 +32,10 @@ def debug_proxy():
     json_body = data.get('jsonBody')
     raw_body = data.get('rawBody')
 
+    # Only Speediance: this must not become a way to reach other devices or send the sign-in elsewhere.
+    if not url.startswith(('/', _client.base_url + '/')):
+        return jsonify({"error": f"Only addresses at {_client.base_url} can be tried here."}), 400
+
     # Prepend base URL if only a path was given
     if url.startswith('/'):
         url = _client.base_url + url

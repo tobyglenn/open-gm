@@ -1,0 +1,4 @@
+// To run on your own iPhone, make Local.xcconfig in this folder with your Apple developer team:
+//   DEVELOPMENT_TEAM = ABCDE12345
+// Git ignores that file.
+#include? "Local.xcconfig"

@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Open GM Helper API Wire Protocol",
+  "version": "1.1.0",
+  "default_port": 8765,
+  "auth_header": "X-GM-Token",
+  "endpoints": {
+    "GET /health": "Unauthenticated liveness probe returning app version, Android SDK, Speediance package version, and capability flags.",
+    "GET /state": "Authenticated live telemetry snapshot (mode, weight, extra_weight, implement, resistance_mode, assistance, pilates_bands, rowing_level, exercise_id, exercise_name, stats, active_note).",
+    "POST /command": "One command from voice-commands.json, or a tap {type: 'tap', nx: 0..1, ny: 0..1}. An optional command_id makes a retry return the first result instead of pressing twice.",
+    "PUT /notes": "Notes {notes: {exercise_id_or_name: text <= 500 chars}, names: {exercise_id: name}, replace: bool}.",
+    "PUT /overlays": "Any of stats_bar, exercise_card, progress_panel, custom_note_banner (booleans), exercise_corner and progress_corner (top_left, bottom_left, top_right, bottom_right).",
+    "PUT /auto-extra-weight": "Authenticated configuration for Auto Extra Weight (enabled, target_pct, barbell_min, barbell_max, non_barbell_min, non_barbell_max, unit).",
+    "GET /mirror.mjpeg": "Authenticated multipart MJPEG screen mirror stream from MediaProjection.",
+    "GET /audio.pcm": "Authenticated chunked 16-bit signed LE PCM audio stream from AudioPlaybackCapture (sample_rate, channels in response headers).",
+    "GET /ws": "Authenticated WebSocket pushing live /state updates every time UI state changes.",
+    "GET /debug/ui-tree": "Authenticated AccessibilityNodeInfo dump used to calibrate selectors.json across GM1 v3.16, GM1 v3.17+, and GM2/2S.",
+    "PUT /exercise-context": "What the cards show per exercise: {exercises: {name: {accessories, cable_position, bench_angle, last_sets, best, weight_trend, volume_trend, unit}}}.",
+    "GET /overlays": "Current overlay settings.",
+    "GET /auto-extra-weight": "Current Auto Extra Weight settings.",
+    "GET /selectors": "Where the helper looks for each control on the Speediance screen.",
+    "PUT /selectors": "Change them.",
+    "DELETE /selectors": "Back to the built-in ones.",
+    "POST /selectors/teach": "Point at a control once: {action or reader, nx, ny}. The helper remembers what is at that spot."
+  },
+  "state_schema": {
+    "type": "object",
+    "required": [
+      "mode",
+      "timestamp_ms"
+    ],
+    "properties": {
+      "mode": {
+        "enum": [
+          "free_lift",
+          "guided",
+          "pilates",
+          "rowing",
+          "idle"
+        ]
+      },
+      "page": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "home, lift (Free Lift, Pilates or rowing) or null for any other page"
+      },
+      "weight_on": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "weight_value": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "extra_weight_value": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "unit": {
+        "enum": [
+          "kg",
+          "lbs",
+          null
+        ]
+      },
+      "implement": {
+        "enum": [
+          "barbell",
+          "dumbbell",
+          "unknown",
+          null
+        ]
+      },
+      "resistance_mode": {
+        "enum": [
+          "standard",
+          "chain",
+          "eccentric",
+          "constant_speed",
+          null
+        ]
+      },
+      "assistance": {
+        "enum": [
+          "zero",
+          "low",
+          "high",
+          null
+        ]
+      },
+      "pilates_bands": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "string"
+        }
+      },
+      "rowing_level": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "exercise_id": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "exercise_name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "active_note": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 500
+      },
+      "volume": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "power_watts": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "calories": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "timestamp_ms": {
+        "type": "integer"
+      },
+      "weight_on_since_ms": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "exercise_context": {
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "observed_at_ms": {
+        "type": "integer"
+      },
+      "controller_ready": {
+        "type": "boolean",
+        "description": "False until screen control is turned on in Open GM Helper."
+      }
+    },
+    "description": "A field the helper cannot read from the screen is null, never a made-up value."
+  },
+  "auth_note": "The token goes in the header. Only the three streams (/ws, /mirror.mjpeg, /audio.pcm) also accept ?token=.",
+  "command_reply": {
+    "type": "object",
+    "required": [
+      "ok",
+      "action",
+      "confirmed"
+    ],
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "description": "False when the control was not found or could not be pressed."
+      },
+      "action": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "confirmed": {
+        "type": "boolean",
+        "description": "True only when the screen showed the change afterwards."
+      },
+      "detail": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/state_schema"
+      }
+    }
+  }
+}

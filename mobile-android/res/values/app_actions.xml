@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App Actions attribute; normally supplied by androidx.core -->
+    <attr name="queryPatterns" format="reference" />
+    <string-array name="gm_command_queries">
+        <item>tell my gym monster to $command</item>
+        <item>gym monster $command</item>
+        <item>$command on my gym monster</item>
+    </string-array>
+    <string name="shortcut_on">Weight on</string>
+    <string name="shortcut_off">Weight off</string>
+    <string name="shortcut_add">Add 5</string>
+    <string name="shortcut_remove">Remove 5</string>
+    <string name="shortcut_listen">Start listening</string>
+</resources>

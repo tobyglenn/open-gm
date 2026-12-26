@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <!-- "Hey Google, tell my gym monster to add ten pounds". Assistant only offers this once the app is on Google Play. -->
+    <capability android:name="custom.actions.intent.GYM_MONSTER_COMMAND" app:queryPatterns="@array/gm_command_queries">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.opengm.voice" android:targetClass="com.opengm.voice.MainActivity">
+            <url-template android:value="opengm://say{?command}" />
+            <parameter android:name="command" android:key="command" android:mimeType="https://schema.org/Text" />
+        </intent>
+    </capability>
+    <capability android:name="actions.intent.OPEN_APP_FEATURE">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.opengm.voice" android:targetClass="com.opengm.voice.MainActivity">
+            <parameter android:name="feature" android:key="feature" />
+        </intent>
+    </capability>
+    <shortcut android:shortcutId="turn_on" android:enabled="true" android:shortcutShortLabel="@string/shortcut_on">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.opengm.voice" android:targetClass="com.opengm.voice.MainActivity" android:data="opengm://action/turn_on" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
+    </shortcut>
+    <shortcut android:shortcutId="turn_off" android:enabled="true" android:shortcutShortLabel="@string/shortcut_off">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.opengm.voice" android:targetClass="com.opengm.voice.MainActivity" android:data="opengm://action/turn_off" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
+    </shortcut>
+    <shortcut android:shortcutId="add_5" android:enabled="true" android:shortcutShortLabel="@string/shortcut_add">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.opengm.voice" android:targetClass="com.opengm.voice.MainActivity" android:data="opengm://action/add_5" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
+    </shortcut>
+    <shortcut android:shortcutId="remove_5" android:enabled="true" android:shortcutShortLabel="@string/shortcut_remove">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.opengm.voice" android:targetClass="com.opengm.voice.MainActivity" android:data="opengm://action/remove_5" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
+    </shortcut>
+    <shortcut android:shortcutId="listen" android:enabled="true" android:shortcutShortLabel="@string/shortcut_listen">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.opengm.voice" android:targetClass="com.opengm.voice.MainActivity" android:data="opengm://action/listen" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE" />
+    </shortcut>
+</shortcuts>

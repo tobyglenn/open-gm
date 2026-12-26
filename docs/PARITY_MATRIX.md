@@ -1,0 +1,51 @@
+# Features and how far each has been checked
+
+- **Tested**: automated tests, or run end to end against stand-ins (a pretend Speediance app in an Android emulator, a pretend
+  Speediance server, made-up history).
+- **Built, partly tested**: the parts that could be run here work; the note says what is left.
+
+**Tried on one real Gym Monster 2S (Speediance 3.17): the controls, from an iPhone. Not tried yet: Open Manager with a real Speediance
+account, real Bluetooth, and spoken commands from real people.**
+
+## Phone apps and Gym Monster helper
+
+| Feature | iPhone | Android | Still unproven |
+| --- | --- | --- | --- |
+| All commands per mode, chaining, "Fred", own phrases | Tested | Tested | 262 shared sentences, including ordinary talk that must do nothing, give the same result in Python, Swift and Kotlin. The full list is in [VOICE_COMMANDS.md](VOICE_COMMANDS.md) |
+| Pressing the controls | Tested | Tested | On a real Gym Monster 2S (Speediance 3.17, weight off): weight, extra weight, mode and accessory, and turning the weight on and off once at 8 lbs a side. Speediance locks the weight, mode and accessory while the weight is on. Also Pilates bands, rowing levels, flip, and assistance (Speediance's Spotter: off, I, II). From a real iPhone: weight up and down, Chain, Eccentric. Not yet: turning the weight on from a real phone, guided workouts |
+| Learning Speediance's screens by itself | On the machine | On the machine | One button in the Mac app; run it again after a Speediance update. It never turns the weight on |
+| Hot Mic, offline recognition | Built, partly tested | Built, partly tested | Live microphone on both. Android needs its offline English pack on the phone |
+| Voice Guard | Built, partly tested | Built, partly tested | See below |
+| HUD cards: stats, exercise, progress, note | Tested | Tested | Reading values off the real Speediance screen. Pilates bands cannot be read back |
+| Mirror and tap | Tested | Built, partly tested | Speed on real Wi-Fi |
+| Sound to headphones alongside music | Built, partly tested | Built, partly tested | Whether Speediance allows its sound to be captured; listening on a phone |
+| Siri Shortcuts, Google Assistant | Built, partly tested | Built, partly tested | Asking Siri aloud. Google Assistant needs the app on Google Play |
+| Wi-Fi, Bluetooth, hybrid with backup | Built, partly tested | Built, partly tested | Switching and "press once" are tested in code; no real Bluetooth radio |
+| Demo Mode, Field Debug | Tested | Tested | Nothing is sent by itself; the share sheet opens with the recording |
+| Notes passed from Open Manager to the machine | Tested | Tested | |
+| Apple Health, Health Connect | Built, partly tested | Built, partly tested | Reading real data on a phone. The server side is tested |
+
+**Voice Guard is a convenience, not a lock.** On synthetic voices it let through 4.9% of other voices and turned away 9.8% of the
+owner's sentences. Someone with a similar voice, or a recording, can pass.
+
+The phone apps are in English.
+
+## Open Manager (web)
+
+| Feature | Status | Where |
+| --- | --- | --- |
+| Workout builder, favorites, hidden exercises | Tested | Create, Library |
+| Month calendar, drag and drop, planned next to completed | Tested | Dashboard |
+| Set-by-set history, charts, records, trends, heatmap | Tested | Progress, History |
+| Vita exercises, and power and resistance for each rep | Tested | History. Against a pretend server only; made from the reports in [CREDITS.md](CREDITS.md) |
+| Community library: publish, browse, copy, edit | Tested | GM Hub. Shared only between people on the same server |
+| Health, body and cardio, readiness | Tested | GM Hub |
+| Exercise notes by web, API, MCP and coach | Tested | GM Hub |
+| Coach: weekly plan, saved as workouts, changes in chat, remembers limits | Tested | GM Hub. Rule-based, runs locally |
+| Coach reading free-form messages with Claude (optional, your own key) | Built, never run live | GM Hub, Access |
+| API tokens, calendar feeds, MCP: create and revoke | Tested | GM Hub, Access |
+| Many people on one server, encrypted sign-ins, under `/opengm` | Tested in code | [HOSTING.md](HOSTING.md). The nginx, gunicorn and Docker setup has not been run |
+
+Speediance has no public API. Everything that touches your account uses the same calls as its app and can stop working at any time.
+
+Not included: the plug-in USB dongle, see [OPTIONAL_DONGLE_NOTES.md](OPTIONAL_DONGLE_NOTES.md).

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Field Debug Session Bundle",
+  "version": "1.1.0",
+  "archive_format": "zip",
+  "entries": {
+    "manifest.json": "Session metadata: session_id, started_at, ended_at, app_version, platform, locale, wake_word_enabled, voice_guard_enabled, connection_mode.",
+    "device.json": "Phone model, OS version, active microphone label, Gym Monster model (gm1, or gm2 for the 2 and 2S), Speediance firmware version (e.g. 31600 or 3.17.00), helper reachable status.",
+    "pipeline.log": "Timestamped newline-delimited JSON events: transcript, wake_word_match, parse_result, voice_guard_score, snr_db, helper_command, helper_latency_ms, error.",
+    "markers.json": "Missed commands the user flagged: [{offset_ms, label, note, clip}]. clip names the recording the marker is about.",
+    "audio/NNNN.wav": "16 kHz mono recordings of what the microphone heard, one per sentence, kept only while Field Debug is on."
+  },
+  "privacy": "Nothing is sent by itself. The phone's share sheet opens with the zip and the user chooses where it goes."
+}

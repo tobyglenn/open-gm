@@ -1,0 +1,3024 @@
+{
+ "description": "Shared grammar test vectors. Python, Swift and Kotlin parsers must all pass every one. An empty expect list means the utterance must be rejected as a whole.",
+ "vectors": [
+  {
+   "utterance": "turn the weight on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "Turn on the weight.",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn the weight off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn it off",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "Fred, turn the weights on",
+   "mode": "free_lift",
+   "options": {
+    "wake_word_enabled": true
+   },
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "Fred",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "don't turn the weight on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "Fred, Change 5 to 10 pounds and then Turn on",
+   "mode": "free_lift",
+   "options": {
+    "wake_word_enabled": true
+   },
+   "expect": [
+    {
+     "action": "change_weight",
+     "params": {
+      "from_weight": 5,
+      "to_weight": 10,
+      "unit": "lbs"
+     }
+    },
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn on",
+   "mode": "free_lift",
+   "options": {
+    "wake_word_enabled": true
+   },
+   "expect": []
+  },
+  {
+   "utterance": "hey fred turn off.",
+   "mode": "guided",
+   "options": {
+    "wake_word_enabled": true
+   },
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "add 2.5 kilos",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 2.5,
+      "unit": "kg"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add two point five pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 2.5,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set weight to one hundred thirty five pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 135,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set weight to a hundred and five",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 105,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set twenty five kilos",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 25,
+      "unit": "kg"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "remove ten",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 10,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "change 40 kg to 45 kg",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "change_weight",
+     "params": {
+      "from_weight": 40,
+      "to_weight": 45,
+      "unit": "kg"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set extra weight to fifteen pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_extra_weight",
+     "params": {
+      "weight": 15,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add 5 pounds and turn on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5,
+      "unit": "lbs"
+     }
+    },
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "change 5 to banana and then turn on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "add 5 pounds and then turn on and then pause",
+   "mode": "guided",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "cancel turn off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "cancel_turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "cancel turn off",
+   "mode": "guided",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "cancel turn off",
+   "mode": "pilates",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "flip screen",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "flip_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "skip step",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "skip_step",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "flip screen",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "flip_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "skip step",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "skip_step",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "flip screen",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "flip_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "skip step",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "skip_step",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "pause",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "pause",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "resume",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "resume",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "next screen",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "next_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "previous screen",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "previous_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "pause",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "pause",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "resume",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "resume",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "next screen",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "next_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "previous screen",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "previous_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "pause",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "pause",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "resume",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "resume",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "next screen",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "next_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "previous screen",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "previous_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "pause",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "pause",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "resume",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "resume",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "next screen",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "next_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "previous screen",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "previous_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "fifteen more seconds",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "more_time_15s",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "15 more seconds",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "more_time_15s",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "15 more seconds",
+   "mode": "pilates",
+   "options": {
+    "guided_pilates": false
+   },
+   "expect": []
+  },
+  {
+   "utterance": "15 more seconds",
+   "mode": "rowing",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "continue training",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "continue_training",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "continue training",
+   "mode": "guided",
+   "options": {
+    "predefined_guided": false
+   },
+   "expect": []
+  },
+  {
+   "utterance": "turn left",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn left",
+   "mode": "free_lift",
+   "options": {
+    "ring_mode": true
+   },
+   "expect": [
+    {
+     "action": "turn_left",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn right",
+   "mode": "rowing",
+   "options": {
+    "ring_mode": true
+   },
+   "expect": [
+    {
+     "action": "turn_right",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn left",
+   "mode": "pilates",
+   "options": {
+    "ring_mode": true
+   },
+   "expect": []
+  },
+  {
+   "utterance": "cancel command",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "cancel_command",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "cancel command",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "cancel_command",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "cancel command",
+   "mode": "pilates",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "set barbell",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_barbell",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "set dumbbell",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_dumbbell",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "set standard",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "standard"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set chain",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "chain"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set eccentric",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "eccentric"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set constant speed",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "constant_speed"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set zero assistance",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "zero"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set low assistance",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "low"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set high assistance",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "high"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add yellow band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "yellow"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add pink band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "pink"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add blue band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "blue"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add orange band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "orange"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add green band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "green"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add purple band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "purple"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "remove blue band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_band",
+     "params": {
+      "bands": [
+       "blue"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set yellow and pink bands",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_bands",
+     "params": {
+      "bands": [
+       "yellow",
+       "pink"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add yellow yellow blue koala",
+   "mode": "pilates",
+   "options": {
+    "band_keyword": "koala"
+   },
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "yellow",
+       "yellow",
+       "blue"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "remove all bands",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_all_bands",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "add yellow band",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "add 2 levels",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_levels",
+     "params": {
+      "delta": 2
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "remove three levels",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_levels",
+     "params": {
+      "delta": 3
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add 5 pounds",
+   "mode": "rowing",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "add 5 pounds",
+   "mode": "pilates",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "beast mode",
+   "mode": "free_lift",
+   "options": {
+    "custom_phrases": {
+     "beast mode": "turn_on"
+    }
+   },
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "work set",
+   "mode": "free_lift",
+   "options": {
+    "custom_phrases": {
+     "Work Set": "set weight to 100 pounds"
+    }
+   },
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 100,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "work set and then turn on",
+   "mode": "free_lift",
+   "options": {
+    "custom_phrases": {
+     "work set": "set weight to 100 pounds"
+    }
+   },
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 100,
+      "unit": "lbs"
+     }
+    },
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "easy one",
+   "mode": "pilates",
+   "options": {
+    "custom_phrases": {
+     "easy one": "set yellow band"
+    }
+   },
+   "expect": [
+    {
+     "action": "set_bands",
+     "params": {
+      "bands": [
+       "yellow"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "what a nice day",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "fred add two pink bands and a blue band and then turn on",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "pink",
+       "pink",
+       "blue"
+      ]
+     }
+    },
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "add a pink band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "pink"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "remove both green bands",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_band",
+     "params": {
+      "bands": [
+       "green",
+       "green"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set bands to two yellow and a green",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_bands",
+     "params": {
+      "bands": [
+       "yellow",
+       "yellow",
+       "green"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add another orange band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "orange"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add two bands",
+   "mode": "pilates",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "add two pink bands",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn the weights on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "please turn the weight on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "can you turn my weights back on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "switch the weight on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "weights on please",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn it back on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "power on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn on all the weights",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn both weights on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "ok turn on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "load the weight",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "give me the weight",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn that on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "weight back on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "stop",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "Stop!",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "stop stop stop",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "stop it",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "please stop",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "off off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn off the weights now",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "power off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "switch off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "shut it off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "drop the weight",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "drop it",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "release the weight",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "kill it",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "let go",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "I'm done",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "too heavy",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "it's too heavy",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "help me",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "take the weight off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "stop the weights",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "get this off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "unload the bar",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "stop",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn the weight off",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "stop",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn it off",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "is the weight on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "the weight is on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "don't turn the weights on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn on the tv",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn on the lights",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "put some music on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "come on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "what's going on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "I put on weight",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "keep going on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn that music off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "I'm on it",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "hang on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "go on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "do not turn on the weight",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "never turn the weight on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "should I turn the weight on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "my phone is on the bar",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "stop talking to me",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "weight",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "20 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "the bar is on the floor",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "move on over",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "later on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "right on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "set the weight to twenty pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 20.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "make it 20 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 20.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "go to 20 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 20.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "change the weight to twenty-five pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 25.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "lower the weight to 10 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 10.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "bring it down to 15",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 15.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "give me 20 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 20.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "weight to 30",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 30.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "go up to 45 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 45.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add five more pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "5 more pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "increase the weight by 5 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "raise the weight by five",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "go up 10 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 10.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "bump it up 5",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "heavier",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "make it heavier",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "another five pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "put on 10 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 10.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add five pounds to the bar",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add 2.5 kilos please",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 2.5,
+      "unit": "kg"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add a pound",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 1.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "take off five pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "take 5 pounds off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "lower the weight by 5 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "drop the weight 5 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "go down ten pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 10.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "lighter",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "5 pounds less",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "a little lighter",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "reduce it by 5",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set the extra weight to 10 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_extra_weight",
+     "params": {
+      "weight": 10.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "extra 10",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_extra_weight",
+     "params": {
+      "weight": 10.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "chain weight 10 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_extra_weight",
+     "params": {
+      "weight": 10.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "add extra weight 5 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_extra_weight",
+     "params": {
+      "weight": 5.0,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "switch to chain mode",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "chain"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "change to eccentric",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "eccentric"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "eccentric",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "eccentric"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "chains",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "chain"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "go to standard mode",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "standard"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "put it in constant speed",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "constant_speed"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "use chains",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "chain"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "back to normal",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_mode",
+     "params": {
+      "mode": "standard"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "barbell",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_barbell",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "use the barbell",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_barbell",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "switch to the bar",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_barbell",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "dumbbells",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_dumbbell",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "use handles",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_dumbbell",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "switch to dumbbells",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_dumbbell",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "low spotter",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "low"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set the spotter to low",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "low"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "spotter high",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "high"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "turn the spotter off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "zero"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "turn off the spotter",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "zero"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "no spotter",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "zero"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "spotter on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "low"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "spot me",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "low"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "spotter one",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "low"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "spotter two",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_assistance",
+     "params": {
+      "level": "high"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "flip",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "flip_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "flip the display",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "flip_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "flip it over",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "flip_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "rotate the screen please",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "flip_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "don't turn it off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "cancel_turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "keep the weights on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "cancel_turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "leave it on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "cancel_turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "never mind",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "cancel_command",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "cancel that",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "cancel_command",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "skip this set",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "skip_step",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "next set",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "skip_step",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "hold on",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "pause",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "pause the workout",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "pause",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "keep going",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "resume",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "resume please",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "resume",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "give me more time",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "more_time_15s",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "more rest please",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "more_time_15s",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "another 15 seconds",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "more_time_15s",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "go back",
+   "mode": "guided",
+   "options": {},
+   "expect": [
+    {
+     "action": "previous_screen",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "yellow band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "yellow"
+      ],
+      "max_kg": 4.5
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "put on two pink bands",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "pink",
+       "pink"
+      ],
+      "max_kg": 13.0
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "give me a blue band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_band",
+     "params": {
+      "bands": [
+       "blue"
+      ],
+      "max_kg": 10.0
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "take off the pink band",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_band",
+     "params": {
+      "bands": [
+       "pink"
+      ],
+      "max_kg": 6.5
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "take the yellow band off",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_band",
+     "params": {
+      "bands": [
+       "yellow"
+      ],
+      "max_kg": 4.5
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "switch to green",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_bands",
+     "params": {
+      "bands": [
+       "green"
+      ],
+      "max_kg": 13.0
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "just use yellow and blue",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_bands",
+     "params": {
+      "bands": [
+       "yellow",
+       "blue"
+      ],
+      "max_kg": 14.5
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "remove the bands",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_all_bands",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "clear the bands",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_all_bands",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "take all the bands off",
+   "mode": "pilates",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_all_bands",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "add a level",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_levels",
+     "params": {
+      "delta": 1
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "level up",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_levels",
+     "params": {
+      "delta": 1
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "harder",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_levels",
+     "params": {
+      "delta": 1
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "go up two levels",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_levels",
+     "params": {
+      "delta": 2
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "up 2",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_levels",
+     "params": {
+      "delta": 2
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "level down",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_levels",
+     "params": {
+      "delta": 1
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "easier",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_levels",
+     "params": {
+      "delta": 1
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "go down a level",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_levels",
+     "params": {
+      "delta": 1
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "drop 3 levels",
+   "mode": "rowing",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_levels",
+     "params": {
+      "delta": 3
+     }
+    }
+   ]
+  }
+ ]
+}

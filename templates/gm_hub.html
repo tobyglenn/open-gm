@@ -1,0 +1,299 @@
+{% extends "layout.html" %}
+{% block head %}
+<link rel="stylesheet" href="{{ base }}/static/charts.css"><script src="{{ base }}/static/charts.js"></script>
+<style>
+  .in { width: 100%; padding: .5rem .75rem; border-radius: .375rem; background: #030712; border: 1px solid #374151; font-size: .875rem; color: #e5e7eb; }
+  .go { padding: .5rem 1rem; border-radius: .375rem; background: #15803d; color: #fff; font-size: .875rem; font-weight: 500; } .go:hover { background: #16a34a; } .go:disabled { opacity: .5; }
+  .alt { padding: .375rem .75rem; border-radius: .375rem; background: #1f2937; border: 1px solid #374151; color: #d1d5db; font-size: .8125rem; } .alt:hover { background: #374151; }
+  .bad { color: #fca5a5; } .item { background: #030712; border: 1px solid #1f2937; border-radius: .5rem; padding: .75rem; }
+  h2 { color: #fff; font-weight: 600; } .dim { color: #9ca3af; font-size: .8125rem; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="space-y-5">
+  <h1 class="text-3xl font-bold text-white">GM Hub</h1>
+  <div class="flex flex-wrap gap-2" id="tabs" role="tablist">
+    {% for id, name in [('today','Today'),('coach','Coach'),('community','Community'),('exercises','Notes & exercises'),('archive','Archive'),('nutrition','Nutrition'),('machine','Gym Monster'),('access','Access & exports')] %}
+    <button class="pick" role="tab" data-tab="{{ id }}" aria-pressed="false">{{ name }}</button>
+    {% endfor %}
+  </div>
+  <p id="msg" role="status" class="hidden px-4 py-3 rounded text-sm"></p>
+
+  <section id="tab-today" class="tab hidden space-y-4">
+    <div class="grid md:grid-cols-3 gap-4">
+      <div class="panel"><h2>Readiness</h2><div id="ready" class="mt-2"></div></div>
+      <div class="panel md:col-span-2"><h2>Last 7 days</h2><div id="week" class="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-3"></div></div>
+    </div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      <div class="panel"><div class="flex flex-wrap justify-between gap-2 mb-3"><h2>Body and recovery</h2><select id="metricPick" aria-label="Measurement" class="pick"></select></div><div id="metricChart"></div></div>
+      <div class="panel"><h2 class="mb-3">Cardio</h2><div id="cardio" class="space-y-2 max-h-64 overflow-auto"></div></div>
+    </div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      <form id="actForm" class="panel space-y-3"><h2>Log an activity</h2>
+        <input class="in" name="title" placeholder="Evening run" aria-label="Title" required>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <select class="in" name="activity_type" aria-label="Type"><option value="run">Run</option><option value="ride">Ride</option><option value="walk">Walk</option><option value="row">Row</option><option value="strength">Strength</option><option value="pilates">Pilates</option><option value="bjj">BJJ</option><option value="cardio">Other cardio</option></select>
+          <input class="in" name="duration_min" type="number" min="0" placeholder="Minutes" aria-label="Minutes"><input class="in" name="km" type="number" step="0.01" min="0" placeholder="Km" aria-label="Kilometers"><input class="in" name="calories" type="number" min="0" placeholder="Kcal" aria-label="Calories">
+        </div><input class="in" name="activity_date" type="date" aria-label="Date"><button class="go">Add activity</button></form>
+      <form id="metForm" class="panel space-y-3"><h2>Record a measurement</h2>
+        <div class="grid grid-cols-2 gap-2"><select class="in" name="metric_key" id="metKey" aria-label="Measurement"></select><input class="in" name="value" type="number" step="any" placeholder="Value" aria-label="Value" required></div>
+        <button class="go">Save</button><p class="dim">The phone app brings these in from Apple Health or Health Connect: open it and tap Sync health.</p></form>
+    </div>
+  </section>
+
+  <section id="tab-coach" class="tab hidden grid lg:grid-cols-5 gap-4">
+    <div class="lg:col-span-2 panel flex flex-col">
+      <div class="flex justify-between items-center mb-3"><h2>Coach</h2><button class="alt" id="clearChat">Clear chat</button></div>
+      <div id="chat" class="space-y-3 text-sm overflow-auto flex-grow" style="min-height:14rem;max-height:26rem" aria-live="polite"></div>
+      <div id="ideas" class="flex flex-wrap gap-2 my-3"></div>
+      <form id="chatForm" class="flex gap-2"><input class="in" name="message" autocomplete="off" placeholder="I slept badly, make tomorrow lighter" aria-label="Message to the coach" required><button class="go">Send</button></form>
+      <p id="reader" class="dim mt-3"></p>
+    </div>
+    <div class="lg:col-span-3 space-y-4">
+      <div class="panel"><div class="flex flex-wrap justify-between items-center gap-2 mb-3"><h2>This plan</h2><button class="go" id="savePlan" disabled>Save to Speediance</button></div><div id="plan" class="space-y-3"></div></div>
+      <form id="memForm" class="panel space-y-3"><h2>What the coach remembers</h2>
+        <div class="grid sm:grid-cols-2 gap-3"><label class="dim">Goal<select class="in mt-1" name="goal"><option value="muscle">Build muscle</option><option value="strength">Get stronger</option><option value="endurance">Build endurance</option></select></label>
+        <label class="dim">Longest session, in minutes<input class="in mt-1" type="number" name="minutes" min="10" max="120"></label></div>
+        <fieldset><legend class="dim mb-1">Days you can train</legend><div id="days" class="flex flex-wrap gap-3 text-sm"></div></fieldset>
+        <fieldset><legend class="dim mb-1">Days that are never free</legend><div id="blocked" class="flex flex-wrap gap-3 text-sm"></div></fieldset>
+        <label class="dim block">Movements to leave out, separated by commas<input class="in mt-1" name="avoid" placeholder="deadlift, burpee"></label>
+        <fieldset><legend class="dim mb-1">Go easy on</legend><div id="injuries" class="flex flex-wrap gap-3 text-sm"></div></fieldset>
+        <button class="go">Save</button></form>
+    </div>
+  </section>
+
+  <section id="tab-community" class="tab hidden space-y-4">
+    <form id="shareForm" class="panel space-y-3"><h2>Share something</h2>
+      <p class="dim">{% if hosted %}Everyone who uses this site can see and copy it.{% else %}Everyone who uses this Open Manager can see and copy it.{% endif %} Your account name and email are never shown.</p>
+      <div class="grid sm:grid-cols-2 gap-2"><select class="in" name="what" id="shareWhat" aria-label="What to share" required></select><input class="in" name="title" maxlength="80" placeholder="Title" aria-label="Title" required></div>
+      <textarea class="in" name="description" rows="2" maxlength="1000" placeholder="Who is it for, and how hard is it?" aria-label="Description"></textarea>
+      <div class="grid sm:grid-cols-2 gap-2"><input class="in" name="author" maxlength="40" placeholder="Name to show (optional)" aria-label="Name to show"><input class="in" name="tags" placeholder="Tags, separated by commas" aria-label="Tags"></div>
+      <button class="go">Share</button></form>
+    <div class="flex flex-wrap gap-2"><input class="in" id="comQ" style="max-width:20rem" placeholder="Search workouts and exercises" aria-label="Search the shared library">
+      <select class="pick" id="comKind" aria-label="Kind"><option value="">Workouts and exercises</option><option value="workout">Workouts</option><option value="exercise">Exercises</option></select>
+      <select class="pick" id="comSort" aria-label="Order"><option value="new">Newest</option><option value="popular">Most copied</option><option value="mine">Shared by me</option></select></div>
+    <div id="comList" class="grid md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+  </section>
+
+  <section id="tab-exercises" class="tab hidden grid lg:grid-cols-2 gap-4">
+    <div class="panel space-y-3"><div class="flex justify-between items-center gap-2"><h2>Notes on the Gym Monster</h2><button class="alt" id="pushNotes">Send to machine now</button></div>
+      <p id="pushState" class="dim">A note pops up on the machine when that exercise starts.</p>
+      <form id="noteForm" class="space-y-2"><input class="in" name="name" list="lib" placeholder="Exercise" aria-label="Exercise" required autocomplete="off"><textarea class="in" name="note" rows="2" maxlength="500" placeholder="Elbows in, pause at the bottom" aria-label="Note"></textarea><button class="go">Save note</button></form>
+      <div id="notes" class="space-y-2"></div></div>
+    <div class="panel space-y-3"><h2>My own exercises</h2><p class="dim">Give a library exercise your own name, cues and starting sets. It appears in the workout builder. The machine still shows it under its library name.</p>
+      <form id="mineForm" class="space-y-2"><input class="in" name="name" maxlength="60" placeholder="Paused bench press" aria-label="Name" required><input class="in" name="base" list="lib" placeholder="Based on this library exercise" aria-label="Library exercise" required autocomplete="off">
+        <textarea class="in" name="cues" rows="2" maxlength="500" placeholder="Cues" aria-label="Cues"></textarea>
+        <div class="grid grid-cols-4 gap-2"><input class="in" name="count" type="number" min="1" max="20" value="3" aria-label="Sets" title="Sets"><input class="in" name="reps" type="number" min="1" max="99" value="10" aria-label="Reps" title="Reps"><input class="in" name="weight" type="number" min="0" step="0.5" value="20" aria-label="Weight" title="Weight"><input class="in" name="rest" type="number" min="0" value="60" aria-label="Rest in seconds" title="Rest in seconds"></div>
+        <p class="dim">Sets, reps, weight, rest in seconds</p><button class="go">Save exercise</button></form><div id="mine" class="space-y-2"></div></div>
+    <datalist id="lib"></datalist>
+  </section>
+
+  <section id="tab-archive" class="tab hidden space-y-4"><div class="panel"><h2>Archive</h2><p class="dim mt-1">Speediance keeps 50 workouts. The archive has no limit. Add one with Archive on the dashboard, and bring it back here.</p><div id="archive" class="grid md:grid-cols-2 gap-3 mt-3"></div></div></section>
+
+  <section id="tab-nutrition" class="tab hidden panel space-y-3"><h2>Food today</h2><form id="foodForm" class="flex gap-2"><input class="in" name="text" placeholder="2 eggs and toast with coffee" aria-label="What you ate" required><button class="go">Add</button></form>
+    <p class="dim">Calories and protein are rough estimates from a small built-in food list.</p><p id="foodTotals" class="text-sm text-gray-200"></p><div id="food" class="space-y-2"></div></section>
+
+  <section id="tab-machine" class="tab hidden grid lg:grid-cols-2 gap-4">
+    {% if hosted %}<div class="panel lg:col-span-2"><h2>Reaching your Gym Monster</h2><p class="text-sm text-gray-300 mt-2">This site cannot see your home network. The phone app connects your Gym Monster to it: in the app's settings, enter this site's address and a full-access token. Whenever the phone is on the same Wi-Fi as the machine, it passes on your notes and history.</p></div>
+    {% else %}
+    <form id="helperForm" class="panel space-y-3"><h2>Connection</h2><div class="grid grid-cols-3 gap-2"><input class="in col-span-2" name="host" placeholder="192.168.1.50" aria-label="Address"><input class="in" name="port" type="number" value="8765" aria-label="Port"></div>
+      <input class="in" name="token" type="password" autocomplete="off" placeholder="Pairing code from the helper app" aria-label="Pairing code"><div class="flex gap-2"><button class="go">Save</button><button type="button" class="alt" id="checkState">Check now</button></div><div id="live" class="text-sm text-gray-300"></div></form>
+    <form id="overForm" class="panel space-y-3"><h2>Overlays on the machine</h2><div id="overlays" class="space-y-2 text-sm"><p class="dim">Connect first to change these.</p></div></form>
+    {% endif %}
+    <form id="voiceForm" class="panel space-y-3 lg:col-span-2"><h2>Try a voice command</h2><div class="flex flex-wrap gap-2"><select class="pick" name="mode" aria-label="Mode"><option value="free_lift">Free Lift</option><option value="guided">Guided</option><option value="pilates">Pilates</option><option value="rowing">Rowing</option></select><label class="flex items-center gap-2 text-sm"><input type="checkbox" name="wake"> Needs “Fred” first</label></div>
+      <div class="flex gap-2"><input class="in" name="text" value="Fred, change 5 to 10 pounds and then turn on" aria-label="Command"><button class="go">Check</button></div><div id="voiceOut" class="text-sm text-gray-300"></div><p class="dim">This only shows how a sentence is understood. Nothing is sent to the machine.</p></form>
+  </section>
+
+  <section id="tab-access" class="tab hidden space-y-4">
+    <div class="grid lg:grid-cols-2 gap-4">
+      <form id="tokForm" class="panel space-y-3"><h2>Give something access</h2>
+        <select class="in" name="kind" aria-label="Kind of access"><option value="calendar">Calendar feed, for Apple or Google Calendar</option><option value="full">Phone app or script: read and change</option><option value="read">Script: read only</option><option value="link">AI assistant by private address: read and change</option><option value="link_read">AI assistant by private address: read only</option></select>
+        <input class="in" name="label" maxlength="60" placeholder="What is it for?" aria-label="Name" required><button class="go">Create</button><div id="made"></div></form>
+      <div class="panel"><h2 class="mb-3">What has access</h2><div id="tokens" class="space-y-2"></div></div>
+    </div>
+    <div class="grid lg:grid-cols-2 gap-4">
+      <div class="panel space-y-2 text-sm text-gray-300"><h2>Connect Claude or ChatGPT</h2><p>Assistants that take only an address: create “AI assistant by private address” and paste it as a custom connector.{% if not hosted %} The assistant's servers must be able to reach it, so this works once Open Manager is on the web.{% endif %}</p>
+        <p>Assistants that accept a header, such as Claude Code: use a “read and change” token with the address <code class="text-gray-100">{{ request.host_url.rstrip('/') }}{{ base }}/mcp</code>.</p>{% if not hosted %}<p>On this computer, Claude Desktop can also start <code class="text-gray-100">mcp_server.py</code> itself, with no token.</p>{% endif %}<p>Anyone who has a private address can use it, so treat it like a password.</p></div>
+      <div class="panel"><h2 class="mb-3">Take your data with you</h2><div class="flex flex-wrap gap-2">
+        {% for path, name in [('exports/sets.csv','Every set (CSV)'),('exports/history.csv','Sessions (CSV)'),('exports/workouts.csv','Archive (CSV)'),('exports/nutrition.csv','Food (CSV)'),('exports/garmin.tcx','Garmin (TCX)'),('exports/home-assistant','Home Assistant (JSON)'),('calendar.ics','Calendar (ICS)'),('openapi.json','API description')] %}
+        <a class="alt" href="{{ base }}/api/v1/{{ path }}">{{ name }}</a>{% endfor %}</div></div>
+    </div>
+    <form id="keyForm" class="panel space-y-3"><h2>Let Claude read what you write to the coach</h2><div id="keyBody"></div></form>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id), HOSTED = {{ hosted | tojson }};
+const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], BODY = ['shoulder', 'elbow', 'wrist', 'back', 'knee', 'hip', 'ankle', 'neck'];
+const METRICS = { body_weight: 'Body weight', body_fat: 'Body fat (%)', resting_hr: 'Resting heart rate', hrv: 'Heart rate variability', sleep_hours: 'Sleep (hours)', sleep_score: 'Sleep score', recovery: 'Recovery score', vo2max: 'VO₂ max', steps: 'Steps', crf: 'Fitness (CRF)', strength_score: 'Strength score', wellness_monitor: 'Wellness Monitor', wellness_age: 'Wellness age' };
+const day = d => Charts.niceDate(d.slice(0, 10)), n0 = v => Math.round(v || 0).toLocaleString();
+let unit = 'kg', libraryNames = null, msgTimer;
+
+function say(text, bad) {
+  const m = $('msg'); clearTimeout(msgTimer);
+  m.textContent = text; m.className = `px-4 py-3 rounded text-sm border ${bad ? 'bg-red-950 border-red-800 text-red-200' : 'bg-green-950 border-green-800 text-green-200'}`;
+  msgTimer = setTimeout(() => m.classList.add('hidden'), bad ? 12000 : 5000);
+}
+/** Runs an action with its button off, and shows what went wrong if it fails. */
+async function act(btn, fn) {
+  if (btn) btn.disabled = true;
+  try { return await fn(); } catch (e) { say(e.message, true); } finally { if (btn) btn.disabled = false; }
+}
+function form(id, fn) { const f = $(id); if (f) f.addEventListener('submit', e => { e.preventDefault(); act(f.querySelector('.go'), () => fn(Object.fromEntries(new FormData(f)), f)); }); }
+function on(root, sel, fn) { root.querySelectorAll(sel).forEach(b => b.onclick = () => act(b, () => fn(b))); }
+
+// Today
+async function today() {
+  const [d, h, acts] = await Promise.all([api('/dashboard'), api('/health/summary'), api('/activities')]);
+  unit = d.unit; const s = d.stats, r = h.readiness;
+  $('ready').innerHTML = `<p class="text-4xl font-semibold text-white">${r.score}<span class="text-base font-normal text-gray-400"> / 100</span></p><p class="text-gray-200 mt-1">${esc(r.label)}</p><ul class="dim mt-2 space-y-1">${r.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p class="dim mt-2">A rule of thumb from sleep, heart signals and recent training. Not medical advice.</p>`;
+  $('week').innerHTML = [['Sessions', n0(s.sessions_this_week)], ['Time', n0(s.duration_min_this_week) + ' min'], ['Volume', n0(s.volume_this_week) + ' ' + unit], ['Calories', n0(s.calories_this_week)]].map(([a, b]) => `<div><p class="dim">${a}</p><p class="text-xl font-semibold text-white">${b}</p></div>`).join('')
+    + `<p class="col-span-full text-sm text-gray-300">${Object.keys(s.prs).length ? 'New bests: ' + Object.entries(s.prs).map(([k, v]) => `${esc(k)} ${v} ${unit}`).join(', ') : 'No new bests this week.'} <a class="text-blue-400" href="${BASE}/progress">See all progress</a></p>`;
+  const have = Object.keys(h.series), pick = $('metricPick'), was = pick.value;
+  pick.innerHTML = have.map(k => `<option value="${esc(k)}">${esc(METRICS[k] || k)}</option>`).join(''); pick.hidden = !have.length;
+  if (have.includes(was)) pick.value = was;
+  const draw = () => { const k = pick.value, u = h.metrics[k]?.unit || ''; Charts.line($('metricChart'), (h.series[k] || []).map(([date, value]) => ({ date, value, tip: `<b>${value} ${esc(u)}</b><br>${day(date)}` })), { none: 'Nothing here yet. Sync the phone app or record a measurement below.' }); };
+  pick.onchange = draw; draw();
+  const own = acts.activities.filter(a => ['run', 'ride', 'walk', 'hike', 'row', 'rowing', 'swim', 'cardio'].includes(a.activity_type));
+  $('cardio').innerHTML = own.map(a => `<div class="item flex justify-between gap-3 text-sm"><span class="text-gray-100">${esc(a.title)}<span class="dim block">${day(a.activity_date)}${a.source && a.source !== 'manual' ? ' · ' + esc(a.source.replace('_', ' ')) : ''}</span></span><span class="text-right">${[a.distance_m ? (a.distance_m / 1000).toFixed(2) + ' km' : '', a.duration_min ? n0(a.duration_min) + ' min' : '', a.distance_m && a.duration_min && a.activity_type !== 'ride' ? pace(a) : ''].filter(Boolean).join(' · ')}<button class="bad block ml-auto dim" data-id="${a.id}">Delete</button></span></div>`).join('') || '<p class="dim">Runs, rides and walks appear here after a sync from Apple Health or Health Connect.</p>';
+  on($('cardio'), 'button', async b => { if (confirm('Delete this activity?')) { await api('/activities/' + b.dataset.id, { method: 'DELETE' }); await today(); } });
+  $('metKey').innerHTML = Object.entries(METRICS).map(([k, v]) => `<option value="${k}">${v}${k === 'body_weight' ? ` (${unit})` : ''}</option>`).join('');
+}
+const pace = a => { const s = Math.round(a.duration_min * 60 / (a.distance_m / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} /km`; };
+form('actForm', async (d, f) => { await api('/activities', { body: { title: d.title, activity_type: d.activity_type, duration_min: +d.duration_min || 0, calories: +d.calories || 0, distance_m: (+d.km || 0) * 1000, ...(d.activity_date ? { activity_date: d.activity_date } : {}) } }); f.reset(); say('Activity added.'); await today(); });
+form('metForm', async (d, f) => { await api('/health/metrics', { body: { metric_key: d.metric_key, value: +d.value, unit: d.metric_key === 'body_weight' ? unit : '' } }); f.elements.value.value = ''; say('Saved.'); await today(); });
+
+// Coach
+const IDEAS = ['Plan next week', 'I slept badly, make today lighter', 'Skip my next session', 'My knee hurts', 'How am I doing?', 'What do you remember?'];
+const ticks = (host, names, picked) => { host.innerHTML = names.map((n, i) => `<label class="flex items-center gap-1.5 capitalize"><input type="checkbox" value="${esc(typeof picked[0] === 'string' || names === BODY ? n : i)}" ${picked.includes(names === BODY ? n : i) ? 'checked' : ''}> ${esc(n)}</label>`).join(''); };
+const ticked = (host, num) => [...host.querySelectorAll('input:checked')].map(i => num ? +i.value : i.value);
+function drawPlan(plan, unsaved, connected) {
+  const today = new Date().toLocaleDateString('en-CA'), WORD = { draft: 'Not saved yet', saved: 'On your calendar', skipped: 'Skipped', done: 'Done' };
+  $('plan').innerHTML = (plan?.sessions || []).map(s => `<details class="item" ${s.date >= today && s.status !== 'skipped' ? 'open' : ''}><summary class="cursor-pointer flex flex-wrap justify-between gap-2"><span class="text-white font-medium ${s.status === 'skipped' ? 'line-through opacity-60' : ''}">${new Date(s.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${esc(s.focus)}</span><span class="dim">${s.minutes ? '~' + s.minutes + ' min · ' : ''}${WORD[s.status] || esc(s.status)}</span></summary>
+    <div class="mt-2 space-y-2 text-sm">${s.exercises.map(e => `<div><span class="text-gray-100">${esc(e.name)}</span> <span class="text-gray-400">${e.sets.length} × ${e.sets[0]?.reps}${e.preset_id === -1 ? ` at ${e.sets[0]?.weight} ${plan.unit}` : ''}${e.unilateral ? ' each side' : ''}, rest ${e.sets[0]?.rest} s</span><span class="dim block">${esc(e.why || '')}</span></div>`).join('')}</div></details>`).join('')
+    || `<p class="text-sm text-gray-400">${connected ? 'No plan yet. Ask for one: “Plan next week, 3 days, 45 minutes”.' : `<a class="text-blue-400" href="${BASE}/settings">Sign in to Speediance</a> first, so the coach can see your exercises and history.`}</p>`;
+  $('savePlan').disabled = !unsaved; $('savePlan').textContent = plan && !unsaved ? 'Saved to Speediance' : 'Save to Speediance';
+}
+async function coach() {
+  const [c, chat] = await Promise.all([api('/coach'), api('/coach/chat')]), m = c.memory;
+  drawPlan(c.plan, c.unsaved, c.connected);
+  $('chat').innerHTML = chat.messages.map(x => `<div class="${x.role === 'user' ? 'ml-8 bg-blue-950 border-blue-900' : 'mr-8 bg-gray-950 border-gray-800'} border rounded-lg p-3 whitespace-pre-line">${esc(x.content)}</div>`).join('') || '<p class="dim">Tell the coach your days and time, or what changed. It remembers injuries, movements you dislike, and days you are never free.</p>';
+  $('chat').scrollTop = $('chat').scrollHeight;
+  $('ideas').innerHTML = IDEAS.map(i => `<button class="alt">${i}</button>`).join('');
+  on($('ideas'), 'button', b => tell(b.textContent));
+  $('reader').textContent = c.claude.on ? 'Claude reads your messages, with your own API key.' : 'Built-in rules read your messages on this ' + (HOSTED ? 'server' : 'computer') + '. For freer wording, add a Claude API key under Access & exports.';
+  const f = $('memForm').elements; f.goal.value = m.goal; f.minutes.value = m.minutes; f.avoid.value = m.avoid.join(', ');
+  ticks($('days'), DAY, m.days); ticks($('blocked'), DAY, m.blocked_days); ticks($('injuries'), BODY, m.injuries);
+}
+async function tell(message) { $('chat').insertAdjacentHTML('beforeend', `<div class="ml-8 bg-blue-950 border border-blue-900 rounded-lg p-3">${esc(message)}</div><p class="dim">Thinking…</p>`); $('chat').scrollTop = 1e6; try { await api('/coach/chat', { body: { message } }); } finally { await coach(); } }
+form('chatForm', async (d, f) => { f.reset(); await tell(d.message); });
+$('clearChat').onclick = () => act($('clearChat'), async () => { await api('/coach/chat', { method: 'DELETE' }); await coach(); });
+$('savePlan').onclick = async () => { await act(null, async () => { $('savePlan').disabled = true; const r = await api('/coach/plan/save', { method: 'POST' }); say(r.saved ? `${r.saved} workout${r.saved > 1 ? 's' : ''} saved and scheduled in Speediance.` : 'Your calendar is up to date.'); }); await coach(); };
+form('memForm', async d => { await api('/coach/memory', { method: 'PUT', body: { goal: d.goal, minutes: +d.minutes, avoid: d.avoid.split(','), days: ticked($('days'), 1), blocked_days: ticked($('blocked'), 1), injuries: ticked($('injuries')) } }); say('Saved. It applies from the next plan on.'); await coach(); });
+
+// Community
+async function community() {
+  const sort = $('comSort').value, r = await api('/community?' + new URLSearchParams({ q: $('comQ').value, kind: $('comKind').value, sort: sort === 'mine' ? 'new' : sort, mine: sort === 'mine' ? 1 : 0 }));
+  $('comList').innerHTML = r.items.map(i => `<div class="item flex flex-col gap-2 text-sm" data-id="${i.id}"><div><p class="text-white font-medium">${esc(i.title)}</p><p class="dim">${i.kind === 'exercise' ? 'Exercise' : `${i.exercise_count} exercises`} · by ${esc(i.author)} · ${i.copies} ${i.copies === 1 ? 'copy' : 'copies'}</p></div>${i.description ? `<p class="text-gray-300">${esc(i.description)}</p>` : ''}
+    <p class="dim">${i.exercises.map(esc).join(', ')}</p>${i.tags.length ? `<p class="dim">${i.tags.map(t => '#' + esc(t)).join(' ')}</p>` : ''}<div class="mt-auto flex flex-wrap gap-2"><button class="go" data-do="copy">Copy to my account</button><button class="alt" data-do="look">See sets</button><button class="alt bad" data-do="${i.mine ? 'remove' : 'report'}">${i.mine ? 'Take down' : 'Report'}</button></div><div class="more"></div></div>`).join('') || '<p class="dim">Nothing here yet. Be the first to share a workout.</p>';
+  on($('comList'), 'button', async b => {
+    const card = b.closest('[data-id]'), id = card.dataset.id, what = b.dataset.do;
+    if (what === 'copy') { const x = await api(`/community/${id}/copy`, { body: {} }); say(x.workout ? `“${x.workout.name}” is now in your workouts. Edit it from the dashboard.` : `“${x.exercise.name}” is now one of your exercises.`); await community(); }
+    if (what === 'look') { const x = await api('/community/' + id); card.querySelector('.more').innerHTML = x.payload.exercises.map(e => `<p class="text-gray-300">${esc(e.name)}: ${esc(e.sets.map(s => s.unit === 'sec' ? `${s.reps} s` : `${s.reps} × ${s.weight}`).join(', '))}${e.preset_id === -1 ? ' ' + esc(x.payload.unit) : ' (rep max)'}${e.cues ? `<span class="dim block">${esc(e.cues)}</span>` : ''}</p>`).join(''); }
+    if (what === 'remove' && confirm('Take this down? Copies people made stay with them.')) { await api('/community/' + id, { method: 'DELETE' }); await community(); }
+    if (what === 'report') { const reason = prompt('What is wrong with it?'); if (reason !== null) { await api(`/community/${id}/report`, { body: { reason } }); say('Thanks. It is hidden once five people report it.'); } }
+  });
+  const [w, mine, arch] = await Promise.all([api('/workouts').catch(() => ({ workouts: [] })), api('/exercises/mine'), api('/workouts/archive')]), opt = (v, t) => `<option value="${esc(v)}" data-name="${esc(t)}">${esc(t)}</option>`, keep = $('shareWhat').value;
+  $('shareWhat').innerHTML = '<option value="">Pick a workout or exercise</option>' + [['Workouts', w.workouts.map(x => opt('w:' + x.code, x.name))], ['Archive', arch.workouts.map(x => opt('a:' + x.id, x.name))], ['My exercises', mine.exercises.map(x => opt('e:' + x.id, x.name))]].map(([n, o]) => o.length ? `<optgroup label="${n}">${o.join('')}</optgroup>` : '').join('');
+  $('shareWhat').value = keep;
+}
+$('shareWhat').onchange = e => { $('shareForm').elements.title.value = e.target.selectedOptions[0].dataset.name || ''; };
+form('shareForm', async (d, f) => { const [k, id] = [d.what[0], d.what.slice(2)]; await api('/community', { body: { kind: k === 'e' ? 'exercise' : 'workout', ...(k === 'w' ? { code: id } : k === 'a' ? { archive_id: +id } : { my_exercise_id: +id }), title: d.title, description: d.description, author: d.author, tags: d.tags.split(',') } }); f.reset(); say('Shared.'); await community(); });
+let comTimer; $('comQ').oninput = () => { clearTimeout(comTimer); comTimer = setTimeout(() => act(null, community), 250); }; $('comKind').onchange = $('comSort').onchange = () => act(null, community);
+
+// Notes and my exercises
+async function exercises() {
+  if (!libraryNames) { libraryNames = {}; try { (await api('/library?limit=2000&hidden=1')).exercises.forEach(e => libraryNames[e.name] = e.exercise_id); } catch (e) { say(e.message, true); } $('lib').innerHTML = Object.keys(libraryNames).sort().map(n => `<option value="${esc(n)}">`).join(''); }
+  const [prefs, mine, cfg] = await Promise.all([api('/exercises/prefs?notes_only=1'), api('/exercises/mine'), HOSTED ? {} : api('/helper/config')]);
+  const title = id => Object.keys(libraryNames).find(n => libraryNames[n] === id);
+  $('notes').innerHTML = prefs.items.map(p => `<div class="item text-sm" data-id="${esc(p.exercise_id)}" data-name="${esc(p.exercise_name || title(p.exercise_id) || '')}"><div class="flex justify-between gap-2"><span class="text-white">${esc(p.exercise_name || title(p.exercise_id) || p.exercise_id)}</span><span class="flex gap-3"><button class="text-blue-400" data-do="edit">Edit</button><button class="bad" data-do="del">Delete</button></span></div><p class="text-gray-300 whitespace-pre-line">${esc(p.note)}</p></div>`).join('') || '<p class="dim">No notes yet.</p>';
+  on($('notes'), 'button', async b => { const el = b.closest('[data-id]'); if (b.dataset.do === 'edit') { const f = $('noteForm').elements; f.name.value = el.dataset.name; f.note.value = el.querySelector('p').textContent; f.note.focus(); } else { await api(`/exercises/${encodeURIComponent(el.dataset.id)}/note`, { method: 'PUT', body: { note: '' } }); await exercises(); } });
+  const p = cfg.last_push; $('pushNotes').hidden = HOSTED;
+  $('pushState').textContent = 'A note pops up on the machine when that exercise starts. ' + (HOSTED ? 'The phone app passes notes on when it is near the machine.' : !cfg.host ? 'Connect your machine on the Gym Monster tab.' : !p ? 'Notes are sent as soon as you save them.' : p.ok ? 'The last change reached the machine.' : 'The machine did not answer last time. It gets everything on the next change, or press Send.');
+  $('mine').innerHTML = mine.exercises.map(e => `<div class="item text-sm" data-id="${e.id}"><div class="flex justify-between gap-2"><span class="text-white">${esc(e.name)}</span><button class="bad">Delete</button></div><p class="dim">Based on ${esc(e.base_name)} · ${e.sets.length} × ${e.sets[0].reps} at ${e.sets[0].weight} ${esc(e.unit)}</p><p class="text-gray-300">${esc(e.cues)}</p></div>`).join('') || '<p class="dim">None yet.</p>';
+  on($('mine'), 'button', async b => { if (confirm('Delete this exercise? Workouts that use it stay as they are.')) { await api('/exercises/mine/' + b.closest('[data-id]').dataset.id, { method: 'DELETE' }); await exercises(); } });
+}
+const libId = name => { const id = libraryNames[name]; if (!id) throw new Error('Pick an exercise from the list.'); return id; };
+form('noteForm', async (d, f) => { await api(`/exercises/${libId(d.name)}/note`, { method: 'PUT', body: { exercise_name: d.name, note: d.note } }); f.reset(); say('Note saved.'); await new Promise(r => setTimeout(r, 600)); await exercises(); });
+form('mineForm', async (d, f) => { await api('/exercises/mine', { body: { name: d.name, base_id: libId(d.base), cues: d.cues, sets: Array.from({ length: +d.count }, () => ({ reps: +d.reps, weight: +d.weight, rest: +d.rest })) } }); f.reset(); say('Exercise saved. Find it in the workout builder.'); await exercises(); });
+$('pushNotes').onclick = () => act($('pushNotes'), async () => { const r = await api('/helper/notes/sync', { method: 'POST' }); say(`${r.synced_count} notes and ${r.exercises} exercises sent to the machine.`); await exercises(); });
+
+// Archive
+async function archive() {
+  const r = await api('/workouts/archive');
+  $('archive').innerHTML = r.workouts.map(w => `<div class="item text-sm" data-id="${w.id}"><p class="text-white font-medium">${esc(w.name)}</p><p class="dim">${w.exercises.map(e => esc(e.name || e.title || '#' + e.groupId)).join(', ')}</p><div class="flex gap-2 mt-2"><button class="go" data-do="push">Put in Speediance</button><button class="alt bad" data-do="del">Delete</button></div></div>`).join('') || '<p class="dim">The archive is empty.</p>';
+  on($('archive'), 'button', async b => { const id = b.closest('[data-id]').dataset.id; if (b.dataset.do === 'push') { await api(`/workouts/archive/${id}/push`, { method: 'POST' }); say('It is in your Speediance workouts.'); } else if (confirm('Delete this from the archive? This cannot be undone.')) { await api('/workouts/archive/' + id, { method: 'DELETE' }); await archive(); } });
+}
+
+// Nutrition
+async function nutrition() {
+  const r = await api('/nutrition/entries?date=' + new Date().toLocaleDateString('en-CA')), t = r.totals, g = r.targets;
+  $('foodTotals').textContent = `${n0(t.calories)} of ${n0(g.calories)} kcal · ${n0(t.protein_g)} of ${n0(g.protein_g)} g protein · ${n0(t.carbs_g)} g carbs · ${n0(t.fat_g)} g fat`;
+  $('food').innerHTML = r.entries.map(e => `<div class="item flex justify-between gap-3 text-sm"><span>${esc(e.description)}<span class="dim block">${n0(e.calories)} kcal · ${n0(e.protein_g)} g protein</span></span><button class="bad" data-id="${e.id}">Delete</button></div>`).join('');
+  on($('food'), 'button', async b => { await api('/nutrition/entries/' + b.dataset.id, { method: 'DELETE' }); await nutrition(); });
+}
+form('foodForm', async (d, f) => { const e = await api('/nutrition/describe', { body: { text: d.text } }); await api('/nutrition/entries', { body: { ...e, entry_date: new Date().toLocaleDateString('en-CA') } }); f.reset(); if (!e.calories) say('Saved, but none of these foods are in the built-in list, so it counts as 0.', true); await nutrition(); });
+
+// Gym Monster
+const OVER = { stats_bar: 'Stats bar', exercise_card: 'Current exercise card', progress_panel: 'Progress panel with weight and volume trends', custom_note_banner: 'Your notes' };
+async function machine() {
+  if (HOSTED) return;
+  const c = await api('/helper/config'), f = $('helperForm').elements;
+  if (c.host) { f.host.value = c.host; f.port.value = c.port; f.token.placeholder = c.token ? 'Saved. Leave empty to keep it.' : 'Pairing code from the helper app'; await live(); }
+}
+async function live() {
+  try {
+    const s = await api('/helper/state'), v = (x, u = '') => x === null || x === undefined || x === '' ? 'not shown' : esc(x) + u;
+    $('live').innerHTML = `Connected. Mode: ${v(String(s.mode || '').replace('_', ' '))}. Exercise: ${v(s.exercise_name)}. Weight: ${v(s.weight_value, s.unit ? ' ' + esc(s.unit) : '')}${s.weight_on === null || s.weight_on === undefined ? '' : s.weight_on ? ', on' : ', off'}.`;
+    const o = await api('/helper/overlays');
+    $('overlays').innerHTML = Object.entries(OVER).map(([k, n]) => `<label class="flex items-center gap-2"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}> ${n}</label>`).join('');
+    $('overlays').querySelectorAll('input').forEach(i => i.onchange = () => act(null, () => api('/helper/overlays', { method: 'PUT', body: { [i.name]: i.checked } })));
+  } catch (e) { $('live').textContent = e.message; }
+}
+form('helperForm', async d => { await api('/helper/config', { method: 'PUT', body: { host: d.host.trim(), port: +d.port || 8765, ...(d.token ? { token: d.token.trim() } : {}) } }); say('Saved.'); await machine(); });
+if ($('checkState')) $('checkState').onclick = () => act($('checkState'), live);
+form('voiceForm', async d => {
+  const r = await api('/voice/parse', { body: { utterance: d.text, mode: d.mode, wake_word_enabled: !!d.wake } }), list = r.actions || r.commands || [];
+  $('voiceOut').innerHTML = list.length ? list.map((a, i) => `<p>${i + 1}. ${esc(a.action.replaceAll('_', ' '))} <span class="text-gray-400">${esc(Object.entries(a.params || {}).filter(([, v]) => v !== null && v !== '').map(([k, v]) => `${k.replaceAll('_', ' ')}: ${v}`).join(', '))}</span></p>`).join('') : `<p class="bad">${esc(r.reason || r.error || 'Not understood.')}</p>`;
+});
+
+// Access
+async function access() {
+  const [r, c] = await Promise.all([api('/tokens'), api('/coach')]), KIND = s => s.includes('calendar') ? 'Calendar feed' : (s.includes('link') ? 'Private address' : 'Token') + (s.includes('write') ? ', read and change' : ', read only');
+  $('tokens').innerHTML = r.tokens.map(t => `<div class="item flex justify-between gap-3 text-sm"><span class="text-gray-100">${esc(t.label)}<span class="dim block">${KIND(t.scopes)} · ${esc(t.token_prefix)}… · made ${day(t.created_at)}${t.last_used_at ? ' · last used ' + day(t.last_used_at) : ''}</span></span><button class="alt bad" data-id="${t.id}">Revoke</button></div>`).join('') || '<p class="dim">Nothing yet.</p>';
+  on($('tokens'), 'button', async b => { if (confirm('Revoke this? Whatever uses it stops working at once.')) { await api('/tokens/' + b.dataset.id, { method: 'DELETE' }); await access(); } });
+  $('keyBody').innerHTML = !c.claude.available ? '<p class="text-sm text-gray-300">The coach already works without this. To let it understand freer wording, install the optional <code>anthropic</code> package where Open Manager runs, then add your key here.</p>'
+    : c.claude.on ? '<p class="text-sm text-gray-300 mb-3">On. Your messages to the coach, your coach settings and your plan go to Anthropic, and your API account is billed.</p><button class="alt bad" type="button" id="keyOff">Turn off and delete the key</button>'
+    : '<p class="text-sm text-gray-300 mb-3">Optional. With your own Claude API key, the coach understands freer wording. Your messages, coach settings and plan then go to Anthropic, and your API account is billed. The key is stored encrypted.</p><div class="flex gap-2"><input class="in" name="key" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API key" required><button class="go">Turn on</button></div>';
+  if ($('keyOff')) $('keyOff').onclick = () => act($('keyOff'), async () => { await api('/coach/key', { method: 'DELETE' }); await access(); });
+}
+form('keyForm', async d => { await api('/coach/key', { method: 'PUT', body: { key: d.key } }); say('Claude now reads your messages to the coach.'); await access(); });
+form('tokForm', async (d, f) => {
+  const t = await api('/tokens', { body: { kind: d.kind, label: d.label } }), show = t.url || t.token; f.elements.label.value = '';
+  $('made').innerHTML = `<div class="item space-y-2 text-sm"><p class="text-white">Copy this now. It is shown only once.</p><input class="in font-mono" readonly value="${esc(show)}" aria-label="New access"><div class="flex flex-wrap gap-2"><button type="button" class="alt" id="copyTok">Copy</button>${d.kind === 'calendar' ? `<a class="alt" href="${esc(show.replace(/^https?:/, 'webcal:'))}">Open in calendar app</a>` : ''}</div>${d.kind === 'calendar' ? '<p class="dim">In Google Calendar: Other calendars, From URL.</p>' : ''}</div>`;
+  $('copyTok').onclick = async () => { $('made').querySelector('input').select(); await navigator.clipboard.writeText(show).catch(() => document.execCommand('copy')); $('copyTok').textContent = 'Copied'; };
+  await access();
+});
+
+const TABS = { today, coach, community, exercises, archive, nutrition, machine, access };
+function open(tab) {
+  if (!TABS[tab]) tab = 'today';
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + tab));
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
+  act(null, TABS[tab]);
+}
+$('tabs').onclick = e => { if (e.target.dataset.tab) location.hash = e.target.dataset.tab; };
+addEventListener('hashchange', () => open(location.hash.slice(1)));
+open(location.hash.slice(1));
+</script>
+{% endblock %}
