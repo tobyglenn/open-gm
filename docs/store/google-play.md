@@ -51,4 +51,8 @@ Open GM is an unofficial, open-source project. It is not made, approved or suppo
 
 **Icon:** [play-icon-512.png](play-icon-512.png)
 
-**Screenshots, feature graphic:** still needed.
+**Phone screenshots:** six in [google-play](google-play), numbered in order. Taken in Demo Mode with made-up data.
+
+**Feature graphic:** [feature-graphic.jpg](google-play/feature-graphic.jpg)
+
+**Still needed:** a short video of Hot Mic in use, for the microphone service declaration, and a support email address.

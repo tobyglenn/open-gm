@@ -5,20 +5,16 @@ import AppKit
 // MARK: - Shared Design System (matches Android & iOS)
 
 private enum MacTheme {
-    static let bg = Color(red: 11/255, green: 17/255, blue: 23/255)
-    static let sidebar = Color(red: 15/255, green: 21/255, blue: 29/255)
-    static let surface = Color(red: 20/255, green: 27/255, blue: 36/255)
-    static let surfaceAlt = Color(red: 30/255, green: 39/255, blue: 52/255)
-    static let stroke = Color(red: 44/255, green: 56/255, blue: 72/255)
     static let green = Color(red: 34/255, green: 197/255, blue: 94/255)
     static let greenDark = Color(red: 19/255, green: 78/255, blue: 43/255)
     static let blue = Color(red: 59/255, green: 130/255, blue: 246/255)
-    static let amber = Color(red: 245/255, green: 158/255, blue: 11/255)
+    static let amber = Color(red: 217/255, green: 119/255, blue: 6/255)
     static let red = Color(red: 220/255, green: 38/255, blue: 38/255)
-    static let muted = Color(red: 148/255, green: 163/255, blue: 184/255)
+    static let muted = Color.secondary
 }
 
 private struct MacCard<Content: View>: View {
+    @Environment(\.gmPalette) private var palette
     var title: String? = nil
     var subtitle: String? = nil
     @ViewBuilder let content: Content
@@ -27,7 +23,7 @@ private struct MacCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline).foregroundStyle(.white)
+                    Text(title).font(.headline).foregroundStyle(.primary)
                     if let subtitle {
                         Text(subtitle).font(.caption).foregroundStyle(MacTheme.muted)
                     }
@@ -37,14 +33,15 @@ private struct MacCard<Content: View>: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MacTheme.surface)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(MacTheme.stroke, lineWidth: 1))
+        .background(palette.cardSurface)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.cardBorder, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }
 
 /// A setup section that folds down to its title and state.
 private struct FoldCard<Content: View>: View {
+    @Environment(\.gmPalette) private var palette
     let number: Int?
     let title: String
     let state: String
@@ -60,11 +57,11 @@ private struct FoldCard<Content: View>: View {
                 HStack(spacing: 12) {
                     if let number {
                         Group { if done { Image(systemName: "checkmark") } else { Text("\(number)") } }
-                            .font(.callout.bold()).foregroundStyle(done || current ? MacTheme.bg : MacTheme.muted)
+                            .font(.callout.bold()).foregroundStyle(done || current ? Color.white : MacTheme.muted)
                             .frame(width: 28, height: 28)
-                            .background(done ? MacTheme.green : current ? MacTheme.amber : MacTheme.stroke).clipShape(Circle())
+                            .background(done ? MacTheme.green : current ? MacTheme.amber : palette.cardBorder).clipShape(Circle())
                     }
-                    Text(title).font(.headline).foregroundStyle(done && !open ? MacTheme.muted : .white)
+                    Text(title).font(.headline).foregroundStyle(done && !open ? MacTheme.muted : Color.primary)
                     Spacer()
                     Text(state).font(.callout).foregroundStyle(done ? MacTheme.green : current ? MacTheme.amber : MacTheme.muted)
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(MacTheme.muted).rotationEffect(.degrees(open ? 90 : 0))
@@ -121,69 +118,89 @@ struct EmbeddedWebView: NSViewRepresentable {
 
 struct ContentView: View {
     @ObservedObject var ctrl: AppController
+    @AppStorage("opengm.backgroundPalette") private var paletteRaw: String = AppBackgroundPalette.forest.rawValue
+    @AppStorage("opengm.appearanceMode") private var appearanceRaw: String = AppAppearanceMode.system.rawValue
+
+    private var palette: AppBackgroundPalette {
+        AppBackgroundPalette(rawValue: paletteRaw) ?? .forest
+    }
+
+    private var appearance: AppAppearanceMode {
+        AppAppearanceMode(rawValue: appearanceRaw) ?? .system
+    }
 
     var body: some View {
         NavigationSplitView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(MacTheme.greenDark)
-                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(MacTheme.green, lineWidth: 1))
-                        .frame(width: 34, height: 34)
-                        .overlay(Text("GM").font(.system(size: 13, weight: .heavy)).foregroundStyle(MacTheme.green))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Open GM").font(.headline).foregroundStyle(.white)
-                        Text("Direct Wi-Fi Suite").font(.caption2).foregroundStyle(MacTheme.muted)
+            ZStack {
+                palette.sidebarBackground.ignoresSafeArea()
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 10) {
+                        RoundedRectangle(cornerRadius: 9)
+                            .fill(palette.accent.opacity(0.22))
+                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(palette.accent, lineWidth: 1))
+                            .frame(width: 34, height: 34)
+                            .overlay(Text("GM").font(.system(size: 13, weight: .heavy)).foregroundStyle(palette.accent))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Open GM").font(.headline).foregroundStyle(.primary)
+                            Text("Direct Wi-Fi Suite").font(.caption2).foregroundStyle(MacTheme.muted)
+                        }
+                        Spacer()
                     }
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 12)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+                    .padding(.bottom, 12)
 
-                List(selection: $ctrl.selectedTab) {
-                    Label("Overview", systemImage: "house.fill").tag("overview")
-                    Label("Wi-Fi Pairing", systemImage: "wifi").tag("pairing")
-                    Label("Voice Remote", systemImage: "mic.fill").tag("voice")
-                    Label("GM Hub", systemImage: "square.grid.2x2.fill").tag("hub")
-                    Label("Logs", systemImage: "doc.text.fill").tag("logs")
-                }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
+                    List(selection: $ctrl.selectedTab) {
+                        Label("Overview", systemImage: "house.fill").tag("overview")
+                        Label("Wi-Fi Pairing", systemImage: "wifi").tag("pairing")
+                        Label("Voice Remote", systemImage: "mic.fill").tag("voice")
+                        Label("GM Hub", systemImage: "square.grid.2x2.fill").tag("hub")
+                        Label("Logs", systemImage: "doc.text.fill").tag("logs")
+                        Label("Settings", systemImage: "gearshape.fill").tag("settings")
+                    }
+                    .listStyle(.sidebar)
+                    .scrollContentBackground(.hidden)
 
-                Divider().overlay(MacTheme.stroke)
+                    Divider().overlay(palette.cardBorder)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    miniStatus("Web Manager", ctrl.webServerRunning)
-                    miniStatus("Mock Monster", ctrl.mockServerRunning)
-                    miniStatus("Bonjour Discovery", true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        miniStatus("Web Manager", ctrl.webServerRunning)
+                        miniStatus("Mock Monster", ctrl.mockServerRunning)
+                        miniStatus("Bonjour Discovery", true)
+                    }
+                    .padding(14)
                 }
-                .padding(14)
             }
-            .background(MacTheme.sidebar)
             .navigationSplitViewColumnWidth(min: 205, ideal: 220, max: 245)
         } detail: {
             ZStack {
-                MacTheme.bg.ignoresSafeArea()
+                palette.detailGradient.ignoresSafeArea()
                 switch ctrl.selectedTab {
                 case "overview": OverviewView(ctrl: ctrl)
                 case "pairing": PairingView(ctrl: ctrl)
                 case "voice": VoiceRemoteView(ctrl: ctrl)
                 case "hub": HubWebView(ctrl: ctrl)
                 case "logs": LogsView(ctrl: ctrl)
+                case "settings":
+                    OpenGMSettingsView(
+                        palette: Binding(get: { palette }, set: { paletteRaw = $0.rawValue }),
+                        appearance: Binding(get: { appearance }, set: { appearanceRaw = $0.rawValue })
+                    )
                 default: OverviewView(ctrl: ctrl)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .preferredColorScheme(.dark)
+        .environment(\.gmPalette, palette)
+        .preferredColorScheme(appearance.colorScheme)
+        .tint(palette.accent)
         .frame(minWidth: 1020, minHeight: 680)
     }
 
     private func miniStatus(_ title: String, _ on: Bool) -> some View {
         HStack(spacing: 8) {
             Circle().fill(on ? MacTheme.green : MacTheme.muted.opacity(0.45)).frame(width: 7, height: 7)
-            Text(title).font(.caption2).foregroundStyle(on ? .white : MacTheme.muted)
+            Text(title).font(.caption2).foregroundStyle(on ? Color.primary : MacTheme.muted)
             Spacer()
         }
     }
@@ -199,7 +216,7 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Overview").font(.largeTitle.bold()).foregroundStyle(.white)
+                        Text("Overview").font(.largeTitle.bold()).foregroundStyle(.primary)
                         Text("Manage your Speediance Gym Monster, phones, workout archive, AI coach & MCP from one place.")
                             .foregroundStyle(MacTheme.muted)
                     }
@@ -215,7 +232,7 @@ struct OverviewView: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
                     MacCard {
                         HStack {
-                            Label("Web Manager & GM Hub", systemImage: "globe").font(.headline).foregroundStyle(.white)
+                            Label("Web Manager & GM Hub", systemImage: "globe").font(.headline).foregroundStyle(.primary)
                             Spacer()
                             StatusPill(label: ctrl.webServerRunning ? "Running" : "Stopped", color: ctrl.webServerRunning ? MacTheme.green : MacTheme.muted)
                         }
@@ -234,7 +251,7 @@ struct OverviewView: View {
 
                     MacCard {
                         HStack {
-                            Label("Mock Gym Monster", systemImage: "desktopcomputer").font(.headline).foregroundStyle(.white)
+                            Label("Mock Gym Monster", systemImage: "desktopcomputer").font(.headline).foregroundStyle(.primary)
                             Spacer()
                             StatusPill(label: ctrl.mockServerRunning ? "Running" : "Stopped", color: ctrl.mockServerRunning ? MacTheme.green : MacTheme.muted)
                         }
@@ -252,7 +269,7 @@ struct OverviewView: View {
                     }
 
                     MacCard {
-                        Label("Direct Wi-Fi Pairing", systemImage: "wifi").font(.headline).foregroundStyle(.white)
+                        Label("Direct Wi-Fi Pairing", systemImage: "wifi").font(.headline).foregroundStyle(.primary)
                         Text("Pair GM1 (v3.16 / 31600 or v3.17+) and Gym Monster 2 / 2S over home Wi-Fi and install the Helper APK. No dongle required.")
                             .font(.caption).foregroundStyle(MacTheme.muted).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
@@ -260,7 +277,7 @@ struct OverviewView: View {
                     }
 
                     MacCard {
-                        Label("MCP Server & Files", systemImage: "sparkles").font(.headline).foregroundStyle(.white)
+                        Label("MCP Server & Files", systemImage: "sparkles").font(.headline).foregroundStyle(.primary)
                         Text("Copy ready-to-paste JSON for Claude Desktop, Cursor, or Antigravity, or inspect project artifacts.")
                             .font(.caption).foregroundStyle(MacTheme.muted).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
@@ -302,7 +319,7 @@ private struct PairRequests: View {
                         Image(systemName: "iphone.radiowaves.left.and.right")
                             .font(.title2).foregroundStyle(MacTheme.green)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Pairing Request: \(req.name)").font(.headline).foregroundStyle(.white)
+                            Text("Pairing Request: \(req.name)").font(.headline).foregroundStyle(.primary)
                             Text("From \(req.address) — allow this device to pair automatically over Wi-Fi?")
                                 .font(.caption).foregroundStyle(MacTheme.muted)
                         }
@@ -319,6 +336,7 @@ private struct PairRequests: View {
 }
 
 struct PairingView: View {
+    @Environment(\.gmPalette) private var palette
     @ObservedObject var ctrl: AppController
     @State private var advanced = false
     @State private var settingsOpened = false   // Step 1 cannot be seen from here, so the user says when it is done
@@ -382,7 +400,7 @@ struct PairingView: View {
         extra(10, "Scan Speediance's screens") {
             VStack(alignment: .leading, spacing: 10) {
                 Text("OpenGM opens Speediance's pages by itself, learns where every button is in every language, and puts everything back. Use it when a Speediance update moves things around.")
-                    .font(.callout).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                    .font(.callout).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                 if s.needed, !s.running {
                     Label("Speediance is now version \(Self.versionName(s.version)). OpenGM last learned \(Self.versionName(s.mapVersion)), so scan again.", systemImage: "exclamationmark.triangle.fill")
                         .font(.callout.weight(.semibold)).foregroundStyle(MacTheme.amber).fixedSize(horizontal: false, vertical: true)
@@ -392,7 +410,7 @@ struct PairingView: View {
                 if s.running {
                     HStack(spacing: 12) {
                         ProgressView(value: Double(s.done), total: Double(max(s.total, 1))).frame(width: 220)
-                        Text(s.total > 1 ? "\(s.step) (\(min(s.done + 1, s.total)) of \(s.total))" : s.step).font(.callout).foregroundStyle(.white)
+                        Text(s.total > 1 ? "\(s.step) (\(min(s.done + 1, s.total)) of \(s.total))" : s.step).font(.callout).foregroundStyle(.primary)
                         Button("Stop") { ctrl.stopScan() }.buttonStyle(.bordered)
                     }
                 } else {
@@ -429,7 +447,7 @@ struct PairingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Set Up Your Gym Monster").font(.largeTitle.bold()).foregroundStyle(.white)
+                    Text("Set Up Your Gym Monster").font(.largeTitle.bold()).foregroundStyle(.primary)
                     Text("Your Gym Monster and this Mac need to be on the same Wi-Fi.")
                         .foregroundStyle(MacTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -440,7 +458,7 @@ struct PairingView: View {
                         .foregroundStyle(currentStep == nil ? MacTheme.green : MacTheme.amber)
                     VStack(alignment: .leading, spacing: 2) {
                         if let n = currentStep { Text("You are on step \(n) of 5").font(.caption).foregroundStyle(MacTheme.muted) }
-                        Text(nextAction).font(.title3.weight(.semibold)).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                        Text(nextAction).font(.title3.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                         if ctrl.phoneReady { phoneLine }
                     }
                     Spacer()
@@ -503,12 +521,12 @@ struct PairingView: View {
                         stepRow("5", "On that page, tap **Pair device with pairing code**. A box appears with a 6-digit code. Leave it open.")
                     }
 
-                    Divider().overlay(MacTheme.stroke)
+                    Divider().overlay(palette.cardBorder)
 
                     HStack(spacing: 8) {
                         if ctrl.connectedDevice.isEmpty && ctrl.pairingScreens.isEmpty && ctrl.helperParts.isEmpty { ProgressView().controlSize(.small) }
                         else { Image(systemName: "checkmark.circle.fill").foregroundStyle(MacTheme.green) }
-                        Text(lookingText).font(.callout).foregroundStyle(ctrl.networkProblem.isEmpty ? .white : MacTheme.amber).fixedSize(horizontal: false, vertical: true)
+                        Text(lookingText).font(.callout).foregroundStyle(ctrl.networkProblem.isEmpty ? Color.primary : MacTheme.amber).fixedSize(horizontal: false, vertical: true)
                         Spacer()
                     }
 
@@ -572,7 +590,7 @@ struct PairingView: View {
                     if ctrl.helperIsOld {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("The new helper can set your weight, mode and accessories, and it can scan Speediance's screens by itself.")
-                                .font(.callout).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                                .font(.callout).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                             stepRow("1", "On the Gym Monster, open **Settings → System → Developer options** and turn on **Wireless debugging**. You should not need a code this time.", done: !ctrl.connectedDevice.isEmpty)
                             stepRow("2", "Press this button when it lights up:")
                             HStack(spacing: 10) {
@@ -593,13 +611,13 @@ struct PairingView: View {
                             HStack(alignment: .top, spacing: 10) {
                                 StatusPill(label: "Optional", color: MacTheme.blue)
                                 Text(on["mirror"] == true ? "Mirror and audio are on." : "**3. Start mirror & audio** shows the Gym Monster's screen and plays its sound on your phone. Do it again after each restart.")
-                                    .font(.callout).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                                    .font(.callout).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                                 Spacer()
                             }
                             HStack(alignment: .top, spacing: 10) {
                                 StatusPill(label: "Optional", color: MacTheme.blue)
                                 Text("**Allow overlays without screen control** keeps the on-screen stats and notes showing if screen control is ever switched off.")
-                                    .font(.callout).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                                    .font(.callout).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                                 Spacer()
                             }
                             Text("Leave the other two buttons alone: **Make a new pairing code** disconnects this Mac and your phone, and **Stop helper** turns the helper off.")
@@ -636,7 +654,7 @@ struct PairingView: View {
                 section(5, "Set up your phone") {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("**Install from this Mac.** It installs Open GM and pairs your phone for you.")
-                            .font(.callout).foregroundStyle(.white)
+                            .font(.callout).foregroundStyle(.primary)
                         phoneRow("iPhone", store: AppController.appStoreURL, storeName: "App Store",
                                  note: "Plug your iPhone into this Mac and unlock it first.", show: ctrl.canInstallOnIPhone) { ctrl.installIPhoneApp() }
                         phoneRow("Android phone", store: AppController.playStoreURL, storeName: "Google Play",
@@ -646,7 +664,7 @@ struct PairingView: View {
                             phoneLine
                         }.padding(.leading, 30)
                         Divider().padding(.vertical, 4)
-                        Text("**Downloaded Open GM instead?** Pair it like this:").font(.callout).foregroundStyle(.white)
+                        Text("**Downloaded Open GM instead?** Pair it like this:").font(.callout).foregroundStyle(.primary)
                         stepRow("1", "Put the phone on the same Wi-Fi as this Mac and open **Open GM** on it.")
                         stepRow("2", "On the phone, tap this Mac's name under **Pair this phone**.")
                         stepRow("3", "Press **Allow** here when your phone's name shows up at the top of this page.")
@@ -663,7 +681,7 @@ struct PairingView: View {
                         }
                         .frame(height: 200)
                         .padding(10)
-                        .background(MacTheme.bg)
+                        .background(palette.detailBackground)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                 }
@@ -785,7 +803,7 @@ struct PairingView: View {
 
     private func phoneRow(_ name: String, store: String, storeName: String, note: String, show: Bool, install: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
-            Text(name).font(.callout.weight(.semibold)).foregroundStyle(.white).frame(width: 110, alignment: .leading)
+            Text(name).font(.callout.weight(.semibold)).foregroundStyle(.primary).frame(width: 110, alignment: .leading)
             if let url = URL(string: store), !store.isEmpty {
                 Button("Get it on the \(storeName)") { NSWorkspace.shared.open(url) }.buttonStyle(.borderedProminent).tint(MacTheme.green)
             }
@@ -810,7 +828,7 @@ struct PairingView: View {
             HStack(alignment: .center, spacing: 8) {
                 Text(name)
                     .font(.subheadline.bold())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .textSelection(.enabled)
                 StatusPill(label: badge, color: badgeColor)
                 Spacer(minLength: 0)
@@ -863,17 +881,17 @@ struct PairingView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MacTheme.surfaceAlt)
+        .background(palette.cardSurfaceAlt)
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
-    private func stepRow(_ num: String, _ text: String, highlight: Color = .white, done: Bool = false) -> some View {
+    private func stepRow(_ num: String, _ text: String, highlight: Color = .primary, done: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Group { if done { Image(systemName: "checkmark").accessibilityLabel("Done") } else { Text(num) } }
                 .font(.caption.bold())
-                .foregroundStyle(MacTheme.bg)
+                .foregroundStyle(.white)
                 .frame(width: 20, height: 20)
-                .background(highlight == .white ? MacTheme.green : highlight)
+                .background(highlight == .primary ? MacTheme.green : highlight)
                 .clipShape(Circle())
             Text(.init(text)).font(.callout).foregroundStyle(done ? MacTheme.muted : highlight).fixedSize(horizontal: false, vertical: true)
             Spacer()
@@ -884,6 +902,7 @@ struct PairingView: View {
 // MARK: - Voice Remote
 
 struct VoiceRemoteView: View {
+    @Environment(\.gmPalette) private var palette
     @ObservedObject var ctrl: AppController
     let bands: [(String, Color)] = [
         ("yellow", .yellow), ("pink", .pink), ("blue", .blue),
@@ -895,7 +914,7 @@ struct VoiceRemoteView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Voice Remote").font(.largeTitle.bold()).foregroundStyle(.white)
+                        Text("Voice Remote").font(.largeTitle.bold()).foregroundStyle(.primary)
                         Text("Connected target: \(ctrl.activeHost):\(ctrl.activePort)")
                             .font(.caption).foregroundStyle(MacTheme.muted)
                     }
@@ -905,7 +924,7 @@ struct VoiceRemoteView: View {
                         ctrl.toggleFieldDebug()
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(ctrl.debugRecording ? MacTheme.red : MacTheme.surfaceAlt)
+                    .tint(ctrl.debugRecording ? MacTheme.red : palette.accent)
                 }
 
                 if ctrl.debugRecording {
@@ -932,7 +951,7 @@ struct VoiceRemoteView: View {
                             )
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 Text(s.reachable ? String(format: "%.1f", s.weightValue) : "--")
-                                    .font(.system(size: 52, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                                    .font(.system(size: 52, weight: .bold, design: .rounded)).foregroundStyle(.primary)
                                 Text(s.unit).font(.title3).foregroundStyle(MacTheme.muted)
                                 if s.extraWeightValue > 0 {
                                     Text("+\(String(format: "%.1f", s.extraWeightValue)) extra")
@@ -943,10 +962,10 @@ struct VoiceRemoteView: View {
                                 .font(.caption).foregroundStyle(MacTheme.muted)
                             if !s.pilatesBands.isEmpty {
                                 Text("Bands: \(s.pilatesBands.map(\.capitalized).joined(separator: " · "))")
-                                    .font(.caption.bold()).foregroundStyle(.yellow)
+                                    .font(.caption.bold()).foregroundStyle(MacTheme.amber)
                             }
                             if !s.activeNote.isEmpty {
-                                Text("Note: \(s.activeNote)").font(.caption).foregroundStyle(.yellow)
+                                Text("Note: \(s.activeNote)").font(.caption).foregroundStyle(MacTheme.amber)
                             }
                         }
                         Spacer()
@@ -1008,7 +1027,7 @@ struct VoiceRemoteView: View {
                     if ctrl.isListeningMic {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
-                                Capsule().fill(MacTheme.surfaceAlt)
+                                Capsule().fill(palette.cardSurfaceAlt)
                                 Capsule().fill(MacTheme.green)
                                     .frame(width: max(4, geo.size.width * CGFloat(ctrl.micLevel)))
                             }
@@ -1090,11 +1109,12 @@ struct VoiceRemoteView: View {
 // MARK: - GM Hub Embedded WebView
 
 struct HubWebView: View {
+    @Environment(\.gmPalette) private var palette
     @ObservedObject var ctrl: AppController
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("GM Hub — Built-in Workout Manager", systemImage: "square.grid.2x2.fill").font(.headline).foregroundStyle(.white)
+                Label("GM Hub — Built-in Workout Manager", systemImage: "square.grid.2x2.fill").font(.headline).foregroundStyle(.primary)
                 Spacer()
                 if !ctrl.webServerRunning {
                     Button("Start Web Manager") { ctrl.startWebManager() }.buttonStyle(.borderedProminent).tint(MacTheme.green)
@@ -1106,15 +1126,15 @@ struct HubWebView: View {
                 }
             }
             .padding(14)
-            .background(MacTheme.surface)
-            Divider().overlay(MacTheme.stroke)
+            .background(palette.cardSurface)
+            Divider().overlay(palette.cardBorder)
 
             if ctrl.webServerRunning {
                 EmbeddedWebView(url: ctrl.managerURL)
             } else {
                 VStack(spacing: 12) {
                     Image(systemName: "square.grid.2x2").font(.system(size: 40)).foregroundStyle(MacTheme.muted)
-                    Text("Web Manager is stopped.").font(.title3).foregroundStyle(.white)
+                    Text("Web Manager is stopped.").font(.title3).foregroundStyle(.primary)
                     Button("Start Web Manager Now") { ctrl.startWebManager() }.buttonStyle(.borderedProminent).tint(MacTheme.green)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1126,6 +1146,7 @@ struct HubWebView: View {
 // MARK: - Logs
 
 struct LogsView: View {
+    @Environment(\.gmPalette) private var palette
     @ObservedObject var ctrl: AppController
     @State private var logTab = "app"
 
@@ -1141,7 +1162,7 @@ struct LogsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Logs & Diagnostics").font(.largeTitle.bold()).foregroundStyle(.white)
+                Text("Logs & Diagnostics").font(.largeTitle.bold()).foregroundStyle(.primary)
                 Spacer()
                 Button("Copy Log") {
                     NSPasteboard.general.clearContents()
@@ -1163,13 +1184,13 @@ struct LogsView: View {
             ScrollView {
                 Text(activeLog.isEmpty ? "No output yet." : activeLog)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Color(red: 200/255, green: 230/255, blue: 210/255))
+                    .foregroundStyle(palette.consoleText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                     .padding(14)
             }
-            .background(MacTheme.surface)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(MacTheme.stroke, lineWidth: 1))
+            .background(palette.cardSurface)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.cardBorder, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .padding(26)

@@ -83,6 +83,10 @@ abstract class UiActivity : Activity() {
             addView(bigButton(label, bgColor, Color.WHITE, 1f, fn).apply {
                 textSize = 13f
                 minHeight = dp(46)
+                maxLines = 1  // phones with a wide font shrink the word instead of splitting it
+                setPadding(dp(4), paddingTop, dp(4), paddingBottom)
+                setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                (layoutParams as LinearLayout.LayoutParams).height = dp(48)  // resizing text needs a fixed height
                 if (i < items.lastIndex) (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6)
             })
         }

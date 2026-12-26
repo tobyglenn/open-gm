@@ -7,7 +7,7 @@ Checked on 25 December 2026 against [Apple's review guidelines](https://develope
 | App | Store | Answer |
 | --- | --- | --- |
 | iPhone and iPad | App Store | Packaged and signed, ready to upload |
-| Android phone | Google Play | Package ready to sign with a release key |
+| Android phone | Google Play | To be signed again, then uploaded |
 | Mac | Mac App Store | No. The notarized download is ready and keeps every feature |
 | Gym Monster helper | None | Stays a download. It presses buttons in another app, which stores restrict, and is installed over Wi-Fi |
 
@@ -39,13 +39,14 @@ rule 2.1 wants Apple to agree to a demo mode first, and wants it to show every f
 
 | Check | Result |
 | --- | --- |
-| Target Android 16 (36) | Fixed, was 34. Checked on Android 14 with the new full-screen layout; still to check on Android 16 |
+| Target Android 16 (36) | Fixed, was 34. Checked in Demo Mode on Android 14 and 16 emulators and on a real phone with Android 17. Real speech is still to check |
 | App icon | Fixed. There was none |
 | Health Connect "why" page and privacy policy in the app | Fixed |
 | Microphone service type | Pass. "Voice commands" is an allowed use. Play asks for a short video |
 | No location use | Pass. Asked only on Android 11 and older, where Bluetooth needs it |
 | Release package | Ready. `mobile-android/build_bundle.sh` makes the `.aab`, checked with Google's bundletool |
-| Release key | To do, by the account holder. The script signs with it |
+| Release key | Signing works with the account holder's upload key. 1.3.0 must be built and signed again after the latest changes |
+| Store pictures | Ready, in [google-play](google-play) |
 | New personal accounts | Play asks for 12 testers for 14 days before release, if the account was made after 13 November 2023 |
 
 ## Mac
