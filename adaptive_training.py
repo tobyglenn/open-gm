@@ -1,5 +1,5 @@
 """
-Adaptive Speediance training planner for Toby — unique-per-day edition.
+Adaptive Speediance training planner — unique-per-day edition.
 
 Loads the on-device Speediance library and picks a single-implement, on-device
 workout that is guaranteed to differ from the last N days (N starts at the
@@ -27,8 +27,8 @@ TRAINING_PLANS_DIR = Path(os.path.expanduser("~/clawd/data/training_plans"))
 
 STAMINA_PRESET_ID = 3
 STAMINA_SPORT_MODE = 3
-TOBY_REPS = 13
-TOBY_REST_SECONDS = 30
+DEFAULT_REPS = 13
+DEFAULT_REST_SECONDS = 30
 WARMUP_RM = 20
 WORKING_RM = 15
 
@@ -255,8 +255,8 @@ class PlannedExercise:
     role: str                        # "warmup" / "working" / "off_speediance"
     setup_position: str
     sets: int = 1
-    reps: int = TOBY_REPS
-    rest_seconds: int = TOBY_REST_SECONDS
+    reps: int = DEFAULT_REPS
+    rest_seconds: int = DEFAULT_REST_SECONDS
     off_speediance: bool = False
     implement: str = ""
 

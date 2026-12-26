@@ -51,7 +51,10 @@ let attrs: [NSAttributedString.Key: Any] = [
 let sz = text.size(withAttributes: attrs)
 text.draw(at: NSPoint(x: (CGFloat(px) - sz.width)/2, y: (CGFloat(px) - sz.height)/2), withAttributes: attrs)
 NSGraphicsContext.restoreGraphicsState()
-try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "{png_path}"))
+// The App Store refuses icons with a transparency layer, so copy it into a picture without one.
+let flat = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+flat.draw(rep.cgImage!, in: CGRect(x: 0, y: 0, width: px, height: px))
+try NSBitmapImageRep(cgImage: flat.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "{png_path}"))
 '''
     subprocess.run(["swift", "-"], input=swift_code, text=True, check=True)
 
@@ -66,6 +69,7 @@ def main() -> None:
         ("App/voice-commands.json", "voice-commands.json"),
         ("App/voiceprint-model.json", "voiceprint-model.json"),
         ("App/Assets.xcassets", "Assets.xcassets"),
+        ("App/PrivacyInfo.xcprivacy", "PrivacyInfo.xcprivacy"),
     ]
 
     # Identifiers
@@ -101,7 +105,7 @@ def main() -> None:
     for rel, name in resources:
         f_id = uid(f"fileref:{rel}")
         b_id = uid(f"build:{rel}")
-        ftype = "folder.assetcatalog" if name.endswith(".xcassets") else "text.json"
+        ftype = {".xcassets": "folder.assetcatalog", ".xcprivacy": "text.xml"}.get(Path(name).suffix, "text.json")
         file_refs.append(f'\t\t{f_id} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = {ftype}; path = "{rel}"; sourceTree = "<group>"; }};')
         build_files.append(f'\t\t{b_id} /* {name} in Resources */ = {{isa = PBXBuildFile; fileRef = {f_id} /* {name} */; }};')
         res_build_ids.append(f'\t\t\t\t{b_id} /* {name} in Resources */,')

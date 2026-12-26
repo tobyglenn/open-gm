@@ -26,7 +26,7 @@ APP_VERSION_CODE = os.environ.get("SPEEDIANCE_VERSION_CODE", "").strip() or "404
 
 
 class SpeedianceClient:
-    PREFERRED_COACH_ID = 31  # Liz, matching Toby's Warrior 1 instructor preference.
+    PREFERRED_COACH_ID = 31  # Liz, used when an exercise has several coaches
 
     config_file = None
     vault = None

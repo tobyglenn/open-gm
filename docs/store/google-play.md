@@ -45,4 +45,10 @@ Open GM is an unofficial, open-source project. It is not made, approved or suppo
 
 **Health Connect declaration:** Reads exercise, sleep, resting heart rate, heart rate variability, weight, body fat, VO2 max, steps, distance and active calories, to show readiness and progress. Reads only.
 
-**Support address, privacy policy address, screenshots, feature graphic:** still needed.
+**Support address:** https://github.com/tobyglenn/open-gm/issues (Play also needs an email address)
+
+**Privacy policy address:** https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md
+
+**Icon:** [play-icon-512.png](play-icon-512.png)
+
+**Screenshots, feature graphic:** still needed.

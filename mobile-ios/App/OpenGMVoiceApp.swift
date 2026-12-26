@@ -325,11 +325,16 @@ private struct HealthTab: View {
             } }
         }
         if !remote.managerNote.isEmpty { Text(remote.managerNote).font(.footnote).foregroundStyle(GMTheme.amber) }
+        Text("Reads workouts, sleep, steps, distance, active calories, heart and body measurements from the last 30 days, and sends them to your Open Manager\(remote.managerBase.map { " at \($0)" } ?? ""). Nothing goes to the makers of this app.")
+            .font(.footnote).foregroundStyle(GMTheme.textMuted)
+        Link("Privacy policy", destination: privacyPolicy).font(.footnote)
         BigBtn("Sync from Apple Health", GMTheme.blue) { Task { await remote.syncHealth() } }
     }
 }
 
 // MARK: - Sheets
+
+private let privacyPolicy = URL(string: "https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md")!
 
 private struct DevicesSheet: View {
     @ObservedObject var remote: Remote
@@ -407,6 +412,7 @@ private struct VoiceSheet: View {
                     else { remote.settings.customPhrases[a] = b; say = ""; does = ""; problem = "" }
                 }
             }
+            Section { Link("Privacy policy", destination: privacyPolicy) } footer: { Text("Speech is recognized on this iPhone. Your voice is not sent anywhere.") }
         }.textInputAutocapitalization(.never).navigationTitle("Voice settings")
     }
 }

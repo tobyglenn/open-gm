@@ -44,8 +44,12 @@ This app changes real resistance. Keep the machine's own off control in reach, a
 Open GM is an unofficial, open-source project. It is not made, approved or supported by Speediance.
 ```
 
-**Notes for the reviewer:** No account is needed. Tap Demo Mode on the main screen to try the buttons and commands without a Gym Monster. The microphone stays on in the background only while Hot Mic is switched on, so commands work during a set with the screen off.
+**Notes for the reviewer:** No account is needed. Tap Demo Mode on the main screen to try the buttons and commands without a Gym Monster. Real use needs the free helper on the Gym Monster. The microphone stays on in the background only while Hot Mic is switched on, so commands work during a set with the screen off.
 
 **App Privacy answers:** Data Not Collected. The developer receives nothing. Health data goes only to an Open Manager address the person enters.
 
-**Support address, privacy policy address, screenshots:** still needed.
+**Support address:** https://github.com/tobyglenn/open-gm/issues
+
+**Privacy policy address:** https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md
+
+**Screenshots:** still needed.

@@ -24,6 +24,7 @@
 		2036EDEFFA0095C4F675D052 /* voice-commands.json in Resources */ = {isa = PBXBuildFile; fileRef = 249DD5A68F774B2AB16D4172 /* voice-commands.json */; };
 		DB2D8A914D2DD55507F4E6B6 /* voiceprint-model.json in Resources */ = {isa = PBXBuildFile; fileRef = 053F667721D2AD7108DC75C4 /* voiceprint-model.json */; };
 		B70D2F1FAED795B3B7353E70 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4AF57FD163046E7C1831E244 /* Assets.xcassets */; };
+		5171A6DAC37C8806FA38B971 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FCFC02B1A0920740FF96F79C /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -46,6 +47,7 @@
 		249DD5A68F774B2AB16D4172 /* voice-commands.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "App/voice-commands.json"; sourceTree = "<group>"; };
 		053F667721D2AD7108DC75C4 /* voiceprint-model.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "App/voiceprint-model.json"; sourceTree = "<group>"; };
 		4AF57FD163046E7C1831E244 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "App/Assets.xcassets"; sourceTree = "<group>"; };
+		FCFC02B1A0920740FF96F79C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "App/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
 		D0F98F4159EFDA9A0679BAF3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "App/Info.plist"; sourceTree = "<group>"; };
 		66A8A885C037D0B8ECF30216 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Signing.xcconfig"; sourceTree = "<group>"; };
 		845F65209D19F1E91A3C573D /* OpenGMVoice.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenGMVoice.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -83,6 +85,7 @@
 				249DD5A68F774B2AB16D4172 /* voice-commands.json */,
 				053F667721D2AD7108DC75C4 /* voiceprint-model.json */,
 				4AF57FD163046E7C1831E244 /* Assets.xcassets */,
+				FCFC02B1A0920740FF96F79C /* PrivacyInfo.xcprivacy */,
 				D0F98F4159EFDA9A0679BAF3 /* Info.plist */,
 				66A8A885C037D0B8ECF30216 /* Signing.xcconfig */,
 				692092DE1C1C8624E142B71D /* Products */,
@@ -142,6 +145,7 @@
 				2036EDEFFA0095C4F675D052 /* voice-commands.json in Resources */,
 				DB2D8A914D2DD55507F4E6B6 /* voiceprint-model.json in Resources */,
 				B70D2F1FAED795B3B7353E70 /* Assets.xcassets in Resources */,
+				5171A6DAC37C8806FA38B971 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

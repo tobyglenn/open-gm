@@ -79,6 +79,7 @@ class MainActivity : UiActivity() {
 
     /** opengm://action/<name> from home-screen shortcuts, opengm://say?command=... from Google Assistant. */
     private fun handleLink(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW_PERMISSION_USAGE) return openPrivacy()  // Health Connect asks why the app wants health data
         val uri = intent?.data ?: return
         val spoken = uri.getQueryParameter("command") ?: intent.getStringExtra("command")
         when {
@@ -98,7 +99,6 @@ class MainActivity : UiActivity() {
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
-            fitsSystemWindows = true
         }
 
         // Clean single top bar (no double header!)
@@ -175,6 +175,7 @@ class MainActivity : UiActivity() {
         outer.addView(bottomBar)
 
         setContentView(outer)
+        keepClearOfBars(outer)
         updateConnPill()
         renderBottomBar()
         renderCurrentTab()
@@ -401,6 +402,7 @@ class MainActivity : UiActivity() {
         addView(toggle("Wake word", "Only listen to sentences that start with \"${remote.wakeWord}\".", remote.wakeRequired) { remote.wakeRequired = it })
         val wake = makeInput("Wake word", remote.wakeWord)
         addView(wake)
+        addView(chipRow(chip("Privacy", surfaceAlt, textPrimary) { openPrivacy() }))
         addView(toggle("Sounds", "A short tone after each command.", remote.beeps) { remote.beeps = it })
         addView(toggle("Follow the machine", "Switch between Free Lift, Guided, Pilates and Rowing with the Gym Monster.", remote.followMachine) { remote.followMachine = it })
         addView(toggle("Ring Mode", "Allows \"turn left\" and \"turn right\".", remote.ringMode) { remote.ringMode = it })
@@ -639,6 +641,16 @@ class MainActivity : UiActivity() {
         })
     }
 
+    private val healthUse = "Reads workouts, sleep, steps, distance, active calories, heart and body measurements from the last 30 days, and sends them to your Open Manager. Nothing goes to the makers of this app."
+
+    private fun openPrivacy(): Unit = dialog("Privacy") {
+        addView(label("Speech is recognized on this phone. Your voice is not sent anywhere.", 15f))
+        addView(label("Health Connect: $healthUse", 15f).apply { setPadding(0, dp(10), 0, dp(10)) })
+        addView(fullButton("Read the privacy policy", surfaceAlt, textPrimary) {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md"))) }
+        })
+    }
+
     private fun openHelp(): Unit = dialog("What can I say?") {
         addView(label((if (remote.wakeRequired) "Start with \"${remote.wakeWord.replaceFirstChar { it.uppercase() }}\". " else "") + "These are examples for ${pretty(remote.mode)}. Other everyday ways of saying the same thing work too.", 13f, textMuted))
         for ((title, say) in remote.parser.help(remote.mode)) {
@@ -802,6 +814,8 @@ class MainActivity : UiActivity() {
             })
         }
         if (managerError.isNotEmpty()) pageContainer.addView(label(managerError, 13f, amber))
+        pageContainer.addView(label(healthUse, 13f, textMuted))
+        pageContainer.addView(chipRow(chip("Privacy", surfaceAlt, textPrimary) { openPrivacy() }))
         pageContainer.addView(fullButton("Sync from Health Connect", blue, Color.WHITE) {
             val no = HealthSync.unavailableReason()
             if (no != null) { managerError = no; renderCurrentTab() } else if (HealthSync.anyGranted(this)) syncHealth() else requestPermissions(HealthSync.PERMISSIONS, 2003)

@@ -202,7 +202,7 @@ class AppVersionTest(WebCase):
 class CommunityTest(WebCase):
     def test_share_copy_report_and_take_down(self):
         code = self.api("GET", "/workouts")["workouts"][-1]["code"]
-        item = self.api("POST", "/community", {"code": code, "title": "My <b>push</b> day", "author": "Toby", "tags": ["Push"]}, 201)
+        item = self.api("POST", "/community", {"code": code, "title": "My <b>push</b> day", "author": "Sam", "tags": ["Push"]}, 201)
         self.assertTrue(item["mine"])
         self.assertNotIn("author_key", item)
         self.assertEqual(self.api("GET", "/community?q=bench")["items"][0]["id"], item["id"])

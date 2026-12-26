@@ -1,7 +1,9 @@
 # Store listings: drafts, not submitted
 
 Nothing here has been sent to Apple or Google. Only the phone apps go to the stores: [App Store](app-store.md), [Google Play](google-play.md),
-[privacy policy](privacy-policy.md).
+[privacy policy](../PRIVACY.md).
+
+**Would they be accepted? [COMPLIANCE.md](COMPLIANCE.md) checks each app against the rules.**
 
 ## Before either app can be submitted
 
@@ -9,9 +11,11 @@ Nothing here has been sent to Apple or Google. Only the phone apps go to the sto
 | --- | --- | --- |
 | Account | Paid Apple developer account | Google Play developer account |
 | Package | Build signed for the store | App bundle (`.aab`) with a release key. Today's script makes a debug `.apk` |
-| Technical | Add a privacy manifest (`PrivacyInfo.xcprivacy`). Explain or narrow "allow all web addresses" (`NSAllowsArbitraryLoads`) | Raise the target from Android 14 (34) to what Play asks for at the time |
-| Forms | App Privacy answers, age rating, HealthKit use | Data safety, content rating, Health Connect declaration, microphone foreground service declaration with a video |
-| Both | Screenshots, a public web address for the privacy policy, a support address | The same |
+| Forms | App Privacy answers, age rating, HealthKit use | Data safety, content rating, health apps declaration, microphone service declaration with a video |
+| Both | Screenshots. Speediance's permission, see [COMPLIANCE.md](COMPLIANCE.md) | The same |
+
+- Privacy policy address: <https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md>
+- Support address: <https://github.com/tobyglenn/open-gm/issues>
 
 ## Things to prove first
 

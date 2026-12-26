@@ -62,7 +62,7 @@ class MirrorActivity : Activity() {
         val teachButton = TextView(this).apply { text = "Teach a control"; setTextColor(Color.WHITE); textSize = 14f; setPadding(32, 24, 32, 24); setBackgroundColor(0xaa14532d.toInt()); setOnClickListener { chooseTeach() } }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            fitsSystemWindows = true
+            keepClearOfBars(this)
             addView(picture, FrameLayout.LayoutParams(-1, -1))
             addView(status, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.TOP or android.view.Gravity.START))
             addView(teachButton, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END))

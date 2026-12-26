@@ -84,7 +84,7 @@ class FakeSpeediance(val reader: ScreenReader, var known: ScreenMap) : MachineUi
         add(n("05:55 PM", .0, .0, 1.0, 1.0, true, "root"))
         when (page) {
             "home", "dots" -> {
-                add(n("Toby", .039, .035, .333, .077, true, "profile"))
+                add(n("Sam", .039, .035, .333, .077, true, "profile"))
                 add(n("", .803, .041, .858, .072, true, "stats")); add(n("", .858, .041, .914, .072, true, "help")); add(n("", .914, .041, .969, .072, true, "dots"))
                 add(n("", .655, .066, 1.0, .298, true, "body")); add(n("Set Goal", .028, .314, .331, .348, true, "goal"))
                 add(n(w(0), .046, .463, .316, .5, true, "lift")); add(n("Cardio", .046, .506, .316, .543, true, "cardio"))

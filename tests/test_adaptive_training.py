@@ -11,7 +11,7 @@ from adaptive_training import (
     Movement,
     STAMINA_PRESET_ID,
     SETUP_POSITION_ORDER,
-    TOBY_REPS,
+    DEFAULT_REPS,
     WARMUP_RM,
     WORKING_RM,
     TrainingSignals,
@@ -131,7 +131,7 @@ class TestAdaptiveTrainingPlanner(unittest.TestCase):
 
         self.assertEqual(len(payload), len(on_device))
         self.assertTrue(all(item["preset_id"] == STAMINA_PRESET_ID for item in payload))
-        self.assertTrue(all(item["sets"][0]["reps"] == TOBY_REPS for item in payload))
+        self.assertTrue(all(item["sets"][0]["reps"] == DEFAULT_REPS for item in payload))
         self.assertEqual(payload[0]["sets"][0]["weight"], WARMUP_RM)
         self.assertEqual(payload[-1]["sets"][0]["weight"], WORKING_RM)
 

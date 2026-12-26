@@ -10,6 +10,20 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
+import android.os.Build
+import android.view.View
+import android.view.WindowInsets
+
+/** Draws behind the status and navigation bars, as Android 15 and later require, and keeps the content clear of them, the notch and the keyboard. */
+fun Activity.keepClearOfBars(root: View) {
+    if (Build.VERSION.SDK_INT < 30) { root.fitsSystemWindows = true; return }
+    window.setDecorFitsSystemWindows(false)
+    root.setOnApplyWindowInsetsListener { v, insets ->
+        val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+        v.setPadding(b.left, b.top, b.right, b.bottom)
+        WindowInsets.CONSUMED
+    }
+}
 
 /** Colours and small view builders shared by the app's screens. */
 abstract class UiActivity : Activity() {
