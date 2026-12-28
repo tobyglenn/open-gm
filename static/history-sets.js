@@ -18,7 +18,8 @@
         if (typeof d !== 'string') return d;
         try { return JSON.parse(d) || {}; } catch { return {}; }
     };
-    const nums = a => (Array.isArray(a) ? a.map(Number).filter(Number.isFinite) : []);
+    const nums = a => (Array.isArray(a) ? a.filter(v => typeof v === 'number' || (typeof v === 'string' && v.trim()))
+        .map(Number).filter(Number.isFinite) : []);
 
     /** A timed set is finished when its time was held, whatever the reps. */
     function timed(s) {
@@ -26,6 +27,19 @@
         const known = s.time !== undefined && s.time !== null;
         const seconds = known ? Number(s.time) || 0 : target;
         return { reps, target, seconds, skipped: known && !seconds && !reps, held: seconds > 0 && seconds >= target };
+    }
+
+    // Prefer the cable the set used. Even without watt readings, Vita and
+    // bilateral sets can report force spikes in the aggregate weights array.
+    function resistance(s, ex, d = detail(s)) {
+        const left = nums(d.leftWeights), right = nums(d.rightWeights);
+        if (s.leftRight === 2 && right.length) return right;
+        if (left.length || right.length) return left.length ? left : right;
+        const active = side => ['Watts', 'Amplitudes', 'RopeSpeeds', 'FinishedTimes']
+            .some(key => nums(d[side + key]).length);
+        const l = active('left'), r = active('right');
+        if (kind(ex) === 'vita' || (l && r)) return [];
+        return l || r || ex.isLeftRight === 1 ? nums(d.weights) : [];
     }
 
     /**
@@ -40,9 +54,15 @@
         const both = sets.some(d => nums(d.leftWatts).length && nums(d.rightWatts).length);
         const power = both ? [{ name: 'Left', values: all('leftWatts') }, { name: 'Right', values: all('rightWatts') }]
             : [{ name: 'Power', values: oneSide('leftWatts', 'rightWatts') }];
-        let load = oneSide('leftWeights', 'rightWeights'), loadAll = [...all('leftWeights'), ...all('rightWeights')];
-        if (!load.length && !both) load = loadAll = all('weights');
-        const reps = (ex.finishedReps || []).map(s => Number(s.finishedCount) || 0), total = reps.reduce((a, b) => a + b, 0);
+        const load = [], loadAll = [];
+        sets.forEach((d, i) => {
+            const values = resistance(ex.finishedReps[i], ex, d);
+            load.push(...values);
+            const sides = [...nums(d.leftWeights), ...nums(d.rightWeights)];
+            loadAll.push(...(sides.length ? sides : values));
+        });
+        const reps = (ex.finishedReps || []).map(s => Number(s.finishedCount)).filter(n => n > 0);
+        const total = reps.reduce((a, b) => a + b, 0);
         let sum = 0;
         return {
             both, load, loadAll,
@@ -75,6 +95,8 @@
     function marks(ex) {
         const scores = [['Control', ex.forceControlScore], ['Range', ex.amplitudeStableScore], ['Balance', ex.bilateralBalanceScore]]
             .filter(([, v]) => Number(v) > 0).map(([n, v]) => `${n} ${short(Number(v))}/5`);
+        // Keep the reported completion value without assuming a five-point scale.
+        if (Number.isFinite(ex.completionScore)) scores.push(`Completion ${ex.completionScore}`);
         const records = [['Heaviest weight', ex.maxWeightPr], ['Best one-rep max', ex.oneRepMaxPr], ['Most volume', ex.totalCapacityPr]]
             .filter(([, v]) => Number(v) > 0).map(([n]) => n);
         return { scores, records };
@@ -97,7 +119,7 @@
         return `<figure class="rep-chart"><figcaption>${title} (${unit})${key}</figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${body}${ends}</svg></figure>`;
     }
 
-    const api = { kind, detail, timed, telemetry, facts, marks, chart };
+    const api = { kind, resistance, timed, telemetry, facts, marks, chart };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.HistorySets = api;
 })(typeof window !== 'undefined' ? window : globalThis);

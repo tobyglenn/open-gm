@@ -36,6 +36,8 @@ All three were found and explained in detail by [labatt](https://github.com/laba
 
 These were tested against a pretend Speediance server that behaves as the reports describe, not yet against a real account.
 
+Exercise pages without a coach or video follow [pull request 1](https://github.com/ANPC86/SmartGymWorkoutManager/pull/1) by nikolaifischer on the ANPC86 project.
+
 ## Other sources
 
 - `nearby_pairing.py` and the Android files `HostDiscovery.kt` and `PairingStore.kt` are adapted from AniimoControl, an earlier app by

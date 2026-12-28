@@ -111,6 +111,23 @@ class HistoryTest(WebCase):
         best = next(r for r in self.api("GET", "/history/analytics?weeks=12")["records"] if r["name"] == "Vita Pull")
         self.assertEqual((best["weight"], best["one_rep_max"]), (0, 0))
 
+    def test_force_spikes_are_not_resistance(self):
+        """Speediance can report cable force in "weights" when both cables are in use."""
+        import history
+        rep = {"finishedCount": 2, "targetCount": 2, "capacity": 40}
+        row = lambda info: history.read_sets([{"actionLibraryGroupId": 1, "completionMethod": 1, "finishedReps": [{**rep, "trainingInfoDetail": info}]}], {})[0]["weight"]
+        self.assertEqual(row({"leftAmplitudes": [1], "rightAmplitudes": [1], "weights": [48.5, 47]}), 20)
+        self.assertEqual(row({"leftWeights": [10], "rightWeights": [10], "weights": [48.5]}), 10)
+        self.assertEqual(row({"weights": [15, 17.5]}), 17.5)
+
+    def test_exercise_without_a_coach_or_video_opens(self):
+        """ANPC86/SmartGymWorkoutManager pull request 1, by nikolaifischer."""
+        for variants in ([], [{"id": 1}], [{"id": 1, "coach": None}, {"id": 2, "coach": {"name": "Liz"}}]):
+            with patch("api_client.SpeedianceClient.get_exercise_detail", return_value={"id": 101, "title": "My warm-up", "img": "", "actionLibraryList": variants}):
+                r = self.c.get("/exercise/101")
+                self.assertEqual(r.status_code, 200)
+                self.assertIn("Custom", r.get_data(as_text=True))
+
     def test_history_page_gets_telemetry(self):
         page = self.c.get("/workout_history").get_data(as_text=True) + self.c.get("/history").get_data(as_text=True)
         self.assertIn("static/history-sets.js", page)
@@ -535,6 +552,28 @@ class TokenTest(WebCase):
         finally:
             login("a@example.test", "demo", "Global")
         self.assertEqual(accounts.get(None).store.get_setting("test_owner_marker"), "original")
+
+    def test_app_sign_in_also_signs_in_the_web_pages(self):
+        body = {"email": "a@example.test", "password": "demo", "region": "Global"}
+        try:
+            self.c.post("/logout")
+            self.assertFalse(self.api("GET", "/account")["connected"])
+            self.assertNotIn("Connected to Speediance", self.app.test_client().get("/settings", environ_overrides=LOCAL).get_data(as_text=True))
+            self.assertEqual(self.api("POST", "/account/login", {**body, "password": "no"}, 401), {"error": "Wrong password"})
+            self.api("POST", "/account/login", {"email": "a@example.test"}, 400)
+            self.api("POST", "/account/login", body, 403, headers={"X-Forwarded-For": "203.0.113.9", "Origin": "http://evil.example"})
+            self.api("POST", "/account/login", body, 401, env=LAN)
+            self.assertFalse(self.api("GET", "/account")["connected"])
+            answer = self.api("POST", "/account/login", body)
+            self.assertTrue(answer["connected"])
+            self.assertNotIn("token", answer)
+            browser = self.app.test_client()  # another program on this computer, with no cookies from the app
+            self.assertIn("Connected to Speediance", browser.get("/settings", environ_overrides=LOCAL).get_data(as_text=True))
+            self.assertEqual(browser.get("/", environ_overrides=LOCAL).status_code, 200)
+            full = self.make("full")["token"]
+            self.api("POST", "/account/login", body, 403, headers={"Authorization": "Bearer " + full})
+        finally:
+            self.c.post("/login", data=body)
 
     def test_proxied_requests_do_not_count_as_local(self):
         r = self.app.test_client().get("/api/v1/dashboard", environ_overrides=LOCAL, headers={"X-Forwarded-For": "203.0.113.9"})

@@ -23,6 +23,7 @@
 		38A95D8755EF9B87F25CF739 /* CommandParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47CC65E10321DF9B45896645 /* CommandParser.swift */; };
 		D9C22082866063E6431849B9 /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96CBE3A8D1BDC3C0CA6011A4 /* Connection.swift */; };
 		DA73493ACA7ECDA1C4EAB0B7 /* FieldDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D4FA9763016F5D9721E6367 /* FieldDebug.swift */; };
+		71FD8A47A309DA0DFEF8D6EA /* Hearing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4546D8CAA0409EA89C3DCA4C /* Hearing.swift */; };
 		77BDE2A406E621AC584ECA0E /* HelperClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EBB51134C8090E3C8AA13F /* HelperClient.swift */; };
 		6A0EEB975900BAF02D1B423C /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDAAA6BD3F6BDC92FB0F18B5 /* Link.swift */; };
 		8D5A0ED1859415DDC642C774 /* LinkProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B0DCE4ED1FFCA59646DD103 /* LinkProtocol.swift */; };
@@ -58,6 +59,7 @@
 		47CC65E10321DF9B45896645 /* CommandParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/CommandParser.swift"; sourceTree = "<group>"; };
 		96CBE3A8D1BDC3C0CA6011A4 /* Connection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/Connection.swift"; sourceTree = "<group>"; };
 		6D4FA9763016F5D9721E6367 /* FieldDebug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/FieldDebug.swift"; sourceTree = "<group>"; };
+		4546D8CAA0409EA89C3DCA4C /* Hearing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/Hearing.swift"; sourceTree = "<group>"; };
 		D5EBB51134C8090E3C8AA13F /* HelperClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/HelperClient.swift"; sourceTree = "<group>"; };
 		EDAAA6BD3F6BDC92FB0F18B5 /* Link.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/Link.swift"; sourceTree = "<group>"; };
 		9B0DCE4ED1FFCA59646DD103 /* LinkProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/LinkProtocol.swift"; sourceTree = "<group>"; };
@@ -109,6 +111,7 @@
 				47CC65E10321DF9B45896645 /* CommandParser.swift */,
 				96CBE3A8D1BDC3C0CA6011A4 /* Connection.swift */,
 				6D4FA9763016F5D9721E6367 /* FieldDebug.swift */,
+				4546D8CAA0409EA89C3DCA4C /* Hearing.swift */,
 				D5EBB51134C8090E3C8AA13F /* HelperClient.swift */,
 				EDAAA6BD3F6BDC92FB0F18B5 /* Link.swift */,
 				9B0DCE4ED1FFCA59646DD103 /* LinkProtocol.swift */,
@@ -232,6 +235,7 @@
 				38A95D8755EF9B87F25CF739 /* CommandParser.swift in Sources */,
 				D9C22082866063E6431849B9 /* Connection.swift in Sources */,
 				DA73493ACA7ECDA1C4EAB0B7 /* FieldDebug.swift in Sources */,
+				71FD8A47A309DA0DFEF8D6EA /* Hearing.swift in Sources */,
 				77BDE2A406E621AC584ECA0E /* HelperClient.swift in Sources */,
 				6A0EEB975900BAF02D1B423C /* Link.swift in Sources */,
 				8D5A0ED1859415DDC642C774 /* LinkProtocol.swift in Sources */,

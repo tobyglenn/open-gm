@@ -823,35 +823,38 @@ final class AppController: ObservableObject {
 
     // MARK: - Voice & Direct Control
 
-    static let speechHints = ["stop", "turn on", "turn off", "turn the weights on", "turn the weights off", "turn the weights to fifteen pounds", "set the weights to twenty pounds", "heavier", "lighter", "spotter",
-                              "add five pounds", "remove ten pounds", "set weight to", "pounds", "kilos"]
+    /// No amounts: a hint of "fifteen" turns a spoken "ten" into fifteen.
+    static let speechHints = ["stop", "turn the weights on", "turn the weights off", "turn on the weights", "turn off the weights", "set the weights to", "heavier", "lighter", "spotter", "add", "remove", 
+                              "turn on", "turn off", "pounds", "kilos"]
 
-    /// The recogniser offers several readings; use the first one that is a command, and show the best one otherwise.
-    func heard(_ words: [String]) {
-        guard let best = words.first else { return }
-        commandInput = Self.choose(words, actions: actions) ?? best
-        parseAndSendUtterance(commandInput)
+    /// Each recogniser offers several readings.
+    func heard(_ ears: [[String]]) {
+        switch Hearing.decide(ears, command: does) {
+        case .use(let text), .nothing(let text?):
+            commandInput = text
+            parseAndSendUtterance(text)
+        case .unsure(let a, let b):
+            commandInput = a
+            lastVoiceResult = "That sounded like “\(a)” or “\(b)”. Nothing changed. Say it again."
+            commandWarning = true
+        case .nothing(nil): break
+        }
     }
 
-    private func actions(_ text: String) -> [String]? {
-        guard let r = parser?.parse(text, mode: voiceMode, wakeWordEnabled: wakeWordEnabled, wakeWord: wakeWord, bandKeyword: bandKeyword, defaultUnit: machineState.unit),
-              r.matched else { return nil }
-        return r.actions.map(\.action)
+    private func does(_ text: String) -> String? {
+        parser?.parse(text, mode: voiceMode, wakeWordEnabled: wakeWordEnabled, wakeWord: wakeWord, bandKeyword: bandKeyword, defaultUnit: machineState.unit).does
     }
 
     #if DEBUG
-    func wouldDo(_ words: [String]) -> String {
+    func wouldDo(_ ears: [[String]]) -> String {
         if parser == nil { loadParser() }
-        return Self.choose(words, actions: actions).flatMap(actions)?.joined(separator: ", ") ?? "not a command"
+        switch Hearing.decide(ears, command: does) {
+        case .use(let text): return does(text) ?? ""
+        case .unsure(let a, let b): return "unsure: \(a) or \(b)"
+        case .nothing: return "not a command"
+        }
     }
     #endif
-
-    /// "On" and "off" sound alike. When this Mac is not sure which was said, off is the safe one.
-    nonisolated static func choose(_ words: [String], actions: (String) -> [String]?) -> String? {
-        let known = words.compactMap { w in actions(w).map { (w, $0) } }
-        guard let first = known.first else { return nil }
-        return first.1.contains("turn_on") ? (known.first { $0.1 == ["turn_off"] } ?? first).0 : first.0
-    }
 
     func parseAndSendUtterance(_ text: String) {
         guard let p = parser else {
@@ -868,7 +871,7 @@ final class AppController: ObservableObject {
         )
         if debugRecording { debugSession.log("utterance:\(text)|matched:\(result.matched)") }
         guard result.matched else {
-            lastVoiceResult = "Ignored (\(voiceMode)): \(result.reason ?? "unrecognized")"
+            lastVoiceResult = "Ignored (\(voiceMode)): \(result.reason ?? "unrecognized")" + (Hearing.tip(text).map { ". " + $0 } ?? "")
             appendLog(&appLogs, lastVoiceResult)
             return
         }

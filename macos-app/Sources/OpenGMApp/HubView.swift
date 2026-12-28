@@ -41,7 +41,11 @@ struct HubView: View {
                     }
                 }.id(hub.generation).frame(maxHeight: .infinity).overlay(alignment: .bottom) { if !hub.notice.isEmpty { message } }
             }
-            .task { await hub.attempt { try await hub.refreshAccount() } }
+            .task {
+                await hub.attempt { try await hub.refreshAccount() }
+                await hub.watchForSignIn()
+            }
+            .sheet(isPresented: $hub.signingIn) { SignInSheet(hub: hub).environment(\.gmPalette, palette).tint(palette.accent) }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 hub.run { try await hub.refreshAccount() }
             }
@@ -90,7 +94,59 @@ struct HubView: View {
 
 struct SignInButton: View {
     let hub: HubModel
-    var body: some View { Button("Sign in to Speediance") { hub.openWeb("/settings") }.buttonStyle(.gm(.primary)).help("Opens the sign-in page in your browser.") }
+    var body: some View {
+        Button("Sign in to Speediance") { if hub.confirmClosingEditor("Sign in") { hub.signingIn = true } }.buttonStyle(.gm(.primary))
+    }
+}
+
+struct SignInSheet: View {
+    @Environment(\.gmPalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var hub: HubModel
+    @AppStorage("opengm.speedianceRegion") private var region = "Global"
+    @AppStorage("opengm.speedianceEmail") private var email = ""
+    @State private var password = ""
+    @State private var problem = ""
+    @State private var busy = false
+    @FocusState private var focus: String?
+    private var ready: Bool { !busy && !password.isEmpty && !email.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Sign in to Speediance").gmHeading(18)
+            Empty("Use the email and password for your Speediance app.")
+            FieldBlock(label: "Email") { TextField("Email", text: $email, prompt: Text(verbatim: "you@example.com")).textContentType(.username).gmField().focused($focus, equals: "email") }
+            FieldBlock(label: "Password") { SecureField("Password", text: $password).textContentType(.password).gmField().focused($focus, equals: "password") }
+            FieldBlock(label: "Account region") {
+                Choice(label: "Account region", selection: $region, options: [("Global", "Global (including US and Asia)"), ("EU", "Europe")])
+            }
+            if !problem.isEmpty {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(MacTheme.amber).fixedSize(horizontal: false, vertical: true)
+            }
+            Empty("Your password goes to Speediance and is not saved. The web version uses the same sign-in.")
+            HStack(spacing: 10) {
+                if busy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(.gm).keyboardShortcut(.cancelAction).disabled(busy)
+                Button(busy ? "Signing in…" : "Sign in", action: signIn).buttonStyle(.gm(.primary)).keyboardShortcut(.defaultAction).disabled(!ready)
+            }
+        }
+        .disabled(busy).padding(24).frame(width: 400).background(palette.cardSurface).interactiveDismissDisabled(busy)
+        .onAppear { focus = email.isEmpty ? "email" : "password" }
+    }
+
+    private func signIn() {
+        guard ready else { return }
+        busy = true; problem = ""
+        Task {
+            do {
+                try await hub.signIn(email: email.trimmingCharacters(in: .whitespaces), password: password, region: region)
+                password = ""
+                dismiss()
+            } catch { problem = error.localizedDescription; focus = "password" }
+            busy = false
+        }
+    }
 }
 
 struct Empty: View {
@@ -205,7 +261,7 @@ private struct TodaySection: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Bring in your Speediance workouts").gmHeading(16)
-                            Empty("Sign in through Web Manager on this Mac. You can also log activities and measurements here without signing in.")
+                            Empty("Sign in with your Speediance account. You can also log activities and measurements here without signing in.")
                         }
                         Spacer()
                         SignInButton(hub: hub)

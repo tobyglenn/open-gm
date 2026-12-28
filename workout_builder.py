@@ -142,7 +142,7 @@ def connected(provider):
         with tempfile.TemporaryDirectory(prefix="gm-status-") as folder:
             if provider == "ChatGPT":
                 # Read only plan metadata through the local Codex CLI. No model call.
-                init = '{"id":0,"method":"initialize","params":{"clientInfo":{"name":"open_gm","version":"1.4.1"}}}\n'
+                init = '{"id":0,"method":"initialize","params":{"clientInfo":{"name":"open_gm","version":"1.4.3"}}}\n'
                 reply = _run([exe, "app-server", *CODEX_FLAGS], folder, stdin=init, rpc=True)
                 user = json.loads(reply)["result"]["account"]
                 return user["type"] == "chatgpt" and user["planType"].lower() in {

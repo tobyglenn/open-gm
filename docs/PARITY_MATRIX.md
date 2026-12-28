@@ -4,16 +4,18 @@
   Speediance server, made-up history).
 - **Built, partly tested**: the parts that could be run here work; the note says what is left.
 
-**1.4.1 candidate.** The Manager read an existing account's library, saved templates, calendar and set history. Account writes were exercised with simulated data. The encrypted transport was timed on a sleeping Android 13 Gym Monster using a temporary isolated responder and the new helper's server code. No physical control was exercised in that test. Physical controls mentioned below are earlier observations on a Gym Monster 2S running Speediance 3.17. Recheck spoken commands, Bluetooth, health permissions and live training with the new builds before release.
+**1.4.3.** On a real Gym Monster 2S: the weight turned on and straight back off at 8 lbs, the weight was set by voice from an iPhone, and after a real restart the Mac app brought touch control back in about 8 seconds without a keyboard. Helper updates from the Mac app were also done on that machine. Speech was otherwise tested with computer voices, with and without gym noise.
+
+**Earlier, for 1.4.1.** The Manager read an existing account's library, saved templates, calendar and set history. Account writes were exercised with simulated data. The encrypted transport was timed on a sleeping Android 13 Gym Monster using a temporary isolated responder and the new helper's server code. No physical control was exercised in that test. Physical controls mentioned below are earlier observations on a Gym Monster 2S running Speediance 3.17. Bluetooth, health permissions and voice control during live training are still to be checked.
 
 ## Phone apps and Gym Monster helper
 
 | Feature | iPhone | Android | Still unproven |
 | --- | --- | --- | --- |
-| All commands per mode, chaining, "Fred", own phrases | Tested | Tested | 262 shared sentences, including ordinary talk that must do nothing, give the same result in Python, Swift and Kotlin. The full list is in [VOICE_COMMANDS.md](VOICE_COMMANDS.md) |
-| Pressing the controls | Tested | Tested | On a real Gym Monster 2S (Speediance 3.17, weight off): weight, extra weight, mode and accessory, and turning the weight on and off once at 8 lbs a side. Speediance locks the weight, mode and accessory while the weight is on. Also Pilates bands, rowing levels, flip, and assistance (Speediance's Spotter: off, I, II). From a real iPhone: weight up and down, Chain, Eccentric. Not yet: turning the weight on from a real phone, guided workouts |
+| All commands per mode, chaining, "Fred", own phrases | Tested | Tested | 324 shared sentences, including ordinary talk that must do nothing, give the same result in Python, Swift and Kotlin. The full list is in [VOICE_COMMANDS.md](VOICE_COMMANDS.md) |
+| Pressing the controls | Tested | Tested | On a real Gym Monster 2S (Speediance 3.17, weight off): weight, extra weight, mode and accessory, and turning the weight on and off once at 8 lbs a side. Speediance locks the weight, mode and accessory while the weight is on. Also Pilates bands, rowing levels, flip, and assistance (Speediance's Spotter: off, I, II). From a real iPhone: weight up and down, Chain, Eccentric. Turned on and off from a real iPhone with 1.4.3. Not yet: guided workouts |
 | Learning Speediance's screens by itself | On the machine | On the machine | One button in the Mac app; run it again after a Speediance update. It never turns the weight on |
-| Hot Mic, offline recognition | Built, partly tested | Built, partly tested | Live microphone on both. Android needs its offline English pack on the phone |
+| Hot Mic, offline recognition | Built, partly tested | Built, partly tested | A real voice on the iPhone, not yet on Android. Android needs its offline English pack on the phone |
 | Voice Guard | Built, partly tested | Built, partly tested | See below |
 | HUD cards: stats, exercise, progress, note | Tested | Tested | Reading values off the real Speediance screen. Pilates bands cannot be read back |
 | Mirror and tap | Tested | Built, partly tested | Speed on real Wi-Fi |

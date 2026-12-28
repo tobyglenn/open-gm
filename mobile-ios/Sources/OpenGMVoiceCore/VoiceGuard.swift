@@ -214,6 +214,7 @@ public final class UtteranceSegmenter {
     private var history: [[Float]] = []
     private var current: [Float] = []
     private var active = false, loud = 0, quiet = 0, frames = 0
+    private var level = 0.0, voice = 0.0, rest = 0.0
     public private(set) var noiseFloor = 0.004
     public var speaking: Bool { active }
 
@@ -236,21 +237,26 @@ public final class UtteranceSegmenter {
 
     private func step(_ f: [Float]) -> [Float]? {
         let rms = sqrt(f.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(frame))
-        let isLoud = rms > max(noiseFloor * 2.5, 0.004)
+        // Music or talk behind you stays well below your voice, so a phrase is over when only that is left.
+        let isLoud = rms > max(noiseFloor * 2.5, 0.004, active ? voice * 0.25 : 0)
         if !active {
             // Follow quiet quickly and noise slowly, so music raises the floor but speech does not.
             noiseFloor = max(1e-4, noiseFloor + (rms - noiseFloor) * (rms < noiseFloor ? 0.2 : 0.01))
             history.append(f)
             if history.count > preRoll { history.removeFirst() }
             loud = isLoud ? loud + 1 : 0
-            if loud >= 3 { active = true; current = history.flatMap { $0 }; history = []; quiet = 0; frames = 0; loud = 0 }
+            if loud >= 3 { active = true; current = history.flatMap { $0 }; history = []; quiet = 0; frames = 0; loud = 0; level = rms; voice = 0; rest = 0 }
             return nil
         }
         current += f
         frames += 1
+        level += (rms - level) * 0.2
+        voice = max(voice * 0.995, level)
+        rest = isLoud ? 0 : rest + rms
         quiet = isLoud ? 0 : quiet + 1
         guard quiet >= hangover || frames >= maxFrames else { return nil }
         if frames >= maxFrames { noiseFloor = max(noiseFloor, rms * 0.6) }  // steady noise, not speech
+        else { noiseFloor = max(noiseFloor, rest / Double(quiet) * 0.6) }  // what is left when you stop
         let out = current
         active = false; current = []
         return out.count >= frame * (hangover + 8) ? out : nil

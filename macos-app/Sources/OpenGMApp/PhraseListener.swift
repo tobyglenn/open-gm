@@ -5,10 +5,10 @@ import Speech
 /// Cuts the microphone's sound into phrases and turns each one into text on this Mac. The recogniser never decides by itself
 /// that a phrase is over while the microphone stays open, so the same splitter as in the phone app does that.
 final class PhraseListener: @unchecked Sendable {
-    typealias Recognise = (_ phrase: [Float], _ done: @escaping (Result<[String], Error>) -> Void) -> Void
+    typealias Recognise = (_ phrase: [Float], _ done: @escaping (Result<[[String]], Error>) -> Void) -> Void
 
-    /// Main queue. Best first; empty when no words were understood.
-    var onPhrase: (([String]) -> Void)?
+    /// Main queue. The readings of each recogniser, best first; empty when it understood no words.
+    var onPhrase: (([[String]]) -> Void)?
     var onProblem: ((String) -> Void)?
 
     static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
@@ -68,8 +68,24 @@ final class PhraseListener: @unchecked Sendable {
         }
     }
 
-    /// On this Mac only; it never falls back to Apple's servers.
+    /// Both recognisers on this Mac at once.
     static func onDevice(_ recogniser: SFSpeechRecognizer, hints: [String]) -> Recognise {
+        SecondEar.prepare()
+        let hear = firstEar(recogniser, hints: hints)
+        return { phrase, done in
+            var first: Result<[String], Error>?, second: [String]?
+            func both() {
+                guard let first, let second else { return }
+                if case .failure(let e) = first, second.isEmpty { return done(.failure(e)) }
+                done(.success([second, (try? first.get()) ?? []]))
+            }
+            SecondEar.hear(phrase, hints: hints) { second = $0; both() }
+            hear(phrase) { first = $0; both() }
+        }
+    }
+
+    /// On this Mac only; it never falls back to Apple's servers. Answers on the main queue.
+    private static func firstEar(_ recogniser: SFSpeechRecognizer, hints: [String]) -> (_ phrase: [Float], _ done: @escaping (Result<[String], Error>) -> Void) -> Void {
         { phrase, done in
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.requiresOnDeviceRecognition = true
@@ -77,7 +93,7 @@ final class PhraseListener: @unchecked Sendable {
             request.taskHint = .confirmation
             request.contextualStrings = Array(hints.prefix(100))
             let padded = phrase + [Float](repeating: 0, count: 8000)
-            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(padded.count)) else { return done(.success([])) }
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(padded.count)) else { return DispatchQueue.main.async { done(.success([])) } }
             buffer.frameLength = AVAudioFrameCount(padded.count)
             padded.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: padded.count) }
             var over = false

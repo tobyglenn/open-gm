@@ -237,6 +237,9 @@ class UtteranceSegmenter {
     private var loud = 0
     private var quiet = 0
     private var frames = 0
+    private var level = 0.0
+    private var voice = 0.0
+    private var rest = 0.0
     var speaking = false
         private set
     var noiseFloor = 0.004
@@ -261,21 +264,26 @@ class UtteranceSegmenter {
         var s = 0.0
         for (v in f) s += v.toDouble() * v
         val rms = sqrt(s / frame)
-        val isLoud = rms > max(noiseFloor * 2.5, 0.004)
+        // Music or talk behind you stays well below your voice, so a phrase is over when only that is left.
+        val isLoud = rms > maxOf(noiseFloor * 2.5, 0.004, if (speaking) voice * 0.25 else 0.0)
         if (!speaking) {
             // Follow quiet quickly and noise slowly, so music raises the floor but speech does not.
             noiseFloor = max(1e-4, noiseFloor + (rms - noiseFloor) * (if (rms < noiseFloor) 0.2 else 0.01))
             history.addLast(f)
             if (history.size > preRoll) history.removeFirst()
             loud = if (isLoud) loud + 1 else 0
-            if (loud >= 3) { speaking = true; current.clear(); current += history; history.clear(); quiet = 0; frames = 0; loud = 0 }
+            if (loud >= 3) { speaking = true; current.clear(); current += history; history.clear(); quiet = 0; frames = 0; loud = 0; level = rms; voice = 0.0; rest = 0.0 }
             return null
         }
         current += f
         frames++
+        level += (rms - level) * 0.2
+        voice = max(voice * 0.995, level)
+        rest = if (isLoud) 0.0 else rest + rms
         quiet = if (isLoud) 0 else quiet + 1
         if (quiet < hangover && frames < maxFrames) return null
         if (frames >= maxFrames) noiseFloor = max(noiseFloor, rms * 0.6) // steady noise, not speech
+        else noiseFloor = max(noiseFloor, rest / quiet * 0.6) // what is left when you stop
         speaking = false
         val out = FloatArray(current.size * frame)
         current.forEachIndexed { i, part -> part.copyInto(out, i * frame) }

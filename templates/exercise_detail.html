@@ -1,6 +1,12 @@
 {% extends "layout.html" %}
 
 {% block content %}
+{# Exercises you made yourself have no coach, and may have no video. #}
+{% set no_coach = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%239CA3AF'%3E%3Cpath d='M12 14c-4.4 0-8 3.6-8 8h16c0-4.4-3.6-8-8-8zm0-2a6 6 0 1 0 0-12 6 6 0 0 0 0 12z'/%3E%3C/svg%3E" %}
+{% set variants = ex.actionLibraryList or [] %}
+{% set first_var = variants[0] if variants else {} %}
+{% set first_coach = first_var.coach or {} %}
+{% set first_video = first_var.videoPath or first_var.leftVideo %}
 <div class="max-w-7xl mx-auto pb-20">
     
     <a href="{{ base }}/library" class="inline-flex items-center text-gray-400 hover:text-white mb-6 transition group">
@@ -14,31 +20,35 @@
             
             <div class="bg-gray-800 rounded-2xl overflow-hidden border border-gray-700 shadow-2xl relative">
                 <div class="aspect-video bg-black relative flex items-center justify-center">
+                    {% if first_video %}
                     <video id="main-video" controls autoplay loop muted class="w-full h-full object-contain">
-                        {% set first_var = ex.actionLibraryList[0] %}
-                        <source src="{{ (first_var.videoPath or first_var.leftVideo) | local_cache(True) }}" type="video/mp4">
+                        <source src="{{ first_video | local_cache(True) }}" type="video/mp4">
                     </video>
+                    {% elif ex.img %}
+                    <img src="{{ ex.img | local_cache(True) }}" alt="{{ ex.title }}" class="w-full h-full object-contain">
+                    {% endif %}
                 </div>
                 
                 <div class="p-4 bg-gray-900 border-t border-gray-700 flex justify-between items-center">
                     <div class="flex items-center gap-3">
-                        <img id="current-coach-img" src="{{ first_var.coach.avatar | local_cache(True) }}" class="w-10 h-10 rounded-full border-2 border-green-500 p-0.5">
+                        <img id="current-coach-img" src="{{ (first_coach.avatar | local_cache(True)) or no_coach }}" alt="" class="w-10 h-10 rounded-full border-2 border-green-500 p-0.5">
                         <div>
                             <p class="text-xs text-gray-400 uppercase font-bold">Coach</p>
-                            <p id="current-coach-name" class="text-white font-bold">{{ first_var.coach.name }}</p>
+                            <p id="current-coach-name" class="text-white font-bold">{{ first_coach.name or 'Custom' }}</p>
                         </div>
                     </div>
                     
-                    {% if ex.actionLibraryList|length > 1 %}
+                    {% if variants|length > 1 %}
                     <div class="flex gap-2">
-                        {% for variant in ex.actionLibraryList %}
+                        {% for variant in variants %}
+                        {% set coach = variant.coach or {} %}
                         <button onclick="switchCoach(this)" 
                                 data-video="{{ (variant.videoPath or variant.leftVideo) | local_cache(True) }}" 
-                                data-name="{{ variant.coach.name }}" 
-                                data-avatar="{{ variant.coach.avatar | local_cache(True) }}"
+                                data-name="{{ coach.name or 'Custom' }}" 
+                                data-avatar="{{ (coach.avatar | local_cache(True)) or no_coach }}"
                                 class="coach-btn w-8 h-8 rounded-full overflow-hidden border-2 border-gray-600 hover:border-white transition {% if loop.first %}border-green-500{% endif %}"
-                                title="Switch to {{ variant.coach.name }}">
-                            <img src="{{ variant.coach.avatar | local_cache(True) }}" class="w-full h-full object-cover">
+                                title="Switch to {{ coach.name or 'Custom' }}">
+                            <img alt="" src="{{ (coach.avatar | local_cache(True)) or no_coach }}" class="w-full h-full object-cover">
                         </button>
                         {% endfor %}
                     </div>
@@ -239,8 +249,10 @@
         const nameEl = document.getElementById('current-coach-name');
         const imgEl = document.getElementById('current-coach-img');
 
-        videoEl.src = videoUrl;
-        videoEl.play();
+        if (videoEl && videoUrl) {
+            videoEl.src = videoUrl;
+            videoEl.play();
+        }
 
         nameEl.innerText = coachName;
         imgEl.src = coachAvatar;

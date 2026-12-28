@@ -40,6 +40,18 @@ final class ManagerIntegrationTests: XCTestCase {
         try png.write(to: folder.appendingPathComponent("\(name).png"), options: .atomic)
     }
 
+    @MainActor private func renderSignIn(_ hub: HubModel) async throws {
+        guard let destination = ProcessInfo.processInfo.environment["OPENGM_TEST_SCREENSHOTS"] else { return }
+        let host = NSHostingView(rootView: SignInSheet(hub: hub).preferredColorScheme(.dark))
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: image)
+        try FileManager.default.createDirectory(atPath: destination, withIntermediateDirectories: true)
+        try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: destination + "/sign-in.png"))
+    }
+
     @MainActor func testIsolatedDesktopLifecycle() async throws {
         let files = FileManager.default
         let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
@@ -115,7 +127,18 @@ final class ManagerIntegrationTests: XCTestCase {
         try await render("voice-offline", section: "today", tab: "voice")
         try await render("pairing", section: "today", tab: "pairing", width: 1120, height: 740)
         let guest = hub.revision
-        try await form("/login", body: "email=desktop%40example.test&password=demo&region=Global")
+        do {
+            try await hub.signIn(email: "desktop@example.test", password: "wrong", region: "Global")
+            XCTFail("A wrong password was accepted")
+        } catch { XCTAssertEqual(error.localizedDescription, "Wrong password") }
+        XCTAssertFalse(hub.connected)
+        XCTAssertEqual(hub.revision, guest)
+        try await renderSignIn(hub)
+        let before = hub.generation
+        try await hub.signIn(email: "desktop@example.test", password: "demo", region: "Global")
+        XCTAssertGreaterThan(hub.generation, before, "the open page must load again by itself")
+        let (settings, _) = try await HubModel.session.data(from: try XCTUnwrap(URL(string: HubModel.web + "/settings")))
+        XCTAssertTrue(String(decoding: settings, as: UTF8.self).contains("Connected to Speediance"), "the web version must be signed in too")
         try await hub.load("account", "workouts")
         XCTAssertTrue(hub.connected)
         XCTAssertFalse(hub.revision.isEmpty)
@@ -174,6 +197,15 @@ final class ManagerIntegrationTests: XCTestCase {
         try await render("calendar", section: "calendar")
         try await render("today", section: "today", width: 1120, height: 740)
         try await hub.syncHistory(again: false) { XCTFail("Automatic sync repeated") }
+        // A sign-in made on the web pages shows up here without a click.
+        try await form("/logout")
+        try await hub.refreshAccount()
+        XCTAssertFalse(hub.connected)
+        let watch = Task { await hub.watchForSignIn() }
+        try await form("/login", body: "email=desktop%40example.test&password=demo&region=Global")
+        for _ in 0..<80 where !hub.connected { try await Task.sleep(for: .milliseconds(100)) }
+        watch.cancel()
+        XCTAssertTrue(hub.connected)
         let signedIn = hub.revision
         try await form("/logout")
         do {

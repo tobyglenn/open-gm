@@ -628,7 +628,9 @@
     "about": "Everyday ways of saying a command. When a sentence is not an exact phrase, 'strip' is taken off its ends, then the first rule that covers the whole of it and means something is used. Text is lower case with numbers as digits.",
     "strip": [
       "^(?:(?:please|ok|okay|hey|now|alright|all right|so|um|uh|just|go ahead and|can you|could you|would you|will you|i want to|i want you to|i need you to|i'd like to|i'd like you to|let's|lets|let me|you can|quick|quickly) )+",
-      "(?: (?:please|now|right now|for me|thanks|thank you|again|immediately|quick|quickly|already))+$"
+      "(?: (?:please|now|right now|for me|thanks|thank you|again|immediately|quick|quickly|already))+$",
+      "^(?:(?:yeah|yep|come on) )+(?!let'?s go)",
+      "(?<!^let's go)(?<!^lets go)(?: (?:okay|ok|yeah|yep|alright|all right|come on|let's go|lets go|let's do it|here we go|man|dude|uh|um))+$"
     ],
     "rules": [
       {
@@ -636,11 +638,11 @@
         "means": "turn off"
       },
       {
-        "say": "(?:stop|drop|release|kill|cut|unload|deload|remove|lose|disengage|disable|deactivate|shut off|turn off|switch off|power off|take off|let go of) (?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:(?:weights?|waves?|waze|waits?|weighs?|ways|lights?|barbell|bar|resistance|cables?|load)|it|them|everything)",
+        "say": "(?:stop|drop|release|kill|cut|unload|deload|remove|lose|disengage|disable|deactivate|shut off|turn off|switch off|power off|take off|let go of) (?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:(?:weights?|waves?|waze|waits?|weighs?|ways?|wakes?|wigs?|waists?|wastes?|lights?|barbell|bar|resistance|cables?|load)|it|them|everything)",
         "means": "turn off"
       },
       {
-        "say": "(?:turn|switch|power|shut|take|get) (?:(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|waves?|waze|waits?|weighs?|ways|lights?|barbell|bar|resistance|cables?|load)|it|them|this|that|everything) (?:back )?off",
+        "say": "(?:turn|switch|power|shut|take|get) (?:(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|waves?|waze|waits?|weighs?|ways?|wakes?|wigs?|waists?|wastes?|lights?|barbell|bar|resistance|cables?|load)|it|them|this|that|everything) (?:back )?off",
         "means": "turn off"
       },
       {
@@ -652,7 +654,7 @@
         "means": "turn off"
       },
       {
-        "say": "(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|waves?|waze|waits?|weighs?|ways|lights?|barbell|bar|resistance|cables?|load) off",
+        "say": "(?:(?:all|both)(?: of)? )?(?:the |my |this |that )?(?:weights?|waves?|waze|waits?|weighs?|ways?|wakes?|wigs?|waists?|wastes?|lights?|barbell|bar|resistance|cables?|load) off",
         "means": "turn off"
       },
       {
@@ -660,19 +662,19 @@
         "means": "turn off"
       },
       {
-        "say": "(?:turn|switch|power) (?:(?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways))|it|them|this|that|everything) (?:back )?on",
+        "say": "(?:turn|switch|power) (?:(?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways?|wigs|waists?|wastes?))|it|them|this|that|everything) (?:back )?on",
         "means": "turn on"
       },
       {
-        "say": "(?:turn|switch|power)(?: back)? on(?: (?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways)))?",
+        "say": "(?:turn|switch|power)(?: back)? on(?: (?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways?|wigs|waists?|wastes?)))?",
         "means": "turn on"
       },
       {
-        "say": "(?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways)) (?:back )?on",
+        "say": "(?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways?|wigs|waists?|wastes?)) (?:back )?on",
         "means": "turn on"
       },
       {
-        "say": "(?:start|activate|engage|enable|load) (?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways))",
+        "say": "(?:start|activate|engage|enable|load) (?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways?|wigs|waists?|wastes?))",
         "means": "turn on"
       },
       {
@@ -680,7 +682,7 @@
         "means": "turn on"
       },
       {
-        "say": "(?:keep|leave) (?:(?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways))|it|them) on|don't (?:turn|switch) (?:(?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways))|it|them) off|don't (?:turn|switch) off(?: (?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways)))?|don't stop",
+        "say": "(?:keep|leave) (?:(?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways?|wigs|waists?|wastes?))|it|them) on|don't (?:turn|switch) (?:(?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways?|wigs|waists?|wastes?))|it|them) off|don't (?:turn|switch) off(?: (?:(?:all|both)(?: of)? )?(?:(?:the |my |this |that )?(?:weights?|barbell|bar|resistance|cables?|load)|(?:the|my) (?:waves|waze|waits|weighs|ways?|wigs|waists?|wastes?)))?|don't stop",
         "means": "keep weight on",
         "modes": [
           "free_lift"
@@ -719,6 +721,14 @@
         ]
       },
       {
+        "say": "make(?: it| a)? (\\d+(?:\\.\\d+)?) ?(kg|kgs|kilos?|kilograms?|lbs?|pounds?)",
+        "means": "set weight to $1 $2",
+        "modes": [
+          "free_lift",
+          "guided"
+        ]
+      },
+      {
         "say": "(?:the )?weights? (?:to|at) (\\d+(?:\\.\\d+)?)( ?(?:kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?))?",
         "means": "set weight to $1 $2",
         "modes": [
@@ -727,7 +737,7 @@
         ]
       },
       {
-        "say": "(?:(?:set|change|make|put|move|bring|switch|adjust|turn|increase|raise|decrease|lower|drop|reduce|take) )?(?:the |my )?(?:lights?|waves?|waze|waits?|weighs?|ways|whites?|rates?)(?: up| down)? (?:to|at) (\\d+(?:\\.\\d+)?) ?(kg|kgs|kilos?|kilograms?|lbs?|pounds?)",
+        "say": "(?:(?:set|change|make|put|move|bring|switch|adjust|turn|increase|raise|decrease|lower|drop|reduce|take) )?(?:the |my )?(?:lights?|waves?|waze|waits?|weighs?|ways?|wakes?|wigs?|waists?|wastes?|whites?|rates?)(?: up| down)? (?:to|at) (\\d+(?:\\.\\d+)?) ?(kg|kgs|kilos?|kilograms?|lbs?|pounds?)",
         "means": "set weight to $1 $2",
         "modes": [
           "free_lift",
@@ -735,7 +745,7 @@
         ]
       },
       {
-        "say": "(?:increase|raise) (?:the |my )?(?:lights?|waves?|waze|waits?|weighs?|ways|whites?|rates?) by (\\d+(?:\\.\\d+)?) ?(kg|kgs|kilos?|kilograms?|lbs?|pounds?)",
+        "say": "(?:increase|raise) (?:the |my )?(?:lights?|waves?|waze|waits?|weighs?|ways?|wakes?|wigs?|waists?|wastes?|whites?|rates?) by (\\d+(?:\\.\\d+)?) ?(kg|kgs|kilos?|kilograms?|lbs?|pounds?)",
         "means": "add $1 $2",
         "modes": [
           "free_lift",
@@ -743,7 +753,7 @@
         ]
       },
       {
-        "say": "(?:decrease|lower|drop|reduce) (?:the |my )?(?:lights?|waves?|waze|waits?|weighs?|ways|whites?|rates?) by (\\d+(?:\\.\\d+)?) ?(kg|kgs|kilos?|kilograms?|lbs?|pounds?)",
+        "say": "(?:decrease|lower|drop|reduce) (?:the |my )?(?:lights?|waves?|waze|waits?|weighs?|ways?|wakes?|wigs?|waists?|wastes?|whites?|rates?) by (\\d+(?:\\.\\d+)?) ?(kg|kgs|kilos?|kilograms?|lbs?|pounds?)",
         "means": "remove $1 $2",
         "modes": [
           "free_lift",

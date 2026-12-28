@@ -234,11 +234,11 @@ final class Remote: ObservableObject {
         if let d = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(d, forKey: "settings") }
         demo.mode = settings.mode
         guardian.enabled = settings.voiceGuard
-        // Apple uses at most 100 hints, so the user's own words come first.
-        mic.hints = Array(settings.customPhrases.keys) + [settings.wakeWord, "stop", "turn the weights on", "turn the weights off", "turn the weights to fifteen pounds", "set the weights to twenty pounds", "heavier", "lighter", "spotter", "add five pounds", "remove ten pounds", "set weight to", "change", "pounds", "kilos",
-            "turn on", "turn off", "cancel turn off", "flip screen", "skip step", "next screen", "previous screen", "fifteen more seconds", "continue training", "turn left", "turn right",
+        // Apple uses at most 100 hints, so the user's own words come first. No amounts: a hint of "fifteen" turns a spoken "ten" into fifteen.
+        mic.hints = Array(settings.customPhrases.keys) + [settings.wakeWord, "stop", "turn the weights on", "turn the weights off", "turn on the weights", "turn off the weights", "set the weights to", "heavier", "lighter", "spotter", "add", "remove", "change", "pounds", "kilos",
+            "turn on", "turn off", "cancel turn off", "flip screen", "skip step", "next screen", "previous screen", "more seconds", "continue training", "turn left", "turn right",
             "cancel command", "extra weight", "barbell", "dumbbell", "standard mode", "chain mode", "eccentric mode", "constant speed", "zero assistance", "low assistance", "high assistance",
-            "yellow band", "pink band", "blue band", "orange band", "green band", "purple band", "remove all bands", "add two levels", "remove one level"]
+            "yellow band", "pink band", "blue band", "orange band", "green band", "purple band", "remove all bands", "levels"]
     }
 
     func say(_ text: String, _ ok: Bool = true) { feedback = text; feedbackOk = ok }
@@ -324,16 +324,18 @@ final class Remote: ObservableObject {
                      customPhrases: settings.customPhrases, ringMode: settings.ringMode, predefinedGuided: settings.predefined, guidedPilates: settings.guidedPilates)
     }
 
-    private func heard(_ alternatives: [String], _ samples: [Float]) {
+    private func heard(_ ears: [[String]], _ samples: [Float]) {
         guard plannerID == nil else { return }
         let clip = debug.addClip(samples)
-        guard let first = alternatives.first else { return debug.log("no_speech", ["clip": clip ?? ""]) }
-        // Take the first alternative that is a command; "ad 5 pounds" is often followed by "add 5 pounds".
-        let known = alternatives.map { parse($0) }.filter(\.matched)
-        // "On" and "off" sound alike. When the phone is not sure which was said, off is the safe one.
-        let off = known.first { $0.actions.map(\.action) == ["turn_off"] }
-        let best = known.first.map { k in k.actions.contains { $0.action == "turn_on" } ? off ?? k : k }
-        handle(best ?? parse(first), samples, clip)
+        debug.log("heard", ["clip": clip ?? "", "readings": ears.map { $0.joined(separator: " / ") }.joined(separator: " // ")])
+        switch Hearing.decide(ears, command: { parse($0).does }) {
+        case .use(let text), .nothing(let text?): handle(parse(text), samples, clip)
+        case .unsure(let a, let b):
+            lastHeard = a
+            say("That sounded like “\(a)” or “\(b)”. Nothing changed. Say it again.", false)
+            beep(false)
+        case .nothing(nil): debug.log("no_speech", ["clip": clip ?? ""])
+        }
     }
 
     /// A command the user typed; the phone's owner is present, so Voice Guard does not apply.
@@ -347,7 +349,7 @@ final class Remote: ObservableObject {
             // With a wake word on, talk that is not for the app is ignored quietly.
             if r.reason == "wake_word_only" { say("Yes? Say a command after \"\(r.raw)\".") }
             else if typed && r.reason == "missing_wake_word" { say("Start with “\(settings.wakeWord)” or turn off Wake word in Voice settings.", false) }
-            else if r.reason != "missing_wake_word" { say("Heard \"\(r.raw)\", which is not a command here.", false) }
+            else if r.reason != "missing_wake_word" { say("Heard \"\(r.raw)\", which is not a command here." + (Hearing.tip(r.raw).map { " " + $0 } ?? ""), false) }
             return
         }
         if !typed { for a in r.actions {
@@ -859,8 +861,8 @@ final class Remote: ObservableObject {
             let parts = item.split(separator: "=", maxSplits: 1).map(String.init)
             for u in utterances(parts[0]) {
                 say("")
-                let words: [String]
-                if parts.count > 1 { words = [parts[1]] } else { words = await withCheckedContinuation { c in mic.recognise(u) { c.resume(returning: $0) } } }
+                let words: [[String]]
+                if parts.count > 1 { words = [[parts[1]]] } else { words = await withCheckedContinuation { c in mic.recognise(u) { c.resume(returning: $0) } } }
                 heard(words, u)
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 out += "\((parts[0] as NSString).lastPathComponent) heard=\(words) -> \(feedback.replacingOccurrences(of: "\n", with: " | "))\n"

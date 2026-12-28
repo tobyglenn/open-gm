@@ -375,6 +375,22 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
         return jsonify({"connected": bool(speediance_client and speediance_client.credentials.get("token")),
                         "session_revision": getattr(speediance_client, "session_revision", ""), "unit": _unit(), "hosted": accounts.hosted()})
 
+    @bp.route("/account/login", methods=["POST"])
+    def account_login():
+        """Signs in to Speediance from the desktop app. The web pages on this computer use the same account."""
+        if not _managed() or accounts.hosted() or not accounts.on_this_computer() or request.headers.get("Authorization"):
+            return jsonify({"error": "Sign in on the computer running Open Manager."}), 403
+        data = _body()
+        email, password = str(data.get("email") or "").strip(), str(data.get("password") or "")
+        if not email or not password:
+            return jsonify({"error": "Enter your email and password."}), 400
+        account, message = current_app.extensions["opengm_accounts"].sign_in(email, password, "EU" if data.get("region") == "EU" else "Global")
+        if not account:
+            vague = message in {"Login failed", "Verify failed"}
+            return jsonify({"error": "Speediance did not accept this sign-in. Check your email, password and region." if vague else message}), 401
+        g.account = account
+        return account_info()
+
     # --- Archive (>50 workouts) & grouping ---
 
     @bp.route("/workouts/archive", methods=["GET"])

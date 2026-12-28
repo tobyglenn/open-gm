@@ -1,6 +1,6 @@
 # Phone store listings
 
-These are draft submissions. Start with the [1.4.1 release checklist](RELEASE.md) and [compliance review](COMPLIANCE.md).
+These are draft submissions. Start with the [1.4.3 release checklist](RELEASE.md) and [compliance review](COMPLIANCE.md).
 
 - [App Store copy and review notes](app-store.md)
 - [Google Play copy and declarations](google-play.md)

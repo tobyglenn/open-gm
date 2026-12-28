@@ -97,7 +97,7 @@ class Remote private constructor(private val app: Context) {
     private fun updateHints() {
         val commands = contract.getJSONObject("commands")
         engine.hints = (commands.keys().asSequence().flatMap { k -> commands.getJSONObject(k).optJSONArray("phrases")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty() }
-            + listOf("stop", "turn the weights on", "turn the weights off", "heavier", "lighter", "spotter", "add five pounds", "remove ten pounds", "set weight to", "change", "pounds", "kilos", "extra weight", "chain mode", "eccentric mode", "yellow band", "levels", wakeWord)
+            + listOf("stop", "turn the weights on", "turn the weights off", "heavier", "lighter", "spotter", "add", "remove", "set the weights to", "change", "pounds", "kilos", "extra weight", "chain mode", "eccentric mode", "yellow band", "levels", wakeWord)
             + customPhrases.keys).toList()
     }
 

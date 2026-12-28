@@ -1,13 +1,22 @@
-# Open GM 1.4.1 release candidate
+# Open GM 1.4.3
 
-This is a local test candidate. A store release needs the remaining signatures, user-facing disclosures, policy checks and supervised device testing. No release is scheduled.
+Released for the Mac on GitHub. The phone and Windows apps are source only. A store release needs the remaining signatures, user-facing disclosures, policy checks and supervised device testing.
+
+## New since 1.2.0
+
+- Touch control comes back by itself after the Gym Monster restarts, and helper updates install from the Mac app while the weight is off.
+- Turning the weight on takes one tap, and spoken weight amounts work.
+- Listening compares two speech recognizers on Apple devices, accepts common mishearings, ignores harmless extra words and copes better with background noise. Unclear amounts change nothing.
+- Sign in to Speediance inside the Mac app. The web version on the same Mac uses the same sign-in.
+- Workout building by voice, calendar, progress pages and optional encrypted Wi-Fi.
+- History shows resistance correctly when both cables are in use, and exercises without a coach or video open.
 
 | Product | Current package | Before public release |
 | --- | --- | --- |
-| iPhone and iPad | iOS 17+, version 1.4.1, build 4. Development-signed Release archive and simulator screenshots. | Restore Apple distribution signing, confirm an unused build number, export and validate the App Store package. Test a physical phone and iPad. |
-| Android phone | API 26+, target 36, version 1.4.1, code 6. Development APK and unsigned Play bundle. | Confirm version code and certificate in Play Console. Sign the exact tested AAB with the registered upload key. Complete declarations and provide a reviewable microphone-service video link. |
+| iPhone and iPad | iOS 17+, version 1.4.3, build 5. Development-signed Release archive and simulator screenshots. | Restore Apple distribution signing, confirm an unused build number, export and validate the App Store package. Test a physical phone and iPad. |
+| Android phone | API 26+, target 36, version 1.4.3, code 7. Development APK and unsigned Play bundle. | Confirm version code and certificate in Play Console. Sign the exact tested AAB with the registered upload key. Complete declarations and provide a reviewable microphone-service video link. |
 | Gym Monster helper | Version 1.4.3, code 18. Existing development signing identity for local upgrade continuity. | Separate sideload only. Confirm update compatibility and physical controls in person before replacing a working installation. |
-| Mac | Apple silicon, macOS 14+, Developer ID signature and hardened runtime. | Notarize, staple and verify Gatekeeper on a clean Mac before distributing. This is a direct-download build. |
+| Mac | Apple silicon, macOS 14+, Developer ID signature and hardened runtime. | Notarized and stapled for the GitHub download. Repeat for each later build. |
 | Windows | Self-contained x64 WPF desktop bundle with .NET 10 and Python. | Exercise the extracted executable and real GUI on Windows. Complete Authenticode signing and installer review. |
 | Source | Clean source export with a local web manager, tests, build scripts and preserved attribution. | Review the snapshot and public documentation before updating the public repository. Keep local state, private logs, signing files and provisioning profiles out of releases. |
 

@@ -78,12 +78,12 @@ final class HelperCareTests: XCTestCase {
 
     /// The old listener waited for the recogniser to end a phrase, which it never does while the microphone is open.
     @MainActor func testEachPhraseIsFinishedWhileTheMicrophoneStaysOpen() async {
-        var heard: [[String]] = [], problems = 0, calls = 0
+        var heard: [[[String]]] = [], problems = 0, calls = 0
         let l = PhraseListener { phrase, done in
             calls += 1
             XCTAssertGreaterThan(phrase.count, 8000)
             if calls == 2 { return done(.failure(LinkErrorForTest())) }
-            done(.success(["phrase \(calls)"]))
+            done(.success([["phrase \(calls)"]]))
         }
         l.onPhrase = { heard.append($0) }
         l.onProblem = { _ in problems += 1 }
@@ -99,20 +99,12 @@ final class HelperCareTests: XCTestCase {
         play(1, loud: false)
         for _ in 0..<3 { play(0.8, loud: true); play(1.2, loud: false) }
         try? await Task.sleep(nanoseconds: 700_000_000)
-        XCTAssertEqual(heard, [["phrase 1"], ["phrase 3"]])
+        XCTAssertEqual(heard, [[["phrase 1"]], [["phrase 3"]]])
         XCTAssertEqual(problems, 1, "one failure does not stop listening")
         l.stop()
         play(0.8, loud: true); play(1.2, loud: false)
         try? await Task.sleep(nanoseconds: 400_000_000)
         XCTAssertEqual(calls, 3)
-    }
-
-    func testOffWinsWhenItCouldBeEither() {
-        let actions: (String) -> [String]? = { ["turn on": ["turn_on"], "turn off": ["turn_off"], "heavier": ["add_weight"]][$0] }
-        XCTAssertEqual(AppController.choose(["turn on", "turn off"], actions: actions), "turn off")
-        XCTAssertEqual(AppController.choose(["turnip", "turn on"], actions: actions), "turn on")
-        XCTAssertEqual(AppController.choose(["heavier", "turn off"], actions: actions), "heavier")
-        XCTAssertNil(AppController.choose(["hello"], actions: actions))
     }
 
     /// Only with OPENGM_LIVE_CARE=<address>|<code>: repairs or updates a real helper. It never presses anything on the machine.

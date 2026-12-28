@@ -49,3 +49,34 @@ test('marks, empty data and flat lines', () => {
     assert.deepEqual([t.power, H.facts(t, 'kg'), t.breaks], [[], [], []]);
     assert.ok(!H.chart('Resistance', 'kg', [{ name: 'Resistance', values: [35, 35] }], [0.5]).includes('NaN'));
 });
+
+test('a missing power channel cannot turn bilateral force into resistance', () => {
+    const set = { trainingInfoDetail: { leftAmplitudes: [1], rightAmplitudes: [1], weights: [48.5, 47] } };
+    assert.deepEqual(H.telemetry({ finishedReps: [set] }).loadAll, []);
+    assert.deepEqual(H.resistance({ trainingInfoDetail: { weights: [48.5] } }, { completionMethod: 5 }), []);
+    assert.deepEqual(H.resistance({ leftRight: 2, trainingInfoDetail: {
+        leftWeights: [10], rightWeights: [12], weights: [48.5] } }, { isLeftRight: 1 }), [12]);
+});
+
+test('stats and form scores preserve independent channels and ignore missing samples', () => {
+    const t = H.telemetry({ finishedReps: [{ trainingInfoDetail: {
+        leftWatts: [100, null, 120], rightRopeSpeeds: [0.7, 0.9], leftAmplitudes: [0.55],
+        leftWeights: [15], leftFinishedTimes: [1, 2], rightFinishedTimes: [1, 2]
+    } }] });
+    assert.deepEqual(H.facts(t, 'lbs'), [
+        'Average 110 W', 'Peak 120 W', '15 lbs', '0.80 m/s', 'Range 0.55 m', '3 s under tension'
+    ]);
+    assert.deepEqual(H.marks({ forceControlScore: 5, amplitudeStableScore: 4, bilateralBalanceScore: 3,
+        completionScore: 90, maxWeightPr: true, oneRepMaxPr: 1, totalCapacityPr: true }), {
+        scores: ['Control 5/5', 'Range 4/5', 'Balance 3/5', 'Completion 90'],
+        records: ['Heaviest weight', 'Best one-rep max', 'Most volume']
+    });
+});
+
+test('chart retains separate point counts and skips empty set boundaries', () => {
+    const t = H.telemetry({ finishedReps: [{ finishedCount: 0 }, ...vita.finishedReps, { finishedCount: 0 }] });
+    const svg = H.chart('Power', 'W', t.power, t.breaks);
+    assert.deepEqual([...svg.matchAll(/points="([^"]+)"/g)].map(m => m[1].split(' ').length), [3, 4]);
+    assert.equal(svg.match(/class="set-gap"/g).length, 1);
+    assert.deepEqual(t.breaks, [0.75]);
+});

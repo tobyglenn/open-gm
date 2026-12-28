@@ -55,6 +55,11 @@ def read_sets(detail: Any, labels: dict[str, str]) -> list[dict[str, Any]]:
             weights = (info.get("leftWeights") if side == "L" else info.get("rightWeights") if side == "R" else None) or info.get("weights") or []
             if vita:  # "weights" is the pull on the cables here; the two sides hold the resistance
                 weights = [*(info.get("leftWeights") or []), *(info.get("rightWeights") or [])]
+            elif not side:
+                sides = [*(info.get("leftWeights") or []), *(info.get("rightWeights") or [])]
+                both = all(any(info.get(s + k) for k in ("Watts", "Amplitudes", "RopeSpeeds", "FinishedTimes")) for s in ("left", "right"))
+                if sides or both:  # with both cables in use, "weights" can hold force spikes
+                    weights = sides
             weights = [float(w) for w in weights if w]
             reps, volume = int(s.get("finishedCount") or 0), float(s.get("capacity") or 0)
             if timed:

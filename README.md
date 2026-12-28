@@ -7,7 +7,7 @@ It needs no USB dongle.
 > working at any time. Voice commands change real resistance: keep the machine's own off control in reach.
 
 **What works and what is still unproven: [docs/PARITY_MATRIX.md](docs/PARITY_MATRIX.md).** The controls have been tried on one real Gym
-Monster 2S with Speediance 3.17. The 1.4.1 release candidate has also been checked against a real account using read-only requests. The new voice path still needs a supervised exercise test. See the [release checklist](docs/store/RELEASE.md).
+Monster 2S with Speediance 3.17. With 1.4.3 the weight was turned on and off, and set by voice from an iPhone, on that machine, and touch control came back by itself after a restart. Voice control during an actual exercise set still needs a supervised test. See the [release notes and checklist](docs/store/RELEASE.md).
 
 | Part | Where | Build or run |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ put them in a file called `local.env`. For your own iPhone, put your developer t
 
 ---
 
-**Mac download:** get the newest version from [Releases](https://github.com/tobyglenn/open-gm/releases/latest). It needs an Apple silicon Mac with macOS 14 or later.
+**Mac download:** get the newest version from [Releases](https://github.com/tobyglenn/open-gm/releases/latest). It needs an Apple silicon Mac with macOS 14 or later. It brings the Gym Monster helper and the Android phone app with it. The iPhone app is not in the App Store yet; build it with Xcode from `mobile-ios/`.
 
 ## Credit and Lineage
 

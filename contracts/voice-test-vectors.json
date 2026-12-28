@@ -3417,6 +3417,236 @@
      }
     }
    ]
+  },
+  {
+   "utterance": "Set the way to 45 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 45,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "turn the wigs on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn on the way",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn off the way",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "on the way",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "I am on my way",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "set the way to 45",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "get out of the way",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "Make a 25 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 25,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "make 25 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 25,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "turn on the weights let's go",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "Turn on the weights. Okay.",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn off the weights yeah",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "Turn the weights to 15 pounds come on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 15,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "yeah turn on the weights",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "come on let's go man",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "come on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "yeah okay",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn on the weights when I am ready",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "don't turn on the weights okay",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "yeah let's go",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "let's go man",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "let's go okay man",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn off the waste",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "set the waste to 10 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 10,
+      "unit": "lbs"
+     }
+    }
+   ]
   }
  ]
 }

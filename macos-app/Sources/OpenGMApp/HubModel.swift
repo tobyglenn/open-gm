@@ -115,6 +115,26 @@ final class HubModel: ObservableObject {
         }
         answers["account"] = account
     }
+
+    @Published var signingIn = false
+
+    /// The Web Manager keeps the session, so its pages in the browser are signed in too. The password is not kept.
+    func signIn(email: String, password: String, region: String) async throws {
+        do { _ = try await api("account/login", "POST", ["email": email, "password": password, "region": region]) }
+        catch is CancellationError {}  // the account was read again while Speediance was answering
+        try await refreshAccount()
+        guard connected else { throw HubError(errorDescription: "You are not signed in yet. Try again.") }
+        say("Signed in to Speediance.")
+    }
+
+    /// Notices a sign-in made on the web pages, without a click here.
+    func watchForSignIn() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled, loaded("account"), !connected, !signingIn { try? await refreshAccount() }
+        }
+    }
+
     @Published var draft: WorkoutDraft?   // the workout being edited, kept when you look at another page
     var savedDraft: WorkoutDraft?         // how it was when last saved
     @Published var syncNote = ""

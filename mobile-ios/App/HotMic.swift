@@ -24,8 +24,8 @@ enum AudioSessions {
 /// Keeps the microphone open and turns each utterance into text on the phone itself.
 /// The same samples go to the on-device recogniser, Voice Guard and Field Debug.
 final class HotMic: NSObject {
-    /// Main queue. Alternatives are best first and empty when nothing was understood.
-    var onUtterance: (([String], [Float]) -> Void)?
+    /// Main queue. The readings of each recogniser, best first and empty when it understood nothing.
+    var onUtterance: (([[String]], [Float]) -> Void)?
     var onProblem: ((String) -> Void)?
     var onLevel: ((Float) -> Void)?
     var onRoute: (() -> Void)?
@@ -79,6 +79,7 @@ final class HotMic: NSObject {
         guard !running else { return }
         if enrollment == nil && !onDevice { throw LinkError("This device has no offline speech recognition for English. Speech is never sent to a server, so voice control stays off.") }
         running = true
+        SecondEar.prepare()
         do { try open() } catch { stop(); throw error }
     }
 
@@ -189,8 +190,15 @@ final class HotMic: NSObject {
         }
     }
 
-    /// Recognises recorded samples on the device. Main queue only.
-    func recognise(_ samples: [Float], done: @escaping ([String]) -> Void) {
+    /// Recognises recorded samples on the device, with both recognisers at once. Main queue only.
+    func recognise(_ samples: [Float], done: @escaping ([[String]]) -> Void) {
+        var first: [String]?, second: [String]?
+        func both() { if let first, let second { done([second, first]) } }
+        SecondEar.hear(samples, hints: hints) { second = $0; both() }
+        recogniseFirst(samples) { first = $0; both() }
+    }
+
+    private func recogniseFirst(_ samples: [Float], done: @escaping ([String]) -> Void) {
         guard let recogniser, recogniser.isAvailable, onDevice else { onProblem?("Offline speech recognition is not ready on this device."); return done([]) }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true  // never falls back to Apple's servers

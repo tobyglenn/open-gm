@@ -9,7 +9,7 @@
     <RootNamespace>OpenGM</RootNamespace>
     <Product>Open GM</Product>
     <AssemblyTitle>Open GM</AssemblyTitle>
-    <Version>1.4.1</Version>
+    <Version>1.4.3</Version>
     <StartupObject>OpenGM.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>OpenGM.ico</ApplicationIcon>

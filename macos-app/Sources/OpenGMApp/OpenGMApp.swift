@@ -29,7 +29,7 @@ enum ListeningProbe {
                   let sound = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)), (try? file.read(into: sound)) != nil else { text += "cannot read \(path)\n"; continue }
             let listener = PhraseListener(recognise: PhraseListener.onDevice(r, hints: AppController.speechHints))
             var results: [String] = []
-            listener.onPhrase = { words in results.append("\(words.first ?? "(nothing)") => \(c.wouldDo(words))") }
+            listener.onPhrase = { words in results.append("\(words.map { $0.first ?? "(nothing)" }.joined(separator: " // ")) => \(c.wouldDo(words))") }
             listener.onProblem = { results.append("problem: \($0)") }
             let rate = file.processingFormat.sampleRate, quiet = { (n: Double) in
                 let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(rate * n))!

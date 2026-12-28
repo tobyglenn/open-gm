@@ -369,21 +369,12 @@
                         const reps = s.finishedCount || 0;
                         const target = s.targetCount || 0;
                         const cap = s.capacity || 0;
-                        const detail = HistorySets.detail(s);
 
                         // Use actual weight from trainingInfoDetail (per-rep array)
                         let weightDisplay = '-';
                         let weightNote = '';
-                        let wArr = null;
-                        if (isUnilateral && s.leftRight === 1 && detail.leftWeights && detail.leftWeights.length > 0) {
-                            wArr = detail.leftWeights;
-                        } else if (isUnilateral && s.leftRight === 2 && detail.rightWeights && detail.rightWeights.length > 0) {
-                            wArr = detail.rightWeights;
-                        } else if (detail.weights && detail.weights.length > 0) {
-                            wArr = detail.weights;
-                        }
-
-                        if (wArr) {
+                        const wArr = HistorySets.resistance(s, ex);
+                        if (wArr.length) {
                             const unique = [...new Set(wArr)];
                             if (unique.length === 1) {
                                 weightDisplay = `${fmtWeight(unique[0])} ${unitLabel}`;
