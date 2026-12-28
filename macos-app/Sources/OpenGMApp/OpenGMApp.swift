@@ -1,10 +1,66 @@
+import AVFoundation
+import Speech
 import SwiftUI
+
+@MainActor
+private final class OpenGMDelegate: NSObject, NSApplicationDelegate {
+    weak var controller: AppController?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        HubModel.shared.confirmClosingEditor("Quit Open GM") ? .terminateNow : .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { controller?.shutdownAll() }
+}
+
+#if DEBUG
+/// Test builds only: OPENGM_PROBE="/dir/a.wav;/dir/b.wav" plays files into the listener in place of the microphone, writes what
+/// each would do to OPENGM_PROBE_OUT, and ends. No helper, no commands and no window.
+@MainActor
+enum ListeningProbe {
+    static func run(_ list: String, to out: String) async {
+        let status = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+        var text = "authorized=\(status == .authorized)\n"
+        defer { try? text.write(toFile: out, atomically: true, encoding: .utf8) }
+        guard status == .authorized, let r = SFSpeechRecognizer(locale: Locale(identifier: "en-US")), r.supportsOnDeviceRecognition else { return text += "no on-device speech\n" }
+        let c = AppController(startServices: false)
+        for path in list.split(separator: ";").map(String.init) {
+            guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)),
+                  let sound = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)), (try? file.read(into: sound)) != nil else { text += "cannot read \(path)\n"; continue }
+            let listener = PhraseListener(recognise: PhraseListener.onDevice(r, hints: AppController.speechHints))
+            var results: [String] = []
+            listener.onPhrase = { words in results.append("\(words.first ?? "(nothing)") => \(c.wouldDo(words))") }
+            listener.onProblem = { results.append("problem: \($0)") }
+            let rate = file.processingFormat.sampleRate, quiet = { (n: Double) in
+                let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(rate * n))!
+                b.frameLength = b.frameCapacity
+                for i in 0..<Int(b.frameLength) { b.floatChannelData![0][i] = .random(in: -0.002...0.002) }
+                return b
+            }
+            listener.hear(quiet(1)); listener.hear(sound); listener.hear(quiet(1.5))
+            for _ in 0..<40 where results.isEmpty { try? await Task.sleep(nanoseconds: 100_000_000) }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            text += "\((path as NSString).lastPathComponent): \(results.isEmpty ? "NO PHRASE" : results.joined(separator: " | "))\n"
+        }
+    }
+}
+#endif
 
 @main
 struct OpenGMMainApp: App {
-    @StateObject private var controller = AppController()
+    @NSApplicationDelegateAdaptor(OpenGMDelegate.self) private var delegate
+    @StateObject private var controller: AppController
 
     init() {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        if let list = env["OPENGM_PROBE"], let out = env["OPENGM_PROBE_OUT"] {
+            _controller = StateObject(wrappedValue: AppController(startServices: false))
+            Task { await ListeningProbe.run(list, to: out); exit(0) }
+            return
+        }
+        #endif
+        _controller = StateObject(wrappedValue: AppController())
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
@@ -12,11 +68,10 @@ struct OpenGMMainApp: App {
     var body: some Scene {
         WindowGroup("Open GM") {
             ContentView(ctrl: controller)
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                    controller.shutdownAll()
-                }
+                .onAppear { delegate.controller = controller }
+                .onDisappear { controller.stopMicListening() }
         }
-        .windowStyle(.titleBar)
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1120, height: 740)
     }
 }

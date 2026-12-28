@@ -26,7 +26,14 @@ class SpeedianceAccessibilityService : AccessibilityService(), MachineUi {
     private lateinit var worker: Handler
     val executor = CommandExecutor({ reader }, this) { HelperState.autoExtraWeight }
     private val pending = AtomicBoolean(false)
-    private val refresh = Runnable { pending.set(false); nodes()?.let { HelperState.update(observe(it)) } }
+    private val refresh = Runnable { pending.set(false); refreshNow() }
+    private val readLock = Any()
+
+    /** GET /state and window changes must never replay a previous foreground screen. */
+    fun refreshNow() = synchronized(readLock) {
+        val reading = runCatching { nodes()?.let(::observe) }.getOrNull()
+        if (reading == null || instance !== this) HelperState.clearObservation() else HelperState.update(reading)
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -45,7 +52,9 @@ class SpeedianceAccessibilityService : AccessibilityService(), MachineUi {
     }
 
     override fun onDestroy() {
-        if (instance === this) instance = null
+        executor.cancel()
+        stopScan()
+        if (instance === this) { instance = null; HelperState.clearObservation() }
         if (::thread.isInitialized) thread.quitSafely()
         super.onDestroy()
     }
@@ -54,13 +63,15 @@ class SpeedianceAccessibilityService : AccessibilityService(), MachineUi {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
-        if (!::worker.isInitialized || !isSpeediance(pkg) || pending.getAndSet(true)) return
+        if (!::worker.isInitialized || instance !== this) return
+        if (!isSpeediance(pkg) && event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (pending.getAndSet(true)) return
         worker.postDelayed(refresh, 150)
     }
 
     private fun isSpeediance(pkg: String): Boolean {
         val list = reader.selectors.optJSONArray("speediance_packages") ?: JSONArray()
-        return pkg != packageName && (pkg.contains("speediance", true) || (0 until list.length()).any { list.optString(it) == pkg })
+        return pkg != packageName && ((0 until list.length()).any { list.optString(it) == pkg })
     }
 
     // Scanning
@@ -101,6 +112,7 @@ class SpeedianceAccessibilityService : AccessibilityService(), MachineUi {
     fun startScan(onlyCurrent: Boolean, onlyMissing: Boolean = false): Boolean {
         if (scanner != null) return false
         val s = Scanner(this, screenMap, speedianceVersion()) { st -> scanStatus = JSONObject(st.toString()); runCatching { statusFile().writeText(scanStatus.toString()) } }
+        if (!executor.beginScan()) return false
         scanner = s
         scanStatus = JSONObject().put("state", "running").put("step", "Starting")
         Thread({
@@ -113,6 +125,7 @@ class SpeedianceAccessibilityService : AccessibilityService(), MachineUi {
                 }
             } finally {
                 scanner = null
+                executor.endScan()
                 worker.post(refresh)
             }
         }, "opengm-scan").start()
@@ -205,6 +218,8 @@ class SpeedianceAccessibilityService : AccessibilityService(), MachineUi {
     override fun tapAt(x: Double, y: Double) = tap(x, y)
 
     override fun drag(x1: Double, y1: Double, x2: Double, y2: Double, ms: Long): Boolean {
+        if (x1 !in 0.0..1.0 || x2 !in 0.0..1.0 || y1 !in 0.0..1.0 || y2 !in 0.0..1.0) return false
+        if (!isSpeediance(rootInActiveWindow?.packageName?.toString().orEmpty())) return false
         val size = screen()
         fun px(v: Double, max: Int) = (v.coerceIn(0.0, 1.0) * (max - 1)).toFloat()
         val ax = px(x1, size.widthPixels); val ay = px(y1, size.heightPixels)
@@ -217,6 +232,18 @@ class SpeedianceAccessibilityService : AccessibilityService(), MachineUi {
     /** Null until the first try. Speediance's own Android build never allows it; see [TouchServer]. */
     @Volatile private var gesturesWork: Boolean? = null
     fun canTouch() = gesturesWork == true || TouchClient.ready()
+
+    override fun touchReady() = canTouch()
+
+    /** Turning the weight on or off must not depend on touch control, which is gone after every restart. */
+    override fun pressButton(node: UiNode): Boolean {
+        if (canTouch()) return tapAt(node.cx, node.cy)
+        val n = node.ref as? AccessibilityNodeInfo ?: return false
+        if (!isSpeediance(rootInActiveWindow?.packageName?.toString().orEmpty())) return false
+        // The same button turns the weight on and off, so it must still say what it said when it was chosen.
+        if (!n.refresh() || n.contentDescription?.toString().orEmpty() != node.desc || n.text?.toString().orEmpty() != node.text) return false
+        return n.isClickable && n.isEnabled && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
 
     override fun sleep(ms: Long) = Thread.sleep(ms)
 

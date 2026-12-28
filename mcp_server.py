@@ -140,7 +140,7 @@ TOOLS = [
     _tool("create_workout", "Save a new workout to the Speediance account. Exercises done one side at a time are doubled automatically.", ["name", "exercises"], name="string",
           exercises={"type": "array", "items": {"type": "object", "required": ["exercise_id", "sets"], "properties": {"exercise_id": {"type": "string"}, "sets": _SETS}}}),
     _tool("get_calendar", "Planned and finished training for a month (YYYY-MM), day by day.", month="string"),
-    _tool("schedule_workout", "Put a workout on a day, or take it off with scheduled=false.", ["code", "date"], code="string", date={"type": "string", "description": "YYYY-MM-DD"}, scheduled="boolean"),
+    _tool("schedule_workout", "Schedule a workout, move it from from_date, or remove it with scheduled=false.", ["code", "date"], code="string", date={"type": "string", "description": "YYYY-MM-DD"}, scheduled="boolean", from_date="string"),
     _tool("sync_history", "Copy newly finished sessions from Speediance. Call again while remaining is above 0."),
     _tool("get_training_history", "Finished sessions and other activities between two dates, newest first.", start="string", end="string"),
     _tool("get_session", "One finished session, set by set.", ["training_id"], training_id="string"),
@@ -206,11 +206,7 @@ class OpenGMMCPServer:
         import accounts
         if accounts.hosted():
             raise RuntimeError("This server cannot reach a Gym Monster on a home network. The phone app passes notes on when it is on the same Wi-Fi.")
-        cfg = self.store.get_setting("helper", {}) or {}
-        host = cfg.get("host") or os.environ.get("GM_HELPER_HOST", "127.0.0.1")
-        port = int(cfg.get("port") or os.environ.get("GM_HELPER_PORT", 8765))
-        token = cfg.get("token") or os.environ.get("GM_HELPER_TOKEN", "")
-        return HelperClient(f"http://{host}:{port}", token=token)
+        return HelperClient.from_config(self.store.helper_config())
 
     def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
         method = req.get("method", "")
@@ -308,9 +304,7 @@ class OpenGMMCPServer:
         if name == "get_calendar":
             return services.month(self.client, self.store, args.get("month") or date.today().strftime("%Y-%m"))
         if name == "schedule_workout":
-            if not services.need_account(self.client).schedule_workout(services.as_day(args["date"]), str(args["code"]), 1 if args.get("scheduled", True) else 0):
-                raise ValueError("Speediance did not accept the change.")
-            return {"saved": True}
+            return services.schedule(self.client, args["date"], args["code"], args.get("scheduled", True), args.get("from_date"))
         if name == "sync_history":
             return history.sync(services.need_account(self.client), self.store)
         if name == "get_training_history":
@@ -394,8 +388,7 @@ class OpenGMMCPServer:
             data = history.machine_context(self.client, self.store, self.unit) if self.client else {"notes": self.store.get_notes_map(), "names": {}, "exercises": {}}
             helper = self._helper()
             res = helper.sync_notes(data["notes"], data["names"], True)
-            if data["exercises"]:
-                helper.set_exercise_context(data["exercises"])
+            helper.set_exercise_context(data["exercises"])
             return {"synced_count": len(data["notes"]), "helper": res}
         raise ValueError(f"Unknown tool: {name}")
 

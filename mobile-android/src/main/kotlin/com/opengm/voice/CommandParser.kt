@@ -55,12 +55,13 @@ class CommandParser(private val contract: JSONObject) {
         predefinedGuided: Boolean = true,
         guidedPilates: Boolean = true
     ): ParseResult {
+        if (utterance.length > 512) return ParseResult(false, "too_long", raw = utterance.take(512))
         var text = normalize(utterance)
         if (text.isEmpty()) return ParseResult(false, "empty", false, emptyList(), utterance)
 
         val prefixes = mutableListOf("hey ${wakeWord.lowercase()}", wakeWord.lowercase())
         val aliases = contract.getJSONObject("wake_word").optJSONArray("aliases")
-        if (aliases != null) {
+        if (aliases != null && wakeWord.lowercase() == defaultWake) {
             for (i in 0 until aliases.length()) {
                 val a = aliases.getString(i).lowercase()
                 if (a !in prefixes) prefixes.add(a)
@@ -89,6 +90,9 @@ class CommandParser(private val contract: JSONObject) {
         fun all(whole: String, custom: Map<String, String>): List<ParsedAction>? {
             fun resolve(seg: String): List<ParsedAction>? {
                 val target = custom[seg] ?: return one(seg)
+                // Safety phrases must keep their meaning, even with a saved phrase from an older app.
+                val builtin = one(seg)
+                if (builtin?.singleOrNull()?.action in VoiceGuard.ALWAYS_ALLOWED) return builtin
                 if (commandsObj.has(target)) {
                     return if (allowed(target, mode, ringMode, predefinedGuided, guidedPilates)) listOf(ParsedAction(target, emptyMap(), seg)) else null
                 }
@@ -139,7 +143,7 @@ class CommandParser(private val contract: JSONObject) {
         return parts
     }
 
-    private fun parseNumber(token: String): Double? = token.toDoubleOrNull()
+    private fun parseNumber(token: String): Double? = token.toDoubleOrNull()?.takeIf { it.isFinite() && it <= 1000 }
     private fun parseUnit(token: String?, def: String): String = unitAliases[token?.lowercase()] ?: def
 
     private fun allowed(action: String, mode: String, ringMode: Boolean, predefined: Boolean, guidedPilates: Boolean): Boolean {

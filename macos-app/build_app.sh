@@ -4,13 +4,19 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_NAME="OpenGM"
 INSTALL_APP="${OPENGM_APP_DIR:-$(cd "$DIR/../.." && pwd)}/${APP_NAME}.app"  # beside the project folder: there the app uses the folder, anywhere else its own copies
-ICONSET="$DIR/.build/AppIcon.iconset"
+BUILD_DIR="${OPENGM_SWIFT_BUILD_DIR:-$DIR/.build}"
+ICONSET="$BUILD_DIR/AppIcon.iconset"
+# Staged downloads use only embedded code. The default local install also
+# knows about this one checkout, for building and installing from source.
+# To prepare that same install elsewhere, name the checkout's folder in OPENGM_DEVELOPMENT_PROJECT.
+DEVELOPMENT_PROJECT="${OPENGM_DEVELOPMENT_PROJECT:-}"
+if [ -z "${OPENGM_APP_DIR:-}" ]; then DEVELOPMENT_PROJECT="$(basename "$(cd "$DIR/.." && pwd)")"; fi
 
 cd "$DIR"
 echo "Building ${APP_NAME} (release)..."
-swift build -c release
+swift build --scratch-path "$BUILD_DIR" -c release
 
-BIN_PATH="$(swift build -c release --show-bin-path)/OpenGMApp"
+BIN_PATH="$(swift build --scratch-path "$BUILD_DIR" -c release --show-bin-path)/OpenGMApp"
 if [ ! -f "$BIN_PATH" ]; then
   echo "ERROR: built binary not found at $BIN_PATH" >&2
   exit 1
@@ -97,9 +103,9 @@ cat > "$INSTALL_APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.2.0</string>
+  <string>1.4.3</string>
   <key>CFBundleVersion</key>
-  <string>4</string>
+  <string>7</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -120,14 +126,19 @@ cat > "$INSTALL_APP/Contents/Info.plist" <<'PLIST'
   <dict>
     <key>NSAllowsLocalNetworking</key>
     <true/>
-    <key>NSAllowsArbitraryLoadsInWebContent</key>
-    <true/>
   </dict>
 </dict>
 </plist>
 PLIST
 
+if [ -n "$DEVELOPMENT_PROJECT" ]; then
+  plutil -insert OpenGMDevelopmentProject -string "$DEVELOPMENT_PROJECT" "$INSTALL_APP/Contents/Info.plist"
+fi
 bash "$DIR/pack_standalone.sh" "$INSTALL_APP/Contents/Resources"
+if [ -z "$DEVELOPMENT_PROJECT" ] && [ ! -f "$INSTALL_APP/Contents/Resources/OpenManager/tools/desktop_manager.py" ]; then
+  echo "Refusing to package an incomplete standalone app. Install uv and rebuild." >&2
+  exit 1
+fi
 
 # Developer ID is what Apple notarizes for people who download the app. Apple Development is fine for your own Mac.
 SIGN_ID="${CODESIGN_IDENTITY:-}"
@@ -136,11 +147,11 @@ for kind in "Developer ID Application" "Apple Development"; do
 done
 STAMP=--timestamp=none
 case "$SIGN_ID" in "Developer ID"*) STAMP=--timestamp;; esac
-if [ -n "$SIGN_ID" ]; then
+if [ -n "$SIGN_ID" ] && [ "$SIGN_ID" != "-" ]; then
   echo "Signing with: ${SIGN_ID%%:*}"
   SIGN=(codesign --force --options runtime "$STAMP" --sign "$SIGN_ID")
 else
-  echo "No signing certificate found; using an ad-hoc signature that only works on this Mac."
+  echo "Using an ad-hoc signature for local testing."
   SIGN=(codesign --force --sign -)
 fi
 # Everything that runs has to be signed, from the inside out.
@@ -149,5 +160,11 @@ find "$INSTALL_APP/Contents/Resources" -type f \( -name "*.so" -o -name "*.dylib
 done
 "${SIGN[@]}" --entitlements "$DIR/OpenGM.entitlements" "$INSTALL_APP"
 codesign --verify --deep --strict "$INSTALL_APP"
+if [ -x "$INSTALL_APP/Contents/Resources/python/bin/python3" ]; then
+  # A signature can verify even when Python cannot load its signed native
+  # dependencies. Check the actual credential and HTTP libraries after signing.
+  "$INSTALL_APP/Contents/Resources/python/bin/python3" -B -I -c \
+    'from cryptography.fernet import Fernet; import charset_normalizer, requests, flask'
+fi
 echo "Built and signed: $INSTALL_APP"
 du -sh "$INSTALL_APP"

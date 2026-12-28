@@ -45,6 +45,7 @@ final class HotMic: NSObject {
     private var waiting: [[Float]] = []
     private var task: SFSpeechRecognitionTask?
     private var busy = false
+    private var captureID = UUID()
     private var restartItem: DispatchWorkItem?
     private static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
 
@@ -65,8 +66,9 @@ final class HotMic: NSObject {
         }
     }
 
-    static func askPermission() async -> String? {
+    static func askPermission(speech: Bool = true) async -> String? {
         guard await AVAudioApplication.requestRecordPermission() else { return "Allow the microphone in Settings to use voice control." }
+        guard speech else { return nil }
         let status = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
         return status == .authorized ? nil : "Allow speech recognition in Settings to use voice control."
     }
@@ -77,11 +79,12 @@ final class HotMic: NSObject {
         guard !running else { return }
         if enrollment == nil && !onDevice { throw LinkError("This device has no offline speech recognition for English. Speech is never sent to a server, so voice control stays off.") }
         running = true
-        do { try open() } catch { running = false; throw error }
+        do { try open() } catch { stop(); throw error }
     }
 
     func stop() {
         running = false
+        captureID = UUID()
         restartItem?.cancel()
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
@@ -108,11 +111,14 @@ final class HotMic: NSObject {
     }
     /// Voiceprints are kept per kind of microphone, because each one colours the voice differently.
     var micProfile: String { (AVAudioSession.sharedInstance().currentRoute.inputs.first ?? chosen(inputs())).map(Self.kind) ?? "builtin" }
-    var micLabel: String { ((running ? AVAudioSession.sharedInstance().currentRoute.inputs.first : nil) ?? chosen(inputs())).map(Self.label) ?? "iPhone microphone" }
+    var micLabel: String { ((running ? AVAudioSession.sharedInstance().currentRoute.inputs.first : nil) ?? chosen(inputs())).map(Self.label) ?? "Built-in microphone" }
 
     // Capture
 
     private func open() throws {
+        let id = UUID()
+        captureID = id
+        task?.cancel(); task = nil; busy = false; waiting = []
         let session = AVAudioSession.sharedInstance()
         try AudioSessions.apply(listening: true, playing: alsoPlaying, bluetoothMic: true)
         if let mic = chosen(session.availableInputs ?? []) {
@@ -137,8 +143,10 @@ final class HotMic: NSObject {
             let samples = Array(UnsafeBufferPointer(start: ch, count: Int(out.frameLength)))
             let level = (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
             self.work.async {
-                for u in self.segmenter.push(samples) { DispatchQueue.main.async { self.finished(u) } }
-                DispatchQueue.main.async { self.onLevel?(min(1, level * 8)) }
+                for u in self.segmenter.push(samples) {
+                    DispatchQueue.main.async { if self.captureID == id { self.finished(u) } }
+                }
+                DispatchQueue.main.async { if self.captureID == id { self.onLevel?(min(1, level * 8)) } }
             }
         }
         engine.prepare()
@@ -172,9 +180,9 @@ final class HotMic: NSObject {
     private func next() {
         guard !busy, !waiting.isEmpty else { return }
         busy = true
-        let u = waiting.removeFirst()
+        let u = waiting.removeFirst(), id = captureID
         recognise(u) { [weak self] text in
-            guard let self else { return }
+            guard let self, self.running, self.captureID == id, self.enrollment == nil else { return }
             self.busy = false
             self.onUtterance?(text, u)
             self.next()
@@ -195,8 +203,10 @@ final class HotMic: NSObject {
         padded.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: padded.count) }
         var over = false
         func finish(_ text: [String]) { if !over { over = true; done(text) } }
-        task = recogniser.recognitionTask(with: request) { [weak self] result, error in
+        let id = captureID
+        let current = recogniser.recognitionTask(with: request) { [weak self] result, error in
             DispatchQueue.main.async {
+                guard self?.captureID == id else { return finish([]) }
                 if let result, result.isFinal { finish(([result.bestTranscription] + result.transcriptions).map(\.formattedString).filter { !$0.isEmpty }) }
                 else if let e = error as NSError? {
                     // 1110 means nothing was said, 216 and 301 that the task was cancelled.
@@ -207,9 +217,10 @@ final class HotMic: NSObject {
                 }
             }
         }
+        task = current
         request.append(buffer)
         request.endAudio()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in if !over { self?.task?.cancel(); finish([]) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak current] in if !over { current?.cancel(); finish([]) } }
     }
 }
 

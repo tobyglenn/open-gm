@@ -3,7 +3,6 @@
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -87,6 +86,16 @@ def main() -> None:
     p_rel_proj = uid("cfg.rel.proj")
     p_dbg_tgt = uid("cfg.dbg.tgt")
     p_rel_tgt = uid("cfg.rel.tgt")
+    p_ui = uid("ui.target")
+    p_ui_product = uid("ui.product")
+    p_ui_src = uid("ui.src")
+    p_ui_build = uid("ui.build")
+    p_ui_phase = uid("ui.phase")
+    p_ui_configs = uid("ui.cfgs")
+    p_ui_debug = uid("ui.debug")
+    p_ui_release = uid("ui.release")
+    p_ui_dependency = uid("ui.dependency")
+    p_ui_proxy = uid("ui.proxy")
 
     file_refs = []
     build_files = []
@@ -127,10 +136,13 @@ def main() -> None:
 \tobjects = {{
 /* Begin PBXBuildFile section */
 {chr(10).join(build_files)}
+\t\t{p_ui_build} /* AppUITests.swift in Sources */ = {{isa = PBXBuildFile; fileRef = {p_ui_src}; }};
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 {chr(10).join(file_refs)}
+\t\t{p_ui_src} /* AppUITests.swift */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITests/AppUITests.swift"; sourceTree = "<group>"; }};
+\t\t{p_ui_product} /* OpenGMVoiceUITests.xctest */ = {{isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenGMVoiceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; }};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -147,6 +159,7 @@ def main() -> None:
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
 {chr(10).join(group_children)}
+\t\t\t\t{p_ui_src} /* AppUITests.swift */,
 \t\t\t\t{p_prod_grp} /* Products */,
 \t\t\t);
 \t\t\tsourceTree = "<group>";
@@ -155,13 +168,33 @@ def main() -> None:
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
 \t\t\t\t{p_product} /* OpenGMVoice.app */,
+\t\t\t\t{p_ui_product} /* OpenGMVoiceUITests.xctest */,
 \t\t\t);
 \t\t\tname = Products;
 \t\t\tsourceTree = "<group>";
 \t\t}};
 /* End PBXGroup section */
 
+/* Begin PBXContainerItemProxy section */
+\t\t{p_ui_proxy} = {{isa = PBXContainerItemProxy; containerPortal = {p_proj}; proxyType = 1; remoteGlobalIDString = {p_target}; remoteInfo = OpenGMVoice; }};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+\t\t{p_ui_dependency} = {{isa = PBXTargetDependency; target = {p_target}; targetProxy = {p_ui_proxy}; }};
+/* End PBXTargetDependency section */
+
 /* Begin PBXNativeTarget section */
+\t\t{p_ui} /* OpenGMVoiceUITests */ = {{
+\t\t\tisa = PBXNativeTarget;
+\t\t\tbuildConfigurationList = {p_ui_configs};
+\t\t\tbuildPhases = ( {p_ui_phase}, );
+\t\t\tbuildRules = ();
+\t\t\tdependencies = ( {p_ui_dependency}, );
+\t\t\tname = OpenGMVoiceUITests;
+\t\t\tproductName = OpenGMVoiceUITests;
+\t\t\tproductReference = {p_ui_product};
+\t\t\tproductType = "com.apple.product-type.bundle.ui-testing";
+\t\t}};
 \t\t{p_target} /* OpenGMVoice */ = {{
 \t\t\tisa = PBXNativeTarget;
 \t\t\tbuildConfigurationList = {p_cfg_list_tgt};
@@ -182,7 +215,7 @@ def main() -> None:
 /* Begin PBXProject section */
 \t\t{p_proj} /* Project object */ = {{
 \t\t\tisa = PBXProject;
-\t\t\tattributes = {{ BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; }};
+\t\t\tattributes = {{ BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = {{ {p_ui} = {{ TestTargetID = {p_target}; }}; }}; }};
 \t\t\tbuildConfigurationList = {p_cfg_list_proj};
 \t\t\tcompatibilityVersion = "Xcode 14.0";
 \t\t\tdevelopmentRegion = en;
@@ -192,7 +225,7 @@ def main() -> None:
 \t\t\tproductRefGroup = {p_prod_grp} /* Products */;
 \t\t\tprojectDirPath = "";
 \t\t\tprojectRoot = "";
-\t\t\ttargets = ( {p_target} /* OpenGMVoice */, );
+\t\t\ttargets = ( {p_target} /* OpenGMVoice */, {p_ui} /* OpenGMVoiceUITests */, );
 \t\t}};
 /* End PBXProject section */
 
@@ -208,6 +241,7 @@ def main() -> None:
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+\t\t{p_ui_phase} /* Sources */ = {{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( {p_ui_build}, ); runOnlyForDeploymentPostprocessing = 0; }};
 \t\t{p_src_phase} /* Sources */ = {{
 \t\t\tisa = PBXSourcesBuildPhase;
 \t\t\tbuildActionMask = 2147483647;
@@ -219,6 +253,16 @@ def main() -> None:
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
+\t\t{p_ui_debug} /* Debug */ = {{
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {{ GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.imobuild.opengmvoice.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = OpenGMVoice; }};
+\t\t\tname = Debug;
+\t\t}};
+\t\t{p_ui_release} /* Release */ = {{
+\t\t\tisa = XCBuildConfiguration;
+\t\t\tbuildSettings = {{ GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.imobuild.opengmvoice.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = OpenGMVoice; }};
+\t\t\tname = Release;
+\t\t}};
 \t\t{p_dbg_proj} /* Debug */ = {{
 \t\t\tisa = XCBuildConfiguration;
 \t\t\tbuildSettings = {{
@@ -278,6 +322,7 @@ def main() -> None:
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+\t\t{p_ui_configs} = {{ isa = XCConfigurationList; buildConfigurations = ({p_ui_debug}, {p_ui_release}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }};
 \t\t{p_cfg_list_proj} = {{ isa = XCConfigurationList; buildConfigurations = ({p_dbg_proj}, {p_rel_proj}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }};
 \t\t{p_cfg_list_tgt} = {{ isa = XCConfigurationList; buildConfigurations = ({p_dbg_tgt}, {p_rel_tgt}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }};
 /* End XCConfigurationList section */
@@ -287,6 +332,29 @@ def main() -> None:
 """
     PROJ_DIR.mkdir(parents=True, exist_ok=True)
     (PROJ_DIR / "project.pbxproj").write_text(pbx)
+    scheme = PROJ_DIR / "xcshareddata" / "xcschemes" / "OpenGMVoice.xcscheme"
+    scheme.parent.mkdir(parents=True, exist_ok=True)
+    app = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{p_target}" BuildableName="OpenGMVoice.app" BlueprintName="OpenGMVoice" ReferencedContainer="container:OpenGMVoice.xcodeproj"/>'
+    tests = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{p_ui}" BuildableName="OpenGMVoiceUITests.xctest" BlueprintName="OpenGMVoiceUITests" ReferencedContainer="container:OpenGMVoice.xcodeproj"/>'
+    scheme.write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1600" version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">{app}</BuildActionEntry>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">{tests}</BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <TestAction buildConfiguration="Debug" shouldUseLaunchSchemeArgsEnv="YES">
+    <Testables><TestableReference skipped="NO" parallelizable="NO">{tests}</TestableReference></Testables>
+  </TestAction>
+  <LaunchAction buildConfiguration="Debug" useCustomWorkingDirectory="NO" launchStyle="0" allowLocationSimulation="YES">
+    <BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable>
+  </LaunchAction>
+  <ProfileAction buildConfiguration="Release"><BuildableProductRunnable runnableDebuggingMode="0">{app}</BuildableProductRunnable></ProfileAction>
+  <AnalyzeAction buildConfiguration="Debug"/>
+  <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+''')
     print(f"Generated {PROJ_DIR}")
 
 

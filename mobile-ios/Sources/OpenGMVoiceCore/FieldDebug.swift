@@ -63,7 +63,8 @@ public final class FieldDebugSession {
         let platform = "macos"
         #endif
         var manifest: [String: Any] = ["session_id": id, "started_at_ms": Int(start.timeIntervalSince1970 * 1000),
-                                       "ended_at_ms": Int(Date().timeIntervalSince1970 * 1000), "app_version": "1.1.0", "platform": platform]
+                                       "ended_at_ms": Int(Date().timeIntervalSince1970 * 1000),
+                                       "app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development", "platform": platform]
         for k in ["locale", "wake_word_enabled", "voice_guard_enabled", "connection_mode"] { if let v = device.removeValue(forKey: k) { manifest[k] = v } }
         var out = ["manifest.json": try JSONSerialization.data(withJSONObject: manifest, options: .prettyPrinted),
                    "device.json": try JSONSerialization.data(withJSONObject: device, options: .prettyPrinted),
@@ -78,10 +79,30 @@ public final class FieldDebugSession {
         guard let id = sessionId, isRecording else { return nil }
         let files = try buildBundleFiles(deviceInfo: deviceInfo)
         let url = directory.appendingPathComponent("field_debug_\(id).zip")
-        try Self.zip(files).write(to: url, options: .atomic)
+        #if os(iOS)
+        try Self.zip(files).write(to: url, options: [.atomic, .completeFileProtection])
+        #else
+        // macOS CLI and desktop builds cannot always use iOS data protection.
+        // Publish an owner-only file after the entire archive is written.
+        let fm = FileManager.default
+        let work = directory.appendingPathComponent(".debug-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: work) }
+        let scratch = work.appendingPathComponent(url.lastPathComponent)
+        try Self.zip(files).write(to: scratch, options: .withoutOverwriting)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: scratch.path)
+        try fm.moveItem(at: scratch, to: url)
+        #endif
+        discard()
+        return url
+    }
+
+    public func discard() {
         startDate = nil
         clips = []
-        return url
+        markers = []
+        pipelineEvents = []
+        sessionId = nil
     }
 
     public static func wav(_ x: [Float]) -> Data {

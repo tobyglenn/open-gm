@@ -28,19 +28,19 @@ fun Activity.keepClearOfBars(root: View) {
 /** Colours and small view builders shared by the app's screens. */
 abstract class UiActivity : Activity() {
     // Palette — calm, high-contrast dark gym UI
-    protected val bg = Color.rgb(11, 17, 23)
-    protected val surface = Color.rgb(20, 27, 36)
-    protected val surfaceAlt = Color.rgb(30, 39, 52)
-    protected val stroke = Color.rgb(44, 56, 72)
-    protected val green = Color.rgb(34, 197, 94)
-    protected val greenDark = Color.rgb(19, 78, 43)
-    protected val red = Color.rgb(220, 38, 38)
-    protected val blue = Color.rgb(59, 130, 246)
-    protected val amber = Color.rgb(245, 158, 11)
-    protected val textPrimary = Color.rgb(243, 244, 246)
-    protected val textMuted = Color.rgb(148, 163, 184)
+    internal val bg = Color.rgb(11, 17, 23)
+    internal val surface = Color.rgb(20, 27, 36)
+    internal val surfaceAlt = Color.rgb(30, 39, 52)
+    internal val stroke = Color.rgb(44, 56, 72)
+    internal val green = Color.rgb(34, 197, 94)
+    internal val greenDark = Color.rgb(19, 78, 43)
+    internal val red = Color.rgb(220, 38, 38)
+    internal val blue = Color.rgb(37, 99, 210)
+    internal val amber = Color.rgb(245, 158, 11)
+    internal val textPrimary = Color.rgb(243, 244, 246)
+    internal val textMuted = Color.rgb(148, 163, 184)
 
-    protected fun card(): LinearLayout = LinearLayout(this).apply {
+    internal fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(14), dp(16), dp(14))
         background = rounded(surface, stroke, 16)
@@ -49,13 +49,15 @@ abstract class UiActivity : Activity() {
         }
     }
 
-    protected fun fullButton(label: String, bgColor: Int, fgColor: Int, onClick: () -> Unit): Button = Button(this).apply {
+    internal fun fullButton(label: String, bgColor: Int, fgColor: Int, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         isAllCaps = false
         textSize = 15f
         setTypeface(typeface, Typeface.BOLD)
-        setTextColor(fgColor)
+        setTextColor(if (bgColor == green) bg else fgColor)
         minHeight = dp(52)
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        filterTouchesWhenObscured = true
         background = rounded(bgColor, Color.argb(30, 255, 255, 255), 14)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
@@ -63,13 +65,15 @@ abstract class UiActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    protected fun bigButton(label: String, bgColor: Int, fgColor: Int, weight: Float, onClick: () -> Unit): Button = Button(this).apply {
+    internal fun bigButton(label: String, bgColor: Int, fgColor: Int, weight: Float, onClick: () -> Unit): Button = Button(this).apply {
         text = label
         isAllCaps = false
         textSize = 15f
         setTypeface(typeface, Typeface.BOLD)
-        setTextColor(fgColor)
+        setTextColor(if (bgColor == green) bg else fgColor)
         minHeight = dp(52)
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        filterTouchesWhenObscured = true
         background = rounded(bgColor, Color.argb(30, 255, 255, 255), 14)
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
             bottomMargin = dp(8)
@@ -77,7 +81,7 @@ abstract class UiActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    protected fun sectionRow(vararg items: Triple<String, Int, () -> Unit>): LinearLayout = LinearLayout(this).apply {
+    internal fun sectionRow(vararg items: Triple<String, Int, () -> Unit>): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         items.forEachIndexed { i, (label, bgColor, fn) ->
             addView(bigButton(label, bgColor, Color.WHITE, 1f, fn).apply {
@@ -92,20 +96,23 @@ abstract class UiActivity : Activity() {
         }
     }
 
-    protected fun chip(label: String, bgColor: Int, fgColor: Int, onClick: () -> Unit): TextView = TextView(this).apply {
+    internal fun chip(label: String, bgColor: Int, fgColor: Int, onClick: () -> Unit): TextView = TextView(this).apply {
         text = label
         textSize = 12f
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(fgColor)
         gravity = Gravity.CENTER
-        setPadding(dp(12), dp(8), dp(12), dp(8))
+        minHeight = dp(48)
+        setPadding(dp(8), dp(8), dp(8), dp(8))
         background = pillBox(bgColor, Color.argb(40, 255, 255, 255))
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         setOnClickListener { onClick() }
     }
 
-    protected fun makeInput(hintText: String, value: String): EditText = EditText(this).apply {
+    internal fun makeInput(hintText: String, value: String): EditText = EditText(this).apply {
         hint = hintText
+        isSingleLine = true
+        isSaveEnabled = false
         setText(value)
         textSize = 14f
         setHintTextColor(textMuted)
@@ -117,28 +124,28 @@ abstract class UiActivity : Activity() {
         }
     }
 
-    protected fun rounded(fill: Int, strokeColor: Int, radiusDp: Int): GradientDrawable = GradientDrawable().apply {
+    internal fun rounded(fill: Int, strokeColor: Int, radiusDp: Int): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(radiusDp).toFloat()
         setColor(fill)
         if (strokeColor != Color.TRANSPARENT) setStroke(1, strokeColor)
     }
 
-    protected fun pillBox(fill: Int, strokeColor: Int): GradientDrawable = GradientDrawable().apply {
+    internal fun pillBox(fill: Int, strokeColor: Int): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(999).toFloat()
         setColor(fill)
         setStroke(1, strokeColor)
     }
 
-    protected fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    internal fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    protected fun label(value: String, size: Float = 14f, color: Int = textPrimary, bold: Boolean = false): TextView = TextView(this).apply {
+    internal fun label(value: String, size: Float = 14f, color: Int = textPrimary, bold: Boolean = false): TextView = TextView(this).apply {
         text = value
         textSize = size
         setTextColor(color)
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
-    protected fun toggle(title: String, detail: String, on: Boolean, change: (Boolean) -> Unit): LinearLayout = LinearLayout(this).apply {
+    internal fun toggle(title: String, detail: String, on: Boolean, change: (Boolean) -> Unit): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, dp(6), 0, dp(6))
         addView(Switch(this@UiActivity).apply {
@@ -148,9 +155,15 @@ abstract class UiActivity : Activity() {
         if (detail.isNotEmpty()) addView(label(detail, 12f, textMuted))
     }
 
-    protected fun chipRow(vararg chips: TextView): LinearLayout = LinearLayout(this).apply {
+    internal fun chipRow(vararg chips: TextView): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         setPadding(0, dp(8), 0, 0)
-        chips.forEach { c -> (c.layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8); addView(c) }
+        chips.forEachIndexed { i, c ->
+            val weight = c.text.length.coerceIn(7, 18).toFloat()
+            c.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight).apply {
+                if (i < chips.lastIndex) marginEnd = dp(6)
+            }
+            addView(c)
+        }
     }
 }

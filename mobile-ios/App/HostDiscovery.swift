@@ -7,7 +7,7 @@ struct DiscoveredHost: Identifiable, Equatable {
     let address: String
     let helperPort: Int
     let managerPort: Int
-    let fingerprint: String
+    let managerPin: String
 }
 
 /// Automatic Bonjour/mDNS discovery for OpenGM Mac companions and Gym Monsters.
@@ -40,16 +40,18 @@ final class HostDiscovery: NSObject, ObservableObject, NetServiceBrowserDelegate
 
     func stop() {
         active = false
-        browsers.forEach { $0.stop() }
+        browsers.forEach { $0.delegate = nil; $0.stop() }
         browsers.removeAll()
         browserKinds.removeAll()
-        resolving.forEach { $0.stop() }
+        resolving.forEach { $0.delegate = nil; $0.stop() }
         resolving.removeAll()
         serviceKinds.removeAll()
+        foundMap.removeAll()
+        hosts.removeAll()
     }
 
     func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
-        let kind = browserKinds[ObjectIdentifier(browser)] ?? "opengm_mac"
+        guard active, let kind = browserKinds[ObjectIdentifier(browser)] else { return }
         serviceKinds[ObjectIdentifier(service)] = kind
         service.delegate = self
         resolving.append(service)
@@ -57,7 +59,7 @@ final class HostDiscovery: NSObject, ObservableObject, NetServiceBrowserDelegate
     }
 
     func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
-        let kind = browserKinds[ObjectIdentifier(browser)] ?? "opengm_mac"
+        guard active, let kind = browserKinds[ObjectIdentifier(browser)] else { return }
         let key = "\(kind):\(service.name)"
         foundMap.removeValue(forKey: key)
         DispatchQueue.main.async {
@@ -66,7 +68,8 @@ final class HostDiscovery: NSObject, ObservableObject, NetServiceBrowserDelegate
     }
 
     func netServiceDidResolveAddress(_ sender: NetService) {
-        let kind = serviceKinds[ObjectIdentifier(sender)] ?? "opengm_mac"
+        guard active, let kind = serviceKinds.removeValue(forKey: ObjectIdentifier(sender)) else { return }
+        defer { resolving.removeAll { $0 === sender } }
         let txtDict: [String: String] = {
             guard let data = sender.txtRecordData() else { return [:] }
             let raw = NetService.dictionary(fromTXTRecord: data)
@@ -77,23 +80,31 @@ final class HostDiscovery: NSObject, ObservableObject, NetServiceBrowserDelegate
             return out
         }()
 
-        let ipv4 = txtDict["ipv4"] ?? extractIPv4(from: sender.addresses ?? [])
-        guard !ipv4.isEmpty, !ipv4.hasPrefix("127.") else { return }
+        let resolved = (sender.addresses ?? []).map { extractIPv4(from: [$0]) }.filter { Endpoint.isLocal($0) }
+        let ipv4 = txtDict["ipv4"].flatMap { resolved.contains($0) ? $0 : nil } ?? resolved.first ?? ""
+        guard Endpoint.isLocal(ipv4), !ipv4.hasPrefix("127.") else { return }
 
         let label = txtDict["name"].flatMap { $0.isEmpty ? nil : $0 } ?? sender.name
         let hPort = Int(txtDict["mock_port"] ?? "") ?? (sender.port > 0 ? sender.port : 18765)
-        let mPort = Int(txtDict["manager_port"] ?? "") ?? 5001
-        let fp = txtDict["fingerprint"] ?? ""
+        let mPort = Int(txtDict["manager_port"] ?? "") ?? 0
+        let fp = txtDict["manager_pin"] ?? ""
+        if kind == "opengm_mac" {
+            guard txtDict["pairing"] == "2", PinnedHTTPS.validPin(fp), (1...65535).contains(mPort) else { return }
+        }
         let key = "\(kind):\(sender.name)"
 
         let item = DiscoveredHost(
             id: key, name: label, kind: kind, address: ipv4,
-            helperPort: hPort, managerPort: mPort, fingerprint: fp
+            helperPort: hPort, managerPort: mPort, managerPin: fp
         )
         foundMap[key] = item
         DispatchQueue.main.async {
-            self.hosts = Array(self.foundMap.values)
+            if self.active { self.hosts = self.foundMap.values.sorted { $0.name < $1.name } }
         }
+    }
+
+    func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
+        serviceKinds.removeValue(forKey: ObjectIdentifier(sender))
         resolving.removeAll { $0 === sender }
     }
 

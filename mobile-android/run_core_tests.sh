@@ -14,5 +14,6 @@ for t in "My voice controls this machine. Add ten pounds, then turn on the weigh
 done
 SRC="$DIR/src/main/kotlin/com/opengm/voice"
 "$AS/plugins/Kotlin/kotlinc/bin/kotlinc" -nowarn -cp "$JSON" -include-runtime -d "$WORK/t.jar" \
-  "$SRC/CommandParser.kt" "$SRC/VoiceGuard.kt" "$SRC/Link.kt" "$DIR"/tests/*.kt
+  "$SRC/CommandParser.kt" "$SRC/VoiceGuard.kt" "$SRC/Link.kt" "$SRC/SecureTransport.kt" "$SRC/AppPolicy.kt" "$SRC/DemoData.kt" \
+  "$SRC/FieldDebugRecorder.kt" "$SRC/WorkoutDraft.kt" "$DIR"/tests/*.kt
 "$JAVA_HOME/bin/java" -cp "$WORK/t.jar:$JSON" ParserVectorsTestKt "$DIR/.." "$WORK"

@@ -18,6 +18,7 @@ import os
 import secrets
 import shutil
 import socketserver
+import ssl
 import subprocess
 import sys
 import threading
@@ -25,6 +26,10 @@ import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import lan_transport
 
 DEFAULT_ADB_CANDIDATES = [
     os.environ.get("ADB_PATH", ""),
@@ -182,6 +187,8 @@ class MockGymMonsterState:
 
 def make_mock_handler(mock: MockGymMonsterState):
     class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        disable_nagle_algorithm = True
         def log_message(self, format: str, *args: Any) -> None:
             return
 
@@ -275,13 +282,74 @@ def make_mock_handler(mock: MockGymMonsterState):
 
 
 class ReusableThreadingTCPServer(socketserver.ThreadingTCPServer):
-    allow_reuse_address = True
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
 
 
-def start_mock_server(host: str = "127.0.0.1", port: int = 8765, token: str = "dev-token") -> tuple[socketserver.TCPServer, MockGymMonsterState]:
+class MockTlsServer(ReusableThreadingTCPServer):
+    def finish_request(self, request, client_address):
+        request.settimeout(75)
+        try:
+            with self.context.wrap_socket(request, server_side=True) as secure:
+                super().finish_request(secure, client_address)
+        except (OSError, ssl.SSLError):
+            return
+
+
+class DiscoveryServer(ReusableThreadingTCPServer):
+    tls = None
+
+    def server_close(self):
+        super().server_close()
+        if self.tls is not None:
+            self.tls.shutdown()
+            self.tls.server_close()
+            self.worker.join(timeout=2)
+            self.tls = None
+
+
+def start_mock_server(host: str = "127.0.0.1", port: int = 8765, token: str = "dev-token", *, encrypted_only: bool = False) -> tuple[socketserver.TCPServer, MockGymMonsterState]:
+    """Match the helper’s original and encrypted Wi-Fi options."""
+    if not token or not 0 <= port < 65535:
+        raise ValueError("Use a nonempty pairing code and a port below 65535.")
     mock = MockGymMonsterState(token=token)
-    server = ReusableThreadingTCPServer((host, port), make_mock_handler(mock))
-    return server, mock
+    context, pin = lan_transport.server_identity()
+
+    class Discovery(make_mock_handler(mock)):
+        def do_POST(self):
+            return self.send_error(404) if encrypted_only else super().do_POST()
+
+        def do_PUT(self):
+            return self.send_error(404) if encrypted_only else super().do_PUT()
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            if self.path != lan_transport.BOOTSTRAP:
+                return self.send_error(404) if encrypted_only else super().do_GET()
+            data = json.dumps(lan_transport.helper_descriptor(mock.token, pin, self.server.server_address[1] + 1)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+    for attempt in range(12):
+        server = DiscoveryServer((host, port), Discovery)
+        try:
+            server.tls = MockTlsServer((host, server.server_address[1] + 1), make_mock_handler(mock))
+        except (OSError, OverflowError):
+            server.server_close()
+            if port or attempt == 11:
+                raise
+            continue
+        server.tls.context = context
+        server.worker = threading.Thread(target=server.tls.serve_forever, daemon=True)
+        server.worker.start()
+        return server, mock
+    raise RuntimeError("No consecutive simulation ports available.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -310,7 +378,9 @@ def main(argv: list[str] | None = None) -> int:
     p_mock = sub.add_parser("mock-server", help="Run local mock Gym Monster Helper server")
     p_mock.add_argument("--host", default="127.0.0.1")
     p_mock.add_argument("--port", type=int, default=8765)
-    p_mock.add_argument("--token", default="dev-token")
+    p_mock.add_argument("--token", default="dev-token", help="For loopback testing. Prefer --token-stdin.")
+    p_mock.add_argument("--encrypted-only", action="store_true", help="Refuse original Wi-Fi control")
+    p_mock.add_argument("--token-stdin", action="store_true", help="Read one pairing code line privately from stdin")
 
     args = ap.parse_args(argv)
     if args.cmd == "discover":
@@ -350,12 +420,17 @@ def main(argv: list[str] | None = None) -> int:
         return res.returncode
 
     if args.cmd == "mock-server":
-        server, _ = start_mock_server(args.host, args.port, args.token)
-        print(f"Mock GM Helper listening on http://{args.host}:{args.port} (token: {args.token})")
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            server.shutdown()
+        token = sys.stdin.readline(257).strip() if args.token_stdin else args.token
+        if not token or (args.host not in {"127.0.0.1", "localhost"} and (not args.token_stdin or len(token) < 24)):
+            ap.error("For a network simulation use --token-stdin with a fresh random pairing code.")
+        server, _ = start_mock_server(args.host, args.port, token, encrypted_only=args.encrypted_only)
+        mode = "discovery only" if args.encrypted_only else "original HTTP and discovery"
+        print(f"Simulated Open GM Helper {mode} on port {server.server_address[1]}, encrypted control on the next port.", flush=True)
+        with server:
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
         return 0
 
     return 1

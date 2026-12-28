@@ -13,7 +13,7 @@ import java.util.zip.ZipOutputStream
  * a session is recording, stays on the phone, and leaves it only when the user shares the zip.
  */
 class FieldDebugRecorder(private val outDir: File) {
-    private var id: String? = null
+    @Volatile private var id: String? = null
     private var startedAt = 0L
     private val events = ArrayList<String>()
     private val markers = ArrayList<JSONObject>()
@@ -35,6 +35,21 @@ class FieldDebugRecorder(private val outDir: File) {
     }
 
     @Synchronized
+    fun discard() {
+        id = null
+        events.clear()
+        markers.clear()
+        clips = 0
+        dir().deleteRecursively()
+    }
+
+    fun deleteExports() {
+        outDir.listFiles()?.filter { it.name.startsWith("field_debug_fd-") && it.extension == "zip" }?.forEach { it.delete() }
+    }
+
+    fun hasExports() = outDir.listFiles()?.any { it.name.startsWith("field_debug_fd-") && it.extension == "zip" } == true
+
+    @Synchronized
     fun logEvent(event: String, detail: JSONObject = JSONObject()) {
         if (!isRecording) return
         events += JSONObject().put("offset_ms", System.currentTimeMillis() - startedAt).put("event", event).put("detail", detail).toString()
@@ -47,7 +62,7 @@ class FieldDebugRecorder(private val outDir: File) {
         val name = "audio/%04d.wav".format(++clips)
         val f = File(dir(), name)
         f.parentFile!!.mkdirs()
-        f.writeBytes(wav(samples))
+        if (runCatching { f.writeBytes(wav(samples)) }.isFailure) return null
         if (clips > 200) File(dir(), "audio/%04d.wav".format(clips - 200)).delete()
         return name
     }
@@ -65,7 +80,7 @@ class FieldDebugRecorder(private val outDir: File) {
         val session = id ?: return null
         val zip = File(outDir, "field_debug_$session.zip")
         val manifest = JSONObject().put("session_id", session).put("started_at_ms", startedAt).put("ended_at_ms", System.currentTimeMillis())
-            .put("platform", "android").put("app_version", "1.1.0")
+            .put("platform", "android").put("app_version", info.remove("app_version") ?: "unknown")
         for (k in listOf("locale", "wake_word_enabled", "voice_guard_enabled", "connection_mode")) if (info.has(k)) manifest.put(k, info.remove(k))
         ZipOutputStream(FileOutputStream(zip)).use { z ->
             fun add(name: String, data: ByteArray) { z.putNextEntry(ZipEntry(name)); z.write(data); z.closeEntry() }
@@ -75,8 +90,7 @@ class FieldDebugRecorder(private val outDir: File) {
             add("markers.json", JSONArray(markers).toString(2).toByteArray())
             File(dir(), "audio").listFiles()?.sorted()?.forEach { add("audio/${it.name}", it.readBytes()) }
         }
-        id = null
-        dir().deleteRecursively()
+        discard()
         return zip
     }
 

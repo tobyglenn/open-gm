@@ -13,8 +13,7 @@ import org.json.JSONObject
 class PairingReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val o = runCatching { JSONObject(String(Base64.decode(intent.getStringExtra("pairing").orEmpty(), Base64.URL_SAFE), Charsets.UTF_8)) }.getOrNull()
-        if (o == null || o.optString("helper_host").isEmpty()) { resultData = "unreadable"; return }
-        Remote.get(context).adopt(o)
-        resultData = "paired"
+        if (o == null) { resultData = "unreadable"; return }
+        resultData = if (Remote.get(context).adopt(o)) "paired" else "not paired"
     }
 }

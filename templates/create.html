@@ -1,13 +1,17 @@
 {% extends "layout.html" %}
 
+{% set page_name = 'Workout builder' %}
 {% block content %}
-<div class="flex h-[calc(100vh-100px)] gap-6">
+<h1 class="sr-only">Workout builder</h1>
+<div class="builder-layout flex h-[calc(100vh-135px)] gap-6">
     
     <div class="w-1/3 bg-gray-800 rounded-lg p-4 flex flex-col border border-gray-700">
-        <h2 class="text-xl font-bold text-white mb-4">Library</h2>
-        <input type="text" id="search" placeholder="Search..." class="w-full bg-gray-900 border border-gray-600 p-2 rounded mb-2 text-white focus:border-green-500 outline-none">
+        <div class="library-heading"><h2>Exercise library</h2>
+            <button type="button" id="library-toggle" aria-controls="library-list" aria-expanded="true">Hide library</button>
+        </div>
+        <input type="text" id="search" aria-label="Search exercises" placeholder="Search exercises" class="w-full bg-gray-900 border border-gray-600 p-2 rounded mb-2 text-white focus:border-green-500 outline-none">
         
-        <select id="category-filter" class="w-full bg-gray-900 border border-gray-600 p-2 rounded mb-4 text-white focus:border-green-500 outline-none text-sm">
+        <select id="category-filter" aria-label="Filter by category" class="w-full bg-gray-900 border border-gray-600 p-2 rounded mb-4 text-white focus:border-green-500 outline-none text-sm">
             <option value="all">All Categories</option>
             {% for cat in categories %}
             <option value="{{ cat.filter_ids | default(cat.id) }}">{{ cat.name }}</option>
@@ -26,6 +30,7 @@
         </div>
         {% endif %}
         
+        <p id="library-status" role="status" class="text-sm text-gray-400 mb-2"></p>
         <div class="overflow-y-auto flex-grow space-y-2 pr-2" id="library-list">
             {% for ex in my_exercises | default([]) %}
             <div class="bg-gray-700/50 p-3 rounded cursor-pointer hover:bg-gray-700 border-l-4 border-green-700 hover:border-green-500 flex items-center gap-3 exercise-item transition-all"
@@ -43,7 +48,7 @@
                  data-id="{{ ex.id }}" data-name="{{ ex.title }}" data-img="{{ ex.img | local_cache }}"
                  data-category="{{ ex.category_id }}"
                  data-device="{{ ex.device_type_tag | default(ex.device_type) }}">
-                <img src="{{ ex.img | local_cache }}" class="w-12 h-12 object-cover rounded bg-black">
+                {% if ex.img %}<img loading="lazy" decoding="async" alt="" src="{{ ex.img | local_cache }}" class="w-12 h-12 object-cover rounded bg-black">{% endif %}
                 <div class="flex-grow min-w-0">
                     <div class="font-bold text-sm text-gray-200" data-title="{{ ex.title|lower }}">{{ ex.title }}</div>
                     <div class="text-xs text-gray-500">
@@ -64,7 +69,7 @@
         <details class="mb-4 bg-gray-900/50 rounded border border-gray-700 group">
             <summary class="p-3 cursor-pointer font-bold text-purple-400 hover:text-purple-300 flex items-center gap-2 select-none">
                 <svg class="w-5 h-5 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
-                <span>More Features (AI & Import/Export)</span>
+                <span>Import, export and AI prompts</span>
             </summary>
             <div class="p-4 border-t border-gray-700 text-sm text-gray-400">
                 <div class="mb-4 bg-gray-800 p-3 rounded border border-gray-600">
@@ -114,9 +119,9 @@
             </div>
         </details>
 
-        <div class="mb-4 flex justify-between items-stretch gap-3 border-b border-gray-700 pb-4">
+        <div class="plan-heading mb-4 flex justify-between items-stretch gap-3 border-b border-gray-700 pb-4">
             <div class="flex flex-col justify-between flex-grow">
-                <input type="text" id="plan-name" placeholder="Workout name" class="text-lg bg-transparent font-bold text-white outline-none placeholder-gray-600">
+                <input type="text" id="plan-name" maxlength="60" aria-label="Workout name" placeholder="Workout name" class="text-lg bg-transparent font-bold text-white outline-none placeholder-gray-600">
                 <div id="total-stats" class="flex gap-2 text-sm text-gray-400 flex-wrap items-center justify-end">
                     <span id="stat-exercises">0 Exercises</span>
                     <span id="stat-vol-sep" class="text-gray-600 hidden">·</span>
@@ -129,16 +134,17 @@
                     <span id="stat-rest" class="hidden"></span>
                 </div>
             </div>
-            <button onclick="saveWorkout()" class="bg-green-600 hover:bg-green-700 text-white px-6 rounded font-bold transition shadow-lg shadow-green-900/20 flex items-center">Save</button>
+            <button id="save-workout" disabled onclick="saveWorkout()" class="bg-green-600 hover:bg-green-700 text-white px-6 rounded font-bold transition shadow-lg shadow-green-900/20 flex items-center">Save</button>
         </div>
         
+        <div role="status" id="builder-status" class="text-sm text-yellow-300 mb-2" aria-live="polite"></div>
         <details id="radar-section" class="hidden mb-3 shrink-0 group">
             <summary class="cursor-pointer text-sm font-semibold text-gray-400 hover:text-gray-300 flex items-center gap-2 pb-2 border-b border-gray-700 select-none list-none">
                 <svg class="w-4 h-4 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                 Target Muscles
             </summary>
             <div class="flex justify-center pt-2">
-                <svg id="radar-chart" width="220" height="220"></svg>
+                <svg id="radar-chart" role="img" aria-label="Target muscles" width="290" height="220"></svg>
             </div>
         </details>
 
@@ -155,8 +161,10 @@
 <div id="import-modal" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50">
     <div class="bg-gray-800 p-6 rounded-lg w-1/2 border border-gray-700 shadow-2xl">
         <h3 class="text-xl font-bold text-white mb-4">Import Workout JSON</h3>
-        <p class="text-gray-400 text-sm mb-2">Paste the JSON generated by the LLM below:</p>
-        <textarea id="import-json" class="w-full h-64 bg-gray-900 text-gray-300 p-4 rounded border border-gray-600 font-mono text-xs mb-4 focus:border-blue-500 outline-none"></textarea>
+        <p class="text-gray-400 text-sm mb-2">Choose an exported file or paste workout JSON. You can select one plan from a multi-workout file.</p>
+        <input class="block w-full mb-3" type="file" id="import-file" accept="application/json,.json" aria-label="Select a workout file">
+        <select class="hidden manager-field mb-2" id="import-choice" aria-label="Workout to import"></select>
+        <textarea id="import-json" aria-label="Workout JSON" class="w-full h-64 bg-gray-900 text-gray-300 p-4 rounded border border-gray-600 font-mono text-xs mb-4 focus:border-blue-500 outline-none"></textarea>
         <div class="flex justify-end gap-3">
             <button onclick="closeImportModal()" class="text-gray-400 hover:text-white px-4 py-2">Cancel</button>
             <button onclick="processImport()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded font-bold">Import</button>
@@ -266,6 +274,12 @@
     const existingData = {{ existing_workout | default(None) | tojson | safe }};
     const fullLibrary = {{ library | tojson | safe }};
     let currentTemplateId = existingData ? existingData.id : null;
+    const weightUnit = userUnit === 1 ? 'lbs' : 'kg';
+    const metadataIndex = new Map(fullLibrary.map(ex => [String(ex.id), ex]));
+    const statusLine = document.getElementById('builder-status');
+    const saveButton = document.getElementById('save-workout');
+    let saving = false;
+    let loadingPlan = !!existingData;
 
     document.addEventListener('DOMContentLoaded', async () => {
         // Search & Filter Logic
@@ -275,6 +289,28 @@
         const items = libraryList.querySelectorAll('.exercise-item');
         let currentDevice = 'all';
         const showFilter = document.getElementById('show-filter');
+
+        const toggle = document.getElementById('library-toggle');
+        function toggleLibrary(show) {
+            toggle.closest('.builder-layout').classList.toggle('library-folded', !show);
+            toggle.setAttribute('aria-expanded', String(show));
+            toggle.textContent = show ? 'Hide library' : 'Add exercises';
+        }
+        toggle.onclick = () => {
+            toggleLibrary(toggle.getAttribute('aria-expanded') !== 'true');
+            if (toggle.getAttribute('aria-expanded') === 'true') searchInput.focus();
+        };
+        toggleLibrary(!existingData);
+        for (const item of items) {
+            // Keep the star and hide controls separate from the Add button.
+            const title = item.querySelector('[data-title]');
+            const add = document.createElement('button');
+            add.type = 'button';
+            add.className = 'add-library-item';
+            add.setAttribute('aria-label', 'Add ' + title.textContent);
+            title.replaceWith(add);
+            add.append(title);
+        }
 
         function paintPrefs() {
             items.forEach(i => {
@@ -303,7 +339,8 @@
         }
 
         function filterLibrary() {
-            const term = searchInput.value.toLowerCase();
+            const term = searchInput.value.trim().toLowerCase();
+            let visible = 0;
             const catId = categoryFilter.value;
 
             items.forEach(item => {
@@ -319,6 +356,7 @@
                     : !prefs.hidden.has(id) && (show === 'all' || prefs.favorite.has(id));
 
                 if (matchesSearch && (matchesCat || mine) && matchesDevice && matchesShow) {
+                    visible++;
                     item.classList.remove('hidden');
                     item.classList.add('flex');
                 } else {
@@ -326,6 +364,7 @@
                     item.classList.remove('flex');
                 }
             });
+            document.getElementById('library-status').textContent = visible ? `${visible} ${visible === 1 ? 'exercise' : 'exercises'}` : 'No matches. Try another search or filter.';
         }
 
         window.filterByDevice = (deviceType, btnElement) => {
@@ -352,104 +391,58 @@
         }
     });
     
-    // --- LADE LOGIK ---
     async function fetchExerciseMetadata(groupId) {
-        try {
-            const res = await fetch(`{{ base }}/api/exercise/${groupId}`);
-            const details = await res.json();
-            return {
-                variants: details.actionLibraryList || [],
-                presets: details.templatePresetList || [],
-                isUnilateral: details.isLeftRight === 1,
-                isBarbell: details.isBarbell === 1,
-                recommendedWeight: details.recommendedWeight || null,
-                cablePosition: details.outPosition,
-                completionMethod: details.completionMethod ?? null,
-                selectCompletionMethod: details.selectCompletionMethod ?? null,
-                dataStatType: details.dataStatType ?? null,
-                metValue: details.metValue ?? null,
-                trainingPartId2: details.trainingPartId2 ?? null,
-                auxiliaryMuscleGroupList: details.auxiliaryMuscleGroupList || []
-            };
-        } catch (e) {
-            return { variants: [], presets: [], isUnilateral: false, isBarbell: false, recommendedWeight: null, cablePosition: null, completionMethod: null, selectCompletionMethod: null, dataStatType: null, metValue: null, trainingPartId2: null, auxiliaryMuscleGroupList: [] };
+        if (!/^[1-9]\d*$/.test(String(groupId))) throw new Error('An exercise is missing its library ID.');
+        // A full library is already included in this page. Do not make one
+        // extra network request per exercise when opening a long workout.
+        let details = metadataIndex.get(String(groupId));
+        if (!details?.actionLibraryList?.length) {
+            const res = await managerFetch(`{{ base }}/api/exercise/${groupId}`);
+            if (res.status === 404) return { variants: [], presets: [], img: '' };
+            if (!res.ok) throw new Error('Could not load exercise details. Check your sign-in and try again.');
+            details = await res.json();
+            if (!details?.id) throw new Error('The exercise details are incomplete.');
+            metadataIndex.set(String(groupId), details);
         }
+        return {
+            title: details.title, img: details.img || '',
+            variants: details.actionLibraryList || [], presets: details.templatePresetList || [],
+            isUnilateral: details.isLeftRight === 1, isBarbell: details.isBarbell === 1,
+            recommendedWeight: details.recommendedWeight ?? null, cablePosition: details.outPosition,
+            completionMethod: details.completionMethod ?? null, selectCompletionMethod: details.selectCompletionMethod ?? null,
+            dataStatType: details.dataStatType ?? null, metValue: details.metValue ?? null,
+            trainingPartId2: details.trainingPartId2 ?? null, auxiliaryMuscleGroupList: details.auxiliaryMuscleGroupList || [],
+        };
+    }
+
+    async function prepareWorkout(data) {
+        if (!Array.isArray(data?.exercises) || data.exercises.length < 1 || data.exercises.length > 50) {
+            throw new Error('Choose a workout with 1 to 50 exercises.');
+        }
+        const prepared = [];
+        for (const ex of data.exercises) {
+            const id = ex?.exercise_id ?? ex?.groupId ?? ex?.id;
+            const meta = await fetchExerciseMetadata(id);
+            const item = WorkoutLogic.importExercise(ex, meta, data.unit, weightUnit);
+            prepared.push({ ...item, internalId: Date.now() + Math.random() });
+        }
+        return prepared;
     }
 
     async function loadExistingWorkout(data) {
-        document.getElementById('plan-name').value = data.name;
-
-        const groupIds = Array.from(new Set(data.actionLibraryList.map(apiEx => apiEx.groupId || apiEx.actionLibraryId)));
-        const metadataPromises = groupIds.map(id => fetchExerciseMetadata(id));
-        const allMetadata = await Promise.all(metadataPromises);
-        const metadataMap = allMetadata.reduce((acc, meta, index) => {
-            acc[groupIds[index]] = meta;
-            return acc;
-        }, {});
-
-        for (const apiEx of data.actionLibraryList) {
-            const groupId = apiEx.groupId || apiEx.actionLibraryId;
-            const meta = metadataMap[groupId] || { isUnilateral: false, variants: [], presets: [] };
-
-            const reps = (apiEx.setsAndReps || "").toString().split(',');
-            const weights = (apiEx.weights || "").toString().split(',');
-            const counters = (apiEx.counterweight2 || "").toString().split(',');
-            const modes = (apiEx.sportMode || "").toString().split(',');
-            const breaks = (apiEx.breakTime2 || "").toString().split(',');
-            const leftRights = (apiEx.leftRight || "").toString().split(',');
-            
-            // For unilateral exercises, the API returns L and R sets separately (e.g. L1, R1, L2, R2).
-            // Our UI model (workoutData) stores ALL sets (L and R) as individual objects in the `sets` array.
-            // The UI rendering loop then iterates over this array and displays them.
-            // So we should NOT filter by "Left" only. We should parse ALL sets.
-            
-            const setsParsed = reps.map((rep, i) => {
-                let w = 0;
-                const presetId = parseInt(apiEx.templatePresetId) || -1;
-                const isRM = presetId !== -1;
-                
-                if (isRM) {
-                    // Preset workouts: use counterweight2 (RM).
-                    w = parseInt(counters[i] || 0);
-                } else {
-                    // Custom workouts: API returns weights in the user's configured unit (LBS or KG).
-                    const val = parseFloat(weights[i] || 0);
-                    if (!isNaN(val) && val > 0) {
-                        w = userUnit === 1 ? Math.round(val) : Math.round(val * 2) / 2;
-                    }
-                }
-
-                return {
-                    reps: parseInt(rep),
-                    weight: w,
-                    mode: parseInt(modes[i] || 1),
-                    rest: parseInt(breaks[i] || 60),
-                    unit: 'reps' 
-                };
-            });
-
-            workoutData.push({
-                internalId: Date.now() + Math.random(),
-                groupId: parseInt(groupId),
-                title: apiEx.title,
-                img: apiEx.img,
-                isUnilateral: meta.isUnilateral,
-                isBarbell: meta.isBarbell,
-                variants: meta.variants,
-                presets: meta.presets,
-                selectedVariantId: parseInt(apiEx.actionLibraryId),
-                selectedPresetId: parseInt(apiEx.templatePresetId) || -1,
-                sets: setsParsed,
-                cablePosition: meta.cablePosition,
-                completionMethod: meta.completionMethod,
-                selectCompletionMethod: meta.selectCompletionMethod,
-                dataStatType: meta.dataStatType,
-                metValue: meta.metValue,
-                trainingPartId2: meta.trainingPartId2,
-                auxiliaryMuscleGroupList: meta.auxiliaryMuscleGroupList
-            });
+        statusLine.textContent = 'Loading all exercises…';
+        try {
+            const prepared = await prepareWorkout(data);
+            if (!currentTemplateId) throw new Error('Speediance did not return this workout’s ID.');
+            workoutData = prepared;
+            document.getElementById('plan-name').value = data.name;
+            loadingPlan = false;
+            renderBuilder();
+        } catch (error) {
+            // An empty editor must never overwrite a plan that only partly loaded.
+            statusLine.textContent = error.message + ' Reload this page before editing. Nothing was changed.';
+            saveButton.disabled = true;
         }
-        renderBuilder();
     }
 
     // --- ADD EXERCISE ---
@@ -464,6 +457,7 @@
     }
 
     async function addExerciseToPlan(groupId, title, img) {
+        if (loadingPlan || saving) return;
         if (workoutData.length >= 50) {
             alert('Speediance limits custom workouts to 50 exercises. Remove one before adding another.');
             return;
@@ -472,12 +466,13 @@
         const tempId = Date.now();
         try {
             const meta = await fetchExerciseMetadata(groupId);
+            if (!meta.variants?.length) throw new Error('This exercise is unavailable. Refresh your library.');
             // Default Custom Settings
-            const rules = WorkoutLogic.getRules({ selectedPresetId: -1, isUnilateral: meta.isUnilateral, isBarbell: meta.isBarbell }, userUnit);
+            const rules = WorkoutLogic.getRules({ selectedPresetId: -1, ...meta }, userUnit);
 
             // Use recommendedWeight from API if available, otherwise fall back to rules default
             let defaultWeight = rules.defW;
-            if (meta.recommendedWeight) {
+            if (meta.recommendedWeight && meta.dataStatType !== 6) {
                 // recommendedWeight from API is in KG; convert if imperial
                 defaultWeight = userUnit === 1
                     ? WorkoutLogic.kgToLbs(meta.recommendedWeight)
@@ -491,7 +486,7 @@
                 weight: defaultWeight,
                 mode: 1,
                 rest: rules.defRest,
-                unit: 'reps'
+                unit: getSetGoalUnit(meta) === 'sec' ? 'sec' : 'reps'
             };
 
             const startSets = [];
@@ -510,7 +505,7 @@
                 isBarbell: meta.isBarbell,
                 variants: meta.variants,
                 presets: meta.presets,
-                selectedVariantId: meta.variants?.[0]?.id || groupId,
+                selectedVariantId: WorkoutLogic.preferredVariant(meta.variants),
                 selectedPresetId: -1, // Custom Default
                 sets: startSets,
                 cablePosition: meta.cablePosition,
@@ -524,6 +519,9 @@
 
             workoutData.push(newEx);
             renderBuilder();
+            const area = document.getElementById('builder-area');
+            area.scrollTop = area.scrollHeight;
+            document.getElementById('library-status').textContent = `Added ${newEx.title} · ${workoutData.length} in workout`;
             
         } catch (e) {
             alert("Error loading exercise details.");
@@ -537,7 +535,7 @@
     function lbsToKg(lbs)                           { return WorkoutLogic.lbsToKg(lbs); }
     function kgToLbs(kg)                            { return WorkoutLogic.kgToLbs(kg); }
     function parseImportedSets(sets, uni, expanded) { return WorkoutLogic.parseImportedSets(sets, uni, expanded); }
-    function buildExportJSON(data, name)            { return WorkoutLogic.buildExportJSON(data, name); }
+    function buildExportJSON(data, name)            { return WorkoutLogic.buildExportJSON(data, name, weightUnit); }
 
     // Determine the goal unit for an exercise based on its completionMethod from the API.
     // Returns 'sec', 'kcal', 'reps', or null (null = fall back to per-set toggle).
@@ -549,6 +547,12 @@
         if (cm === 2) return 'sec';                  // Row/Ski timed
         if (cm === 5) return 'kcal';                 // Vita burn-to-complete
         return null;                                 // unknown — use set.unit toggle
+    }
+
+    function goalForSet(ex, set) {
+        const rule = getSetGoalUnit(ex);
+        if (rule === 'kcal') return rule;
+        return set.unit === 'sec' || rule === 'sec' ? 'sec' : 'reps';
     }
 
     function calculateWorkoutStats() {
@@ -567,7 +571,7 @@
             const isVita = ex.dataStatType === 6;
             const met = ex.metValue || 5;
             ex.sets.forEach(set => {
-                const unit = getSetGoalUnit(ex) || set.unit;
+                const unit = goalForSet(ex, set);
 
                 // Volume: reps × weight for reps-based sets only (skip Vita and timed)
                 if (!isVita && unit === 'reps') {
@@ -664,7 +668,6 @@
             section.classList.add('hidden');
             return;
         }
-        if (!section.hasAttribute('open')) section.setAttribute('open', '');
         section.classList.remove('hidden');
 
         // Accumulate scores per muscle group
@@ -688,7 +691,7 @@
         const maxScore = Math.max(...Object.values(scores), 1);
         const normalized = RADAR_AXES.map(a => scores[a.id] / maxScore);
 
-        const W = 220, H = 220;
+        const W = 290, H = 220;
         const cx = W / 2, cy = H / 2;
         const R = 75;   // max data radius
         const N = RADAR_AXES.length;
@@ -727,12 +730,13 @@
         RADAR_AXES.forEach((axis, i) => {
             const lp = pt(i, LABEL_R);
             const anchor = lp.x < cx - 4 ? 'end' : lp.x > cx + 4 ? 'start' : 'middle';
-            html += `<text x="${lp.x.toFixed(1)}" y="${lp.y.toFixed(1)}" text-anchor="${anchor}" dominant-baseline="middle" fill="#9ca3af" font-size="10">${axis.label}</text>`;
+            html += `<text x="${lp.x.toFixed(1)}" y="${lp.y.toFixed(1)}" text-anchor="${anchor}" dominant-baseline="middle" fill="#9ca3af" font-size="11">${axis.label}</text>`;
         });
 
         svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
         svg.setAttribute('width', W);
         svg.setAttribute('height', H);
+        svg.setAttribute('aria-label', 'Target muscles · ' + RADAR_AXES.filter(a => scores[a.id] > 0).map(a => a.label).join(', '));
         svg.innerHTML = html;
     }
 
@@ -741,6 +745,7 @@
         const options = [];
         options.push(`<option value="-1" ${ex.selectedPresetId == -1 ? 'selected' : ''}>${PRESET_LABELS['-1']}</option>`);
 
+        if (ex.dataStatType === 6) return '<option value="-1">Vita level</option>';
         const apiPresets = ex.presets || [];
         if (apiPresets.length > 0) {
             apiPresets.forEach(p => {
@@ -748,7 +753,7 @@
                 const pid = p.id ?? p.templatePresetId ?? p.presetId;
                 if (pid == null || pid == -1) return; // skip custom (already added)
                 const label = PRESET_LABELS[String(pid)] || p.name || p.templatePresetName || `Preset ${pid}`;
-                options.push(`<option value="${pid}" ${ex.selectedPresetId == pid ? 'selected' : ''}>${label}</option>`);
+                options.push(`<option value="${pid}" ${ex.selectedPresetId == pid ? 'selected' : ''}>${esc(label)}</option>`);
             });
         } else {
             // No API presets returned — show standard fallback options
@@ -756,11 +761,17 @@
             options.push(`<option value="3" ${ex.selectedPresetId == 3 ? 'selected' : ''}>Stamina (RM)</option>`);
             options.push(`<option value="5" ${ex.selectedPresetId == 5 ? 'selected' : ''}>Strength (RM)</option>`);
         }
+        if (ex.selectedPresetId !== -1 && !options.some(item => item.includes(' selected'))) {
+            options.push(`<option value="${ex.selectedPresetId}" selected>Preset ${ex.selectedPresetId} (RM)</option>`);
+        }
         return options.join('');
     }
 
     // --- RENDER UI ---
     function renderBuilder() {
+        const unavailable = workoutData.filter(ex => ex.unavailable).length;
+        saveButton.disabled = !!(loadingPlan || saving || unavailable || !workoutData.length);
+        statusLine.textContent = unavailable ? 'An exercise is no longer available. You can export this plan as it is, or replace or remove the highlighted exercise before saving.' : '';
         const container = document.getElementById('builder-area');
         container.innerHTML = '';
         
@@ -776,15 +787,18 @@
 
         workoutData.forEach((ex, exIndex) => {
             const card = document.createElement('div');
-            card.className = 'bg-gray-900 rounded-lg border border-gray-700 overflow-hidden';
+            card.className = 'builder-card bg-gray-900 rounded-lg border border-gray-700 overflow-hidden';
             
             // Rules für aktuelles Preset laden
             const rules = getRules(ex);
 
             let variantsHtml = ex.variants.map(v => 
-                `<option value="${v.id}" ${v.id == ex.selectedVariantId ? 'selected' : ''}>Coach ${v.coach ? v.coach.name : 'Standard'}</option>`
+                `<option value="${esc(v.id)}" ${v.id == ex.selectedVariantId ? 'selected' : ''}>${esc(v.coach?.name || 'Default coach')}</option>`
             ).join('');
 
+            if (ex.selectedVariantId && !ex.variants.some(v => String(v.id) === String(ex.selectedVariantId))) {
+                variantsHtml = `<option selected disabled value="${esc(ex.selectedVariantId)}">Previous coach unavailable</option>` + variantsHtml;
+            }
             const presetsHtml = buildPresetsHtml(ex);
 
             const unilateralWarning = ex.isUnilateral ? `<p class="text-xs text-yellow-400 mt-1">Unilateral: L/R Sets</p>` : '';
@@ -800,12 +814,12 @@
                 } else {
                     posLabel = String(ex.cablePosition).padStart(2, '0');
                 }
-                cablePositionHtml = `<span class="bg-blue-600/20 text-blue-400 border border-blue-500/30 px-2 py-0.5 rounded text-xs font-mono font-bold">Cable: ${posLabel}</span>`;
+                cablePositionHtml = `<span class="bg-blue-600/20 text-blue-400 border border-blue-500/30 px-2 py-0.5 rounded text-xs font-mono font-bold">Cable ${esc(posLabel)}</span>`;
             }
 
             card.innerHTML = `
-                <div class="p-4 bg-gray-800 border-b border-gray-700 flex gap-4 items-start">
-                    <img src="${ex.img}" class="w-16 h-16 rounded object-cover bg-black">
+                <div class="builder-card-head p-4 bg-gray-800 border-b border-gray-700 flex gap-4 items-start">
+                    ${ex.img ? `<img alt="" loading="lazy" src="${esc(ex.img)}" class="w-16 h-16 rounded object-cover bg-black">` : ''}
                     <div class="flex-grow">
                         <div class="flex justify-between">
                             <div class="flex items-center gap-2 flex-wrap">
@@ -833,19 +847,20 @@
                                 <button onclick="removeEx(${exIndex})" class="text-red-500 hover:text-red-400 text-sm ml-2">✖ Remove</button>
                             </div>
                         </div>
-                        <div class="flex gap-3 mt-2 items-center">
-                            <select onchange="updateEx(${exIndex}, 'selectedVariantId', this.value)" class="bg-gray-900 text-xs text-white border border-gray-600 rounded p-1 max-w-[150px]">${variantsHtml}</select>
-                            <select onchange="updateEx(${exIndex}, 'selectedPresetId', this.value)" class="bg-gray-900 text-xs text-green-400 border border-gray-600 rounded p-1 font-bold">${presetsHtml}</select>
+                        <div class="exercise-options flex gap-3 mt-2 items-center">
+                            <select aria-label="Coach" onchange="updateEx(${exIndex}, 'selectedVariantId', this.value)" class="bg-gray-900 text-xs text-white border border-gray-600 rounded p-1 max-w-[150px]">${variantsHtml}</select>
+                            <select aria-label="Preset" onchange="updateEx(${exIndex}, 'selectedPresetId', this.value)" class="bg-gray-900 text-xs text-green-400 border border-gray-600 rounded p-1 font-bold">${presetsHtml}</select>
                             ${cablePositionHtml}
                         </div>
                         ${unilateralWarning}
+                        ${ex.unavailable ? '<p class="text-yellow-300 mt-2">Unavailable in your current Speediance library. Your original sets are shown below.</p>' : ''}
                     </div>
                 </div>
                 
                 <div class="p-4">
-                    <div class="grid grid-cols-12 gap-2 text-xs uppercase text-gray-500 font-bold mb-2 px-1">
+                    <div class="set-head grid grid-cols-12 gap-2 text-xs uppercase text-gray-500 font-bold mb-2 px-1">
                         <div class="col-span-1 text-center">#</div>
-                        <div class="col-span-3">${(() => { const u = getSetGoalUnit(ex); if (u === 'sec') return 'Target (sec)'; if (u === 'kcal') return 'Target (kcal)'; return `Target (${rules.minR}-${rules.maxR})`; })()}</div>
+                        <div class="col-span-3">${(() => { const u = ex.sets.every(s => s.unit === 'sec') ? 'sec' : getSetGoalUnit(ex); if (u === 'sec') return 'Target (sec)'; if (u === 'kcal') return 'Target (kcal)'; return `Target (${rules.minR}-${rules.maxR})`; })()}</div>
                         <div class="col-span-2">${ex.dataStatType === 6 ? 'Level (1-10)' : `${rules.label} (${rules.minW}-${rules.maxW})`}</div>
                         <div class="col-span-3">Mode</div>
                         <div class="col-span-2">Rest (${rules.minRest}-${rules.maxRest}s)</div>
@@ -872,7 +887,7 @@
 
                             // Determine effective unit: API completionMethod takes priority, else per-set toggle
                             const apiUnit = getSetGoalUnit(ex);
-                            const effectiveUnit = apiUnit !== null ? apiUnit : set.unit;
+                            const effectiveUnit = goalForSet(ex, set);
                             const repMin = effectiveUnit === 'sec' ? 1 : effectiveUnit === 'kcal' ? 1 : rules.minR;
                             const repMax = effectiveUnit === 'sec' ? 3600 : effectiveUnit === 'kcal' ? 9999 : rules.maxR;
                             const unitLabel = effectiveUnit === 'sec' ? 'Sec' : effectiveUnit === 'kcal' ? 'Kcal' : 'Rep';
@@ -882,11 +897,11 @@
                                 : `<span class="px-1 text-[10px] bg-gray-800 text-gray-500 rounded w-8 border border-gray-700 text-center">${unitLabel}</span>`;
 
                             return `
-                            <div class="grid grid-cols-12 gap-2 items-center bg-gray-800/50 rounded p-1">
+                            <div class="set-row grid grid-cols-12 gap-2 items-center bg-gray-800/50 rounded p-1">
                                 <div class="col-span-1 text-center text-gray-400 font-mono flex justify-center items-center">${sideLabel}${setDisplay}</div>
 
                                 <div class="col-span-3 flex gap-1">
-                                    <input type="number"
+                                    <input type="number" aria-label="Set ${sIdx + 1} target (${unitLabel})"
                                            min="${repMin}" max="${repMax}" step="1"
                                            value="${set.reps}"
                                            onchange="validateAndSet(${exIndex}, ${sIdx}, 'reps', this)"
@@ -894,28 +909,30 @@
                                     ${unitBtn}
                                 </div>
                                 <div class="col-span-2">
-                                    <input type="number"
+                                    <span class="small-set-label">${ex.dataStatType === 6 ? 'Level' : rules.label}</span>
+                                    <input type="number" aria-label="Set ${sIdx + 1} ${ex.dataStatType === 6 ? 'level' : rules.label}"
                                            min="${ex.dataStatType === 6 ? 1 : rules.minW}" max="${ex.dataStatType === 6 ? 10 : rules.maxW}" step="${ex.dataStatType === 6 ? 1 : rules.step}"
                                            value="${set.weight}"
                                            onchange="validateAndSet(${exIndex}, ${sIdx}, 'weight', this)"
                                            class="w-full bg-gray-700 ${ex.selectedPresetId != -1 ? 'text-yellow-400 font-bold' : 'text-white'} text-center rounded border border-gray-600 p-1">
                                 </div>
                                 <div class="col-span-3">
-                                    <select onchange="updateSet(${exIndex}, ${sIdx}, 'mode', this.value)" class="w-full bg-gray-700 text-white text-[10px] rounded border border-gray-600 p-1">
+                                    <select aria-label="Set ${sIdx + 1} mode" onchange="updateSet(${exIndex}, ${sIdx}, 'mode', this.value)" class="w-full bg-gray-700 text-white text-[10px] rounded border border-gray-600 p-1">
                                         <option value="1" ${set.mode == 1 ? 'selected' : ''}>Standard</option>
                                         <option value="2" ${set.mode == 2 ? 'selected' : ''}>Chains</option>
                                         <option value="3" ${set.mode == 3 ? 'selected' : ''}>Eccentric</option>
                                     </select>
                                 </div>
                                 <div class="col-span-2">
-                                    <input type="number" 
+                                    <span class="small-set-label">Rest (s)</span>
+                                    <input type="number" aria-label="Set ${sIdx + 1} rest in seconds"
                                            min="${rules.minRest}" max="${rules.maxRest}" step="5"
                                            value="${set.rest}" 
                                            onchange="validateAndSet(${exIndex}, ${sIdx}, 'rest', this)" 
                                            class="w-full bg-gray-700 text-gray-300 text-center rounded border border-gray-600 p-1">
                                 </div>
                                 <div class="col-span-1 text-center">
-                                    <button onclick="removeSet(${exIndex}, ${sIdx})" class="text-red-500 hover:text-white text-xs font-bold px-2">✕</button>
+                                    <button aria-label="Remove set ${sIdx + 1}" onclick="removeSet(${exIndex}, ${sIdx})" class="text-red-500 hover:text-white text-xs font-bold px-2">✕</button>
                                 </div>
                             </div>
                             `;
@@ -924,6 +941,10 @@
                     <button onclick="addSet(${exIndex})" class="mt-3 text-xs flex items-center gap-1 text-blue-400 hover:text-white transition w-full justify-center border border-dashed border-gray-700 p-1 rounded hover:border-blue-400"><span class="text-lg">+</span> Add Set</button>
                 </div>
             `;
+            if (ex.unavailable) {
+                card.classList.add('unavailable-exercise');
+                card.querySelectorAll('input, select, button:not([onclick^="removeEx"])').forEach(control => control.disabled = true);
+            }
             container.appendChild(card);
         });
     }
@@ -942,11 +963,10 @@
         if (field === 'weight') {
             min = ex.dataStatType === 6 ? 1 : rules.minW;
             max = ex.dataStatType === 6 ? 10 : rules.maxW;
-            step = rules.step;
+            step = ex.dataStatType === 6 ? 1 : rules.step;
         }
         if (field === 'reps') {
-            const apiUnit = getSetGoalUnit(workoutData[exIdx]);
-            const effectiveUnit = apiUnit !== null ? apiUnit : workoutData[exIdx].sets[sIdx].unit;
+            const effectiveUnit = goalForSet(ex, ex.sets[sIdx]);
             if (effectiveUnit === 'sec')        { min = 1; max = 3600; }
             else if (effectiveUnit === 'kcal')  { min = 1; max = 9999; }
             else                                { min = rules.minR; max = rules.maxR; }
@@ -1031,7 +1051,7 @@
         // Save Custom Instructions
         const currentCustomInstruction = document.getElementById('prompt-custom-instruction').value;
         try {
-            await fetch('{{ base }}/settings/custom_instruction', {
+            await managerFetch('{{ base }}/settings/custom_instruction', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({ instruction: currentCustomInstruction })
@@ -1166,78 +1186,43 @@ You must output a JSON object with the following structure:
         document.getElementById('import-modal').classList.remove('flex');
     };
 
-    window.processImport = async () => {
-        const jsonStr = document.getElementById('import-json').value;
+    const importBox = document.getElementById('import-json');
+    const importChoice = document.getElementById('import-choice');
+    function listImports() {
+        importChoice.replaceChildren();
+        importChoice.classList.add('hidden');
         try {
-            const data = JSON.parse(jsonStr);
-            
-            if (data.name) {
-                document.getElementById('plan-name').value = data.name;
+            const data = JSON.parse(importBox.value);
+            if (Array.isArray(data) && data.length > 1) {
+                data.forEach((w, i) => importChoice.add(new Option(w?.name || `Workout ${i + 1}`, String(i))));
+                importChoice.classList.remove('hidden');
             }
-
-            if (data.exercises && Array.isArray(data.exercises)) {
-                // Clear existing
-                workoutData = [];
-                
-                // Process sequentially to keep order
-                for (const ex of data.exercises) {
-                    const groupId = ex.id;
-                    const meta = await fetchExerciseMetadata(groupId);
-                    
-                    // Lookup title from fullLibrary
-                    const libEx = fullLibrary.find(e => e.id == groupId);
-                    const title = libEx ? libEx.title : (ex.title || "Unknown Exercise");
-
-                    // Map sets — normalize comma decimal separator for weight (e.g. "11,5" → 11.5)
-                    const setsParsed = ex.sets.map(s => ({
-                        reps: parseInt(s.reps),
-                        weight: parseFloat(String(s.weight ?? 0).replace(',', '.')),
-                        mode: parseInt(s.mode || 1),
-                        rest: parseInt(s.rest || 60),
-                        unit: 'reps'
-                    }));
-
-                    // Handle Unilateral: expand L/R pairs if not already expanded.
-                    // Exports from this app include `isUnilateralExpanded: true`, so we don't double them.
-                    // AI-generated or manual JSON without the flag will be expanded as before.
-                    const alreadyExpanded = !!ex.isUnilateralExpanded;
-                    const finalSets = parseImportedSets(setsParsed, meta.isUnilateral, alreadyExpanded);
-
-                    // Determine the preset: use the exported preset field if present, else default to Custom (-1).
-                    const importedPresetId = (ex.preset !== undefined && ex.preset !== null)
-                        ? parseInt(ex.preset)
-                        : -1;
-
-                    workoutData.push({
-                        internalId: Date.now() + Math.random(),
-                        groupId: parseInt(groupId),
-                        title: title,
-                        img: meta.variants?.[0]?.img || (libEx ? libEx.img : ""),
-                        isUnilateral: meta.isUnilateral,
-                        variants: meta.variants,
-                        presets: meta.presets,
-                        selectedVariantId: meta.variants?.[0]?.id || groupId,
-                        selectedPresetId: importedPresetId,
-                        sets: finalSets,
-                        cablePosition: meta.cablePosition,
-                        completionMethod: meta.completionMethod,
-                        selectCompletionMethod: meta.selectCompletionMethod,
-                        dataStatType: meta.dataStatType,
-                        metValue: meta.metValue,
-                        trainingPartId2: meta.trainingPartId2,
-                        auxiliaryMuscleGroupList: meta.auxiliaryMuscleGroupList
-                    });
-                }
-                renderBuilder();
-                closeImportModal();
-                alert("Workout imported successfully!");
-            } else {
-                alert("Invalid JSON format: Missing 'exercises' array.");
-            }
-
+        } catch { /* A partial paste may not be valid yet. Validate before import. */ }
+    }
+    importBox.addEventListener('input', listImports);
+    document.getElementById('import-file').addEventListener('change', async event => {
+        const file = event.target.files[0];
+        if (!file) return;
+        if (file.size > 2_000_000) return alert('Choose a workout file under 2 MB.');
+        try { importBox.value = await file.text(); listImports(); }
+        catch { alert('Could not read this file. Paste the JSON below instead.'); }
+    });
+    window.processImport = async () => {
+        if (loadingPlan || saving) return;
+        try {
+            const parsed = JSON.parse(importBox.value);
+            const data = Array.isArray(parsed) ? parsed[Number(importChoice.value || 0)] : parsed;
+            const prepared = await prepareWorkout(data);
+            if (workoutData.length && !confirm('Replace the current draft with the imported workout? This will start a new workout.')) return;
+            // Commit only after every row has loaded. Importing is always a new
+            // draft, even if the user opened the importer while editing a plan.
+            currentTemplateId = null;
+            workoutData = prepared;
+            document.getElementById('plan-name').value = String(data.name || 'Imported workout').slice(0, 60);
+            renderBuilder();
+            closeImportModal();
         } catch (e) {
-            console.error(e);
-            alert("Error parsing JSON: " + e.message);
+            alert('Could not import. Your draft is unchanged. ' + e.message);
         }
     };
 
@@ -1284,28 +1269,12 @@ You must output a JSON object with the following structure:
         const ex = workoutData[exIdx];
         const rules = getRules(ex);
         
-        // Neue Sets bekommen IMMER die Defaults des aktuellen Presets
-        const newSetTemplate = {
-            reps: rules.defR, 
-            weight: rules.defW, 
-            mode: 1, 
-            rest: rules.defRest, 
-            unit: 'reps'
+        const newSetTemplate = ex.sets.at(-1) || {
+            reps: rules.defR, weight: rules.defW, mode: 1, rest: rules.defRest,
+            unit: getSetGoalUnit(ex) === 'sec' ? 'sec' : 'reps'
         };
-        
-        // For UI model, we just push ONE set object.
-        // The save logic (api_client) will expand this to L/R if isUnilateral is true.
-        // Wait, the UI rendering loop iterates over `ex.sets`.
-        // If isUnilateral, the UI rendering loop does:
-        // if (ex.isUnilateral) {
-        //    const realSetNum = Math.floor(sIdx / 2) + 1;
-        //    ...
-        // }
-        // This implies the UI model expects 2 entries per set for unilateral?
-        // Let's check the rendering loop.
-        
-        ex.sets.push({...newSetTemplate});
-        if(ex.isUnilateral) ex.sets.push({...newSetTemplate});
+        if (ex.isUnilateral) ex.sets.push({ ...(ex.sets.at(-2) || newSetTemplate) });
+        ex.sets.push({ ...newSetTemplate });
         
         renderBuilder();
     };
@@ -1329,38 +1298,29 @@ You must output a JSON object with the following structure:
     };
 
     window.saveWorkout = async () => {
-        const name = document.getElementById('plan-name').value || "Custom Workout";
-        if(workoutData.length === 0) return alert("Plan is empty!");
-
-        const payloadExercises = workoutData.map(ex => ({
-            groupId: ex.groupId,
-            variant_id: ex.selectedVariantId,
-            preset_id: ex.selectedPresetId,
-            data_stat_type: ex.dataStatType,
-            sets: ex.sets.map(s => {
-                const newSet = {...s};
-                return newSet;
-            })
+        if (saving || loadingPlan || !workoutData.length || workoutData.some(ex => ex.unavailable)) return;
+        const name = document.getElementById('plan-name').value.trim() || "Custom Workout";
+        const exercises = workoutData.map(ex => ({
+            groupId: ex.groupId, name: ex.title, variant_id: ex.selectedVariantId,
+            preset_id: ex.selectedPresetId, both_sides_listed: true,
+            sets: ex.sets.map(s => ({ ...s, unit: getSetGoalUnit(ex) === 'sec' ? 'sec' : s.unit })),
         }));
-
-        const res = await fetch('{{ base }}/create', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({
-                id: currentTemplateId, 
-                name: name, 
-                exercises: payloadExercises
-            })
-        });
-        
-        const json = await res.json();
-        if(json.status === 'success') {
-            window.location.href='{{ base }}/';
-        } else {
-            alert("Error: " + json.message);
+        saving = true;
+        saveButton.disabled = true;
+        saveButton.textContent = 'Saving…';
+        statusLine.textContent = '';
+        try {
+            await api('/workouts' + (currentTemplateId ? '/' + currentTemplateId : ''), {
+                method: currentTemplateId ? 'PUT' : 'POST', body: { name, exercises }
+            });
+            window.location.assign(window.BASE + '/');
+        } catch (error) {
+            statusLine.textContent = error.message;
+            saving = false;
+            saveButton.disabled = false;
+            saveButton.textContent = 'Save';
         }
     };
-
 
     // --- STATS LOGIC ---
     window.openStats = async (groupId, title) => {

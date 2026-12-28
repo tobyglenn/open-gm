@@ -2,179 +2,91 @@ import AppKit
 import SwiftUI
 
 enum AppAppearanceMode: String, CaseIterable, Identifiable {
-    case system
-    case light
-    case dark
+    case system, light, dark
 
     var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .system: "Match System"
-        case .light: "Light"
-        case .dark: "Dark"
-        }
-    }
-
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
-        }
-    }
+    var title: String { self == .system ? "Match Mac" : rawValue.capitalized }
+    var colorScheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
 }
 
-/// Adaptive Light/Dark color palettes that tint both the left sidebar rail and right content pane
-/// with distinct, harmonious shades of the chosen color.
+/// The app's colors. "Original" keeps the exact colors Open GM started with. Every other theme is one hue
+/// run through the same lightness steps, so text and buttons stay equally readable in all of them.
 enum AppBackgroundPalette: String, CaseIterable, Identifiable {
-    case forest
-    case emerald
-    case ocean
-    case cobalt
-    case crimson
-    case amethyst
-    case amber
-    case slate
+    case original, forest, emerald, ocean, cobalt, amethyst, crimson, amber, slate
 
     var id: String { rawValue }
+    var title: String { rawValue.capitalized }
 
-    var title: String {
+    /// Hue in degrees, and how strongly it colors the surfaces and the accent.
+    private var tone: (hue: Double, surface: Double, accent: Double) {
         switch self {
-        case .forest: "Forest"
-        case .emerald: "Emerald"
-        case .ocean: "Ocean"
-        case .cobalt: "Cobalt"
-        case .crimson: "Crimson"
-        case .amethyst: "Amethyst"
-        case .amber: "Amber"
-        case .slate: "Slate"
+        case .original: (255, 0.018, 0)
+        case .forest: (150, 0.030, 0.17)
+        case .emerald: (178, 0.032, 0.13)
+        case .ocean: (225, 0.036, 0.13)
+        case .cobalt: (264, 0.050, 0.15)
+        case .amethyst: (302, 0.050, 0.15)
+        case .crimson: (12, 0.040, 0.16)
+        case .amber: (70, 0.030, 0.15)
+        case .slate: (255, 0.008, 0.03)
         }
     }
 
-    var subtitle: String {
-        switch self {
-        case .forest: "Sage & moss"
-        case .emerald: "Mint & pine"
-        case .ocean: "Coastal teal"
-        case .cobalt: "Sapphire blue"
-        case .crimson: "Ruby & coral"
-        case .amethyst: "Royal violet"
-        case .amber: "Gold & bronze"
-        case .slate: "Cool graphite"
-        }
+    private func surface(light: Double, dark: Double, original: UInt32) -> Color {
+        let t = tone
+        return dynamicColor(light: oklch(light, t.surface * (light > 0.98 ? 0.15 : 0.45), t.hue),
+                            dark: self == .original ? hex(original) : oklch(dark, t.surface, t.hue))
     }
 
-    private typealias RGB = (r: CGFloat, g: CGFloat, b: CGFloat)
-
-    private static func dynamic(light: RGB, dark: RGB, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let c = isDark ? dark : light
-            let a = isDark ? darkAlpha : lightAlpha
-            return NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: a)
-        })
-    }
+    var sidebarBackground: Color { surface(light: 0.935, dark: 0.200, original: 0x0F151D) }
+    var barBackground: Color { surface(light: 0.955, dark: 0.225, original: 0x141B24) }
+    var detailBackground: Color { surface(light: 0.970, dark: 0.170, original: 0x0B1117) }
+    var cardSurface: Color { surface(light: 0.995, dark: 0.232, original: 0x141B24) }
+    var cardSurfaceAlt: Color { surface(light: 0.945, dark: 0.290, original: 0x1E2734) }
+    var cardBorder: Color { surface(light: 0.880, dark: 0.345, original: 0x2C3848) }
 
     var accent: Color {
-        switch self {
-        case .forest: Color(red: 0.14, green: 0.72, blue: 0.36)
-        case .emerald: Color(red: 0.09, green: 0.68, blue: 0.56)
-        case .ocean: Color(red: 0.06, green: 0.62, blue: 0.78)
-        case .cobalt: Color(red: 0.22, green: 0.50, blue: 0.96)
-        case .crimson: Color(red: 0.90, green: 0.26, blue: 0.28)
-        case .amethyst: Color(red: 0.55, green: 0.34, blue: 0.94)
-        case .amber: Color(red: 0.92, green: 0.58, blue: 0.10)
-        case .slate: Color(red: 0.42, green: 0.49, blue: 0.59)
-        }
+        self == .original ? MacTheme.green : dynamicColor(light: oklch(0.50, tone.accent, tone.hue), dark: oklch(0.76, tone.accent, tone.hue))
     }
+    var consoleText: Color { dynamicColor(light: oklch(0.36, tone.surface, tone.hue), dark: oklch(0.86, tone.surface, tone.hue)) }
+}
 
-    /// Deeper/richer shade for the left sidebar rail.
-    var sidebarBackground: Color {
-        switch self {
-        case .forest: Self.dynamic(light: (0.82, 0.93, 0.83), dark: (0.07, 0.14, 0.09))
-        case .emerald: Self.dynamic(light: (0.80, 0.94, 0.89), dark: (0.06, 0.16, 0.15))
-        case .ocean: Self.dynamic(light: (0.79, 0.92, 0.96), dark: (0.06, 0.14, 0.20))
-        case .cobalt: Self.dynamic(light: (0.82, 0.88, 0.98), dark: (0.07, 0.12, 0.24))
-        case .crimson: Self.dynamic(light: (0.98, 0.83, 0.85), dark: (0.20, 0.08, 0.12))
-        case .amethyst: Self.dynamic(light: (0.89, 0.84, 0.98), dark: (0.14, 0.09, 0.23))
-        case .amber: Self.dynamic(light: (0.98, 0.89, 0.75), dark: (0.19, 0.13, 0.07))
-        case .slate: Self.dynamic(light: (0.87, 0.89, 0.93), dark: (0.09, 0.11, 0.14))
-        }
-    }
+/// Colors with a fixed meaning. They stay the same in every theme, and are darker in light mode so they stay readable.
+enum MacTheme {
+    static let green = dynamicColor(light: hex(0x15803D), dark: hex(0x22C55E))
+    static let blue = dynamicColor(light: hex(0x1D4ED8), dark: hex(0x60A5FA))
+    static let amber = dynamicColor(light: hex(0xB45309), dark: hex(0xF59E0B))
+    static let red = dynamicColor(light: hex(0xB91C1C), dark: hex(0xF87171))
+    static let muted = dynamicColor(light: hex(0x4B5563), dark: hex(0xAAB6C4))
+    /// Text on top of any filled color above, or on the accent.
+    static let ink = dynamicColor(light: .white, dark: hex(0x0B1117))
+}
 
-    /// Complementary shade for the right content pane.
-    var detailBackground: Color {
-        switch self {
-        case .forest: Self.dynamic(light: (0.91, 0.97, 0.91), dark: (0.10, 0.19, 0.12))
-        case .emerald: Self.dynamic(light: (0.90, 0.97, 0.95), dark: (0.09, 0.22, 0.19))
-        case .ocean: Self.dynamic(light: (0.89, 0.96, 0.99), dark: (0.08, 0.19, 0.27))
-        case .cobalt: Self.dynamic(light: (0.91, 0.94, 0.99), dark: (0.10, 0.16, 0.31))
-        case .crimson: Self.dynamic(light: (0.99, 0.92, 0.93), dark: (0.26, 0.11, 0.15))
-        case .amethyst: Self.dynamic(light: (0.94, 0.91, 0.99), dark: (0.19, 0.12, 0.30))
-        case .amber: Self.dynamic(light: (0.99, 0.95, 0.88), dark: (0.25, 0.17, 0.09))
-        case .slate: Self.dynamic(light: (0.94, 0.95, 0.97), dark: (0.12, 0.14, 0.19))
-        }
-    }
+private func dynamicColor(light: NSColor, dark: NSColor) -> Color {
+    Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
+}
 
-    private var detailSecondary: Color {
-        switch self {
-        case .forest: Self.dynamic(light: (0.95, 0.98, 0.95), dark: (0.07, 0.15, 0.10))
-        case .emerald: Self.dynamic(light: (0.95, 0.99, 0.98), dark: (0.07, 0.17, 0.17))
-        case .ocean: Self.dynamic(light: (0.94, 0.98, 1.00), dark: (0.06, 0.15, 0.22))
-        case .cobalt: Self.dynamic(light: (0.95, 0.97, 1.00), dark: (0.08, 0.13, 0.25))
-        case .crimson: Self.dynamic(light: (1.00, 0.96, 0.96), dark: (0.20, 0.09, 0.13))
-        case .amethyst: Self.dynamic(light: (0.97, 0.95, 1.00), dark: (0.15, 0.10, 0.24))
-        case .amber: Self.dynamic(light: (1.00, 0.97, 0.93), dark: (0.20, 0.14, 0.08))
-        case .slate: Self.dynamic(light: (0.97, 0.98, 0.99), dark: (0.10, 0.12, 0.16))
-        }
-    }
+private func hex(_ v: UInt32) -> NSColor {
+    NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+}
 
-    var detailGradient: LinearGradient {
-        LinearGradient(
-            colors: [detailBackground, detailSecondary],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+/// OKLCH: equal lightness looks equally light in every hue.
+private func oklch(_ l: Double, _ c: Double, _ hue: Double) -> NSColor {
+    let a = c * cos(hue * .pi / 180), b = c * sin(hue * .pi / 180)
+    let x = pow(l + 0.3963377774 * a + 0.2158037573 * b, 3)
+    let y = pow(l - 0.1055613458 * a - 0.0638541728 * b, 3)
+    let z = pow(l - 0.0894841775 * a - 1.2914855480 * b, 3)
+    func channel(_ v: Double) -> CGFloat {
+        let v = min(max(v, 0), 1)
+        return CGFloat(v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1 / 2.4) - 0.055)
     }
-
-    var cardSurface: Color {
-        switch self {
-        case .forest: Self.dynamic(light: (1, 1, 1), dark: (0.13, 0.24, 0.16), lightAlpha: 0.80, darkAlpha: 0.90)
-        case .emerald: Self.dynamic(light: (1, 1, 1), dark: (0.12, 0.27, 0.24), lightAlpha: 0.80, darkAlpha: 0.90)
-        case .ocean: Self.dynamic(light: (1, 1, 1), dark: (0.11, 0.24, 0.33), lightAlpha: 0.80, darkAlpha: 0.90)
-        case .cobalt: Self.dynamic(light: (1, 1, 1), dark: (0.13, 0.21, 0.38), lightAlpha: 0.80, darkAlpha: 0.90)
-        case .crimson: Self.dynamic(light: (1, 1, 1), dark: (0.32, 0.14, 0.20), lightAlpha: 0.80, darkAlpha: 0.90)
-        case .amethyst: Self.dynamic(light: (1, 1, 1), dark: (0.24, 0.16, 0.37), lightAlpha: 0.80, darkAlpha: 0.90)
-        case .amber: Self.dynamic(light: (1, 1, 1), dark: (0.31, 0.22, 0.12), lightAlpha: 0.82, darkAlpha: 0.90)
-        case .slate: Self.dynamic(light: (1, 1, 1), dark: (0.16, 0.19, 0.25), lightAlpha: 0.84, darkAlpha: 0.92)
-        }
-    }
-
-    var cardSurfaceAlt: Color {
-        switch self {
-        case .forest: Self.dynamic(light: (0.94, 0.98, 0.94), dark: (0.16, 0.29, 0.20))
-        case .emerald: Self.dynamic(light: (0.93, 0.98, 0.96), dark: (0.15, 0.32, 0.28))
-        case .ocean: Self.dynamic(light: (0.93, 0.97, 0.99), dark: (0.14, 0.29, 0.39))
-        case .cobalt: Self.dynamic(light: (0.94, 0.96, 0.99), dark: (0.16, 0.26, 0.44))
-        case .crimson: Self.dynamic(light: (0.99, 0.94, 0.95), dark: (0.37, 0.17, 0.24))
-        case .amethyst: Self.dynamic(light: (0.96, 0.94, 0.99), dark: (0.29, 0.20, 0.43))
-        case .amber: Self.dynamic(light: (0.99, 0.96, 0.91), dark: (0.36, 0.26, 0.15))
-        case .slate: Self.dynamic(light: (0.95, 0.96, 0.98), dark: (0.20, 0.24, 0.31))
-        }
-    }
-
-    var cardBorder: Color {
-        accent.opacity(0.30)
-    }
-
-    var consoleText: Color {
-        Self.dynamic(light: (0.10, 0.24, 0.16), dark: (0.78, 0.91, 0.83))
-    }
+    return NSColor(srgbRed: channel(4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z),
+                   green: channel(-1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z),
+                   blue: channel(-0.0041960863 * x - 0.7034186147 * y + 1.7076147010 * z), alpha: 1)
 }
 
 private struct GMPaletteKey: EnvironmentKey {
-    static let defaultValue: AppBackgroundPalette = .forest
+    static let defaultValue: AppBackgroundPalette = .original
 }
 
 extension EnvironmentValues {
@@ -189,146 +101,66 @@ struct OpenGMSettingsView: View {
     @Binding var appearance: AppAppearanceMode
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Settings")
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(.primary)
-                    Text("Customize Open GM's background color theme and Light/Dark appearance.")
-                        .foregroundStyle(.secondary)
+        Page {
+            MacCard(title: "Color") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], spacing: 16) {
+                    ForEach(AppBackgroundPalette.allCases) { ThemeTile(option: $0, selected: $0 == palette) { option in
+                        withAnimation(.easeInOut(duration: 0.2)) { palette = option }
+                    } }
                 }
-
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Background Color")
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        Text("Tints both the left sidebar rail and the right content area with complementary shades. Adapts automatically to Light and Dark mode.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 12)], spacing: 12) {
-                        ForEach(AppBackgroundPalette.allCases) { option in
-                            let isSelected = option == palette
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    palette = option
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack(spacing: 0) {
-                                        option.sidebarBackground
-                                            .frame(width: 48)
-                                            .overlay(alignment: .topLeading) {
-                                                VStack(alignment: .leading, spacing: 4) {
-                                                    RoundedRectangle(cornerRadius: 2)
-                                                        .fill(option.accent)
-                                                        .frame(width: 24, height: 5)
-                                                    RoundedRectangle(cornerRadius: 2)
-                                                        .fill(.secondary.opacity(0.35))
-                                                        .frame(width: 18, height: 4)
-                                                    RoundedRectangle(cornerRadius: 2)
-                                                        .fill(.secondary.opacity(0.25))
-                                                        .frame(width: 22, height: 4)
-                                                }
-                                                .padding(7)
-                                            }
-                                        Rectangle()
-                                            .fill(option.accent.opacity(0.22))
-                                            .frame(width: 1)
-                                        option.detailBackground
-                                            .overlay(alignment: .topLeading) {
-                                                VStack(alignment: .leading, spacing: 5) {
-                                                    RoundedRectangle(cornerRadius: 4)
-                                                        .fill(option.cardSurface)
-                                                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(option.cardBorder, lineWidth: 0.6))
-                                                        .frame(height: 18)
-                                                    HStack(spacing: 5) {
-                                                        RoundedRectangle(cornerRadius: 3)
-                                                            .fill(option.accent.opacity(0.75))
-                                                            .frame(width: 28, height: 10)
-                                                        RoundedRectangle(cornerRadius: 3)
-                                                            .fill(option.cardSurface)
-                                                            .frame(height: 10)
-                                                    }
-                                                }
-                                                .padding(8)
-                                            }
-                                    }
-                                    .frame(height: 54)
-                                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                            .strokeBorder(option.accent.opacity(0.35), lineWidth: 1)
-                                    )
-
-                                    HStack(spacing: 6) {
-                                        Circle()
-                                            .fill(option.accent)
-                                            .frame(width: 10, height: 10)
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(option.title)
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.primary)
-                                            Text(option.subtitle)
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        if isSelected {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .foregroundStyle(option.accent)
-                                                .font(.system(size: 16))
-                                        }
-                                    }
-                                }
-                                .padding(10)
-                                .background(
-                                    isSelected ? option.accent.opacity(0.14) : palette.cardSurfaceAlt,
-                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(isSelected ? option.accent : palette.cardBorder, lineWidth: isSelected ? 2 : 1)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    Divider().overlay(palette.cardBorder)
-
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Appearance Mode")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Text("Follow macOS Light/Dark mode or lock this app to Light or Dark.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Picker("Appearance", selection: $appearance) {
-                            ForEach(AppAppearanceMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .frame(width: 270)
-                    }
-                }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.cardSurface)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.cardBorder, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 14))
             }
-            .padding(26)
-            .frame(maxWidth: 1100, alignment: .leading)
+            MacCard {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Light or dark").gmHeading()
+                        Text("Match Mac follows your Mac's own setting.").font(.callout).foregroundStyle(MacTheme.muted)
+                    }
+                    Spacer()
+                    GMSegment(selection: $appearance, options: AppAppearanceMode.allCases.map { ($0, $0.title) }).frame(width: 290)
+                }
+            }
         }
+    }
+}
+
+/// A small picture of the app in one theme.
+private struct ThemeTile: View {
+    let option: AppBackgroundPalette
+    let selected: Bool
+    let choose: (AppBackgroundPalette) -> Void
+
+    var body: some View {
+        Button { choose(option) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        RoundedRectangle(cornerRadius: 3).fill(option.accent).frame(width: 12, height: 12)
+                        ForEach([26, 20, 23], id: \.self) { Capsule().fill(Color.primary.opacity(0.22)).frame(width: $0, height: 3) }
+                    }
+                    .padding(9).frame(width: 46, alignment: .leading).frame(maxHeight: .infinity, alignment: .top).background(option.sidebarBackground)
+                    VStack(spacing: 0) {
+                        option.barBackground.frame(height: 13)
+                        VStack(alignment: .leading, spacing: 6) {
+                            LoadStack(fraction: 0.45, color: option.accent, plates: 14, height: 14)
+                            Capsule().fill(option.accent).frame(width: 30, height: 7)
+                        }
+                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(option.cardSurface, in: RoundedRectangle(cornerRadius: 5)).padding(8)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(option.detailBackground)
+                }
+                .frame(height: 78).environment(\.gmPalette, option)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(option.cardBorder, lineWidth: 1))
+                .padding(3)
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? option.accent : .clear, lineWidth: 2))
+                HStack(spacing: 5) {
+                    Text(option.title).font(.callout.weight(selected ? .semibold : .regular))
+                    if selected { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(option.accent) }
+                }.padding(.leading, 4)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.title).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

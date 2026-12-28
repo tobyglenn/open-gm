@@ -7,6 +7,7 @@ import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -28,27 +29,25 @@ class Remote private constructor(private val app: Context) {
     val debug = FieldDebugRecorder(File(app.filesDir, "field_debug"))
     val audio = AudioPassthroughPlayer(app)
 
-    // Pairing
-    var host = ""; var helperHost = ""; var helperPort = 8765; var helperToken = ""
-    var managerUrl = ""; var managerPort = 5001; var managerToken = ""; var hostName = "Not paired"
-
     private val demo = DemoTransport()
-    private val ble = BleTransport(app) { helperToken }
-    private val wifi = WifiTransport { Triple(helperHost, helperPort, helperToken) }
-    val link = LinkRouter(wifi, ble, demo)
+    @Volatile var target = Pairing()
+        private set
+    @Volatile lateinit var link: LinkRouter
+        private set
 
     // Settings
     var mode by Setting("mode", "free_lift") { demo.setMode(it) }
     var followMachine by Flag("follow_machine", true)
     var wakeRequired by Flag("wake_required", false)
-    var wakeWord by Setting("wake_word", "fred")
+    var wakeWord by Setting("wake_word", "fred") { updateHints() }
     var ringMode by Flag("ring_mode", false)
     var predefined by Flag("predefined", true)
     var guidedPilates by Flag("guided_pilates", true)
     var bandKeyword by Setting("band_keyword", "band")
     var beeps by Flag("beeps", true)
-    var connection by Setting("connection", "hybrid") { link.mode = it }
-    var demoMode by Flag("demo", false) { link.demoMode = it }
+    var connection by Setting("connection", "hybrid") { changeTarget(target) }
+    var demoMode by Flag("demo", false) { changeTarget(target) }
+        private set
     var guardOn by Flag("voice_guard", false) { guard.enabled = it }
     var customPhrases: Map<String, String>
         get() = runCatching { JSONObject(prefs.getString("custom_phrases", "{}")!!) }.getOrDefault(JSONObject()).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
@@ -56,20 +55,30 @@ class Remote private constructor(private val app: Context) {
 
     // Live state
     @Volatile var state: JSONObject? = null; private set
+    @Volatile var activating = false; private set
+    @Volatile var checkResistance = false; private set
     @Volatile var feedback = ""; private set
     @Volatile var lastHeard = ""; private set
     var onChange: (() -> Unit)? = null
 
-    val engine = VoiceEngine(app, ::heard, { say(it, false) }, { changed() })
+    val engine = VoiceEngine(app, ::heard, ::speechError, { changed() })
+
+    private fun speechError(message: String) {
+        main.post {
+            stopListening()
+            say(message, false)
+        }
+    }
     private val worker = Executors.newSingleThreadExecutor()
     private val poller = Executors.newSingleThreadExecutor()
     private val generation = AtomicInteger()
     private val tone by lazy { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 60) }.getOrNull() }
 
     init {
-        if (wakeWord == "jarvis") wakeWord = "fred"  // the wake word before 26 December 2026, saved without anybody choosing it
-        link.mode = connection
-        link.demoMode = demoMode
+        if (!prefs.getBoolean("wake_migrated", false)) {
+            if (wakeWord == "jarvis") wakeWord = "fred"
+            prefs.edit().putBoolean("wake_migrated", true).apply()
+        }
         demo.setMode(mode)
         guard.enabled = guardOn
         runCatching { voiceprints.load() }.getOrNull()?.let { guard.importProfiles(it) }
@@ -94,57 +103,123 @@ class Remote private constructor(private val app: Context) {
 
     // Pairing
 
-    private fun loadPairing() { read(runCatching { JSONObject(pairing.load() ?: return) }.getOrNull() ?: return) }
-
-    /** Takes over a pairing made by OpenGM on a Mac. */
-    fun adopt(o: JSONObject) {
-        read(o)
-        savePairing()
-        say("Paired with $hostName.")
+    private fun loadPairing() {
+        val saved = runCatching { pairing.load()?.let { Pairing.from(JSONObject(it)) } }
+        val value = saved.getOrNull()
+        if (value != null && value.problem() == null) target = value
+        else if (saved.isFailure || value != null) say(value?.problem() ?: "Check the saved pairing and enter the addresses and codes again.", false)
+        link = router(target)
     }
 
-    private fun read(o: JSONObject) {
-        host = o.optString("host")
-        helperHost = o.optString("helper_host", host)
-        helperPort = o.optInt("helper_port", 8765)
-        helperToken = o.optString("helper_token")
-        managerPort = o.optInt("manager_port", 5001)
-        managerToken = o.optString("manager_token")
-        managerUrl = o.optString("manager_url")
-        hostName = o.optString("host_name", host)
-    }
+    private fun router(p: Pairing) = LinkRouter(
+        WifiTransport(p),
+        BleTransport(app) { p.helperToken }, demo
+    ).also { it.mode = connection; it.demoMode = demoMode }
 
-    fun savePairing() {
-        ble.close()
-        runCatching {
-            pairing.save(JSONObject().put("host", host).put("helper_host", helperHost).put("helper_port", helperPort).put("helper_token", helperToken)
-                .put("manager_port", managerPort).put("manager_token", managerToken).put("manager_url", managerUrl).put("host_name", hostName).toString())
-        }.onFailure { say("Could not save the pairing: ${it.message}") }
+    /** Commands, callbacks and streams belong to one immutable destination. Never reuse them with a new one. */
+    private fun changeTarget(next: Pairing) {
+        generation.incrementAndGet()
+        stopListening()
+        audio.stop()
+        link.close()
+        target = next
+        state = null
+        activating = false
+        checkResistance = false
+        lastHeard = ""
+        feedback = ""
+        passedOn = ""
+        passedAt = 0L
+        link = router(next)
+        changed()
         poll()
     }
 
-    val isSetUp: Boolean get() = demoMode || helperHost.isNotEmpty() || (helperToken.isNotEmpty() && BleTransport.permitted(app))
-    fun managerBase(): String? = managerUrl.trimEnd('/').ifEmpty { if (host.isEmpty()) null else "http://$host:$managerPort" }
-    /** Mirror and audio need the bandwidth of Wi-Fi. */
-    fun streamUrl(path: String): String? =
-        if (demoMode || helperHost.isEmpty()) null else "http://$helperHost:$helperPort$path?token=${java.net.URLEncoder.encode(helperToken, "UTF-8")}"
+    fun setDemo(on: Boolean) {
+        if (on == demoMode) return
+        demoMode = on
+        if (!on) say(if (target.hasHelper) "Demo ended. Check the machine before training." else "")
+    }
+
+    /** Takes over a pairing made by OpenGM on a Mac. */
+    fun adopt(o: JSONObject): Boolean {
+        val next = runCatching { Pairing.from(o) }.getOrNull() ?: return false
+        return savePairing(next)
+    }
+
+    fun savePairing(next: Pairing): Boolean {
+        next.problem()?.let { say(it, false); return false }
+        if (demoMode) {
+            say("Leave Demo Mode before changing the pairing.", false)
+            return false
+        }
+        try { pairing.save(next.json().toString()) }
+        catch (_: Exception) {
+            say("Could not save this pairing securely. Unlock the phone and try again.", false)
+            return false
+        }
+        changeTarget(next)
+        say(if (next.hasHelper) "Pairing saved. Checking the connection…" else "Open Manager saved.")
+        return true
+    }
+
+    fun forget() {
+        pairing.forget()
+        changeTarget(Pairing())
+        say("Pairing removed from this phone.")
+    }
+
+    val isSetUp: Boolean get() = demoMode || target.hasHelper
+    fun managerBase(): String? = if (demoMode || !target.hasManager) null else target.managerUrl
+
+    fun stream(path: String): StreamEndpoint? {
+        val p = target
+        if (demoMode || p.helperHost.isEmpty() || !p.hasHelper) return null
+        return link.stream(path)
+    }
 
     // Machine
 
     private val polling = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val stateVersion = AtomicInteger()
+    private fun publish(next: JSONObject?) {
+        stateVersion.incrementAndGet()
+        state = next
+    }
 
     fun poll() {
-        if (!isSetUp) { state = null; changed(); return }
+        if (!isSetUp) return
+        if (demoMode) {
+            val snapshot = link.state()
+            if (snapshot.toString() != state?.toString()) { publish(snapshot); changed() }
+            return
+        }
         if (polling.getAndSet(true)) return
+        val route = link
+        val version = stateVersion.get()
+        val old = state?.let { signature(it) } + route.active
         poller.execute {
-            val old = state?.let { signature(it) } + link.active
-            val next = runCatching { link.state() }.getOrNull()?.takeIf { it.optString("error") != "unauthorized" || run { say("Wrong pairing code for the Gym Monster."); false } }
-            state = next
-            polling.set(false)
-            val m = next?.takeUnless { it.isNull("mode") }?.optString("mode")
-            if (followMachine && !demoMode && !opening && m in MODES && m != mode) mode = m!!
-            if (old != next?.let { signature(it) } + link.active) changed()
-            if (next != null) passOnNotes()
+            val response = runCatching { route.state() }
+            val result = response.getOrNull()
+            main.post {
+                polling.set(false)
+                if (route !== link) { poll(); return@post }
+                if (version != stateVersion.get()) return@post
+                val next = result?.takeUnless { it.has("error") || it.optInt("http_status") >= 400 }
+                if (result?.optString("error") == "unauthorized" && feedback != "Wrong pairing code for the Gym Monster.")
+                    say("Wrong pairing code for the Gym Monster.", false)
+                val issue = response.exceptionOrNull()?.message.orEmpty()
+                if (next == null && (issue.startsWith("Update Open GM Helper") || issue.startsWith("Pair the Gym Monster")) &&
+                    feedback != issue && !activating && !checkResistance) say(issue, false)
+                val previouslyUncertain = checkResistance
+                if (!activating && canActivate(next)) checkResistance = false
+                publish(next)
+                if (previouslyUncertain != checkResistance) changed()
+                val m = next?.takeUnless { it.isNull("mode") }?.optString("mode")
+                if (followMachine && !demoMode && !opening && m in MODES && m != mode) mode = m!!
+                if (old != next?.let { signature(it) } + route.active) changed()
+                if (next != null) passOnNotes()
+            }
         }
     }
 
@@ -157,25 +232,27 @@ class Remote private constructor(private val app: Context) {
      */
     private fun passOnNotes() {
         val base = managerBase() ?: return
-        if (link.active != "Wi-Fi" || demoMode || managerToken.isEmpty()) return
+        val route = link
+        val p = target
+        if (route.active != "Wi-Fi" || demoMode || !p.hasManager) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (passedAt != 0L && now - passedAt < 120_000) return
         passedAt = now
         Thread {
             runCatching {
-                val r = managerCall("GET", "$base/api/v1/helper/payload", null, managerToken)
+                val r = managerCall("GET", "$base/api/v1/helper/payload", null, p.managerToken, p.managerPin) { route === link && !demoMode }
                 val exercises = r.optJSONObject("exercises") ?: return@runCatching
-                val text = "$helperHost $r"
+                val text = "${p.helperHost} $r"
                 if (text == passedOn) return@runCatching
                 r.remove("exercises")
-                if (link.request("PUT", "/notes", r).optBoolean("ok") && link.request("PUT", "/exercise-context", JSONObject().put("exercises", exercises)).optBoolean("ok")) passedOn = text
+                if (route.request("PUT", "/notes", r).optBoolean("ok") && route.request("PUT", "/exercise-context", JSONObject().put("exercises", exercises)).optBoolean("ok") && route === link) passedOn = text
             }
         }.start()
     }
 
     private fun signature(o: JSONObject) = JSONObject(o.toString()).apply { remove("timestamp_ms"); remove("observed_at_ms") }.toString()
 
-    fun heard(alternatives: List<String>, samples: FloatArray?) {
+    fun heard(alternatives: List<String>, samples: FloatArray?, completedAt: Long) {
         val clip = samples?.let { debug.addClip(it) }
         if (alternatives.isEmpty()) { debug.logEvent("no_speech", JSONObject().put("clip", clip)); return }
         // Take the first alternative that is a command; "ad 5 pounds" is often followed by "add 5 pounds".
@@ -183,16 +260,16 @@ class Remote private constructor(private val app: Context) {
         // "On" and "off" sound alike. When the phone is not sure which was said, off is the safe one.
         val off = parsed.firstOrNull { p -> p.matched && p.actions.map { it.action } == listOf("turn_off") }
         val best = parsed.firstOrNull { it.matched }?.let { p -> if (off != null && p.actions.any { it.action == "turn_on" }) off else p } ?: parsed.first()
-        handle(best, samples, clip)
+        handle(best, samples, clip, completedAt = completedAt)
     }
 
-    private fun parse(text: String) = parser.parse(text, mode = mode, wakeWordEnabled = wakeRequired, wakeWord = wakeWord, bandKeyword = bandKeyword,
+    fun parse(text: String, spoken: Boolean = true) = parser.parse(text, mode = mode, wakeWordEnabled = spoken && wakeRequired, wakeWord = wakeWord, bandKeyword = bandKeyword,
         customPhrases = customPhrases, ringMode = ringMode, predefinedGuided = predefined, guidedPilates = guidedPilates)
 
     /** A command the user typed; the phone's owner is present, so Voice Guard does not apply. */
-    fun type(text: String) = handle(parse(text), null, null, typed = true)
+    fun type(text: String) = handle(parse(text, spoken = false), null, null, typed = true)
 
-    private fun handle(r: ParseResult, samples: FloatArray?, clip: String?, typed: Boolean = false) {
+    private fun handle(r: ParseResult, samples: FloatArray?, clip: String?, typed: Boolean = false, completedAt: Long = SystemClock.elapsedRealtime()) {
         lastHeard = r.raw
         debug.logEvent("parse_result", JSONObject().put("transcript", r.raw).put("matched", r.matched).put("reason", r.reason ?: JSONObject.NULL)
             .put("wake_word", r.wakeWordMatched).put("mode", mode).put("clip", clip ?: JSONObject.NULL).put("actions", r.actions.joinToString { it.action }))
@@ -210,7 +287,7 @@ class Remote private constructor(private val app: Context) {
                 return beep(false)
             }
         }
-        send(r.actions)
+        send(r.actions, fromMic = !typed, queued = completedAt)
     }
 
     /** The Free Lift, Guided, Pilates and Rowing buttons. The machine has no page to open for a guided workout; that starts from its own list. */
@@ -227,46 +304,125 @@ class Remote private constructor(private val app: Context) {
 
     fun send(action: String, params: Map<String, Any> = emptyMap()) = send(listOf(ParsedAction(action, params)))
 
-    /** Runs the actions in order and stops at the first one that fails, so a chain never half-applies silently. */
-    private fun send(actions: List<ParsedAction>) {
+    /** Capture exactly the reviewed actions. Do not parse mutable phrases again after confirmation. */
+    fun perform(actions: List<ParsedAction>) = send(actions)
+
+    private fun send(actions: List<ParsedAction>, fromMic: Boolean = false, queued: Long = SystemClock.elapsedRealtime()) {
         if (!isSetUp) return say("Connect to a Gym Monster first, or turn on Demo Mode.", false)
-        val cancel = actions.any { it.action == "cancel_command" }
-        if (cancel) {
-            generation.incrementAndGet()  // drops everything still waiting
-            Thread { runCatching { link.command("cancel_command") }; say("Cancelled"); beep(true) }.start()
-            return
+        if (actions.isEmpty()) return
+        val route = link
+        val stop = actions.singleOrNull()?.action in setOf("turn_off", "cancel_command")
+        val turnsOn = actions.any { it.action == "turn_on" }
+        if (stop) {
+            generation.incrementAndGet()
+            activating = false
+        } else if (turnsOn) {
+            if (activating || checkResistance) return say("Check the resistance on your machine first.", false)
+            activating = true
+            changed()
         }
         val mine = generation.get()
-        worker.execute {
-            val done = ArrayList<String>()
-            for (a in actions) {
-                if (generation.get() != mine) return@execute
-                val began = System.currentTimeMillis()
-                val reply = try { link.command(a.action, a.params) } catch (e: Exception) { JSONObject().put("ok", false).put("detail", e.message ?: "no answer") }
-                debug.logEvent("helper_command", JSONObject().put("action", a.action).put("ok", reply.optBoolean("ok")).put("reason", reply.optString("reason"))
-                    .put("detail", reply.optString("detail")).put("link", link.active ?: JSONObject.NULL).put("latency_ms", System.currentTimeMillis() - began))
-                reply.optJSONObject("state")?.let { state = it }
-                done += describeReply(a.action, reply)
-                say(done.joinToString("\n"), reply.optBoolean("ok"))
-                if (!reply.optBoolean("ok")) return@execute beep(false)
+        val source = listeningRequest
+        fun valid() = mine == generation.get() && link === route && (!fromMic || stop || source == listeningRequest)
+        fun report(text: String, ok: Boolean) {
+            main.post {
+                if (valid()) { say(text, ok); beep(ok) }
             }
-            beep(true)
+        }
+        val task = Runnable {
+            val done = ArrayList<String>()
+            var preceding: JSONObject? = null
+            for ((index, a) in actions.withIndex()) {
+                if (!valid()) return@Runnable
+                val began = SystemClock.elapsedRealtime()
+                if (!stop && began - queued > 5000)
+                    return@Runnable report("The command expired. Check the machine and try again.", false)
+                if (a.action == "turn_on") {
+                    // Get a fresh, independent reading even when the screen is off and the UI isn't polling.
+                    val current = runCatching { route.state() }.getOrNull()
+                    if (!valid()) return@Runnable
+                    activationProblem(current, preceding, SystemClock.elapsedRealtime() - queued)?.let {
+                        return@Runnable report(it, false)
+                    }
+                }
+                val reply = try {
+                    route.command(a.action, a.params) {
+                        valid() && (stop || SystemClock.elapsedRealtime() - queued <= 5000)
+                    }
+                } catch (e: Exception) {
+                    JSONObject().put("ok", false).put("detail", (e.message ?: "No answer.") + " Check the machine.")
+                }
+                if (!valid()) return@Runnable
+                if (a.action == "turn_on" || a.action == "turn_off") {
+                    val confirmed = reply.optBoolean("ok") && reply.optBoolean("confirmed")
+                    main.post {
+                        if (valid()) {
+                            checkResistance = !confirmed
+                            if (!confirmed) publish(null)
+                        }
+                    }
+                }
+                debug.logEvent("helper_command", JSONObject().put("action", a.action).put("ok", reply.optBoolean("ok")).put("reason", reply.optString("reason"))
+                    .put("detail", reply.optString("detail")).put("link", route.active ?: JSONObject.NULL).put("latency_ms", SystemClock.elapsedRealtime() - began))
+                reply.optJSONObject("state")?.let { next ->
+                    main.post { if (valid() && (!checkResistance || next.opt("weight_on") == true)) publish(next) }
+                }
+                done += describeReply(a.action, reply)
+                if (!reply.optBoolean("ok")) return@Runnable report(done.joinToString("\n"), false)
+                if (index < actions.lastIndex && !canContinueChain(reply))
+                    return@Runnable report(done.joinToString("\n") + "\nCheck the machine before the next command.", false)
+                preceding = reply
+            }
+            report(done.joinToString("\n"), true)
+        }
+        // Weight off must never sit behind a queued adjustment or voice chain.
+        if (stop) Thread(task, "opengm-stop").start()
+        else worker.execute {
+            try { task.run() } finally {
+                if (turnsOn) main.post {
+                    if (mine == generation.get() && link === route) { activating = false; changed() }
+                }
+            }
         }
     }
 
     // Microphone and background service
 
+    @Volatile private var listeningRequest = 0
     fun startListening() {
+        if (!isSetUp) return say("Connect or try Demo Mode before starting the microphone.", false)
+        if (engine.isListening) return
         val problem = engine.unavailableReason()
         if (problem != null) return say(problem, false)
-        app.startForegroundService(Intent(app, HotMicService::class.java))
+        // Warm the authenticated Wi-Fi connection while speech recognition starts.
+        if (!demoMode && target.helperHost.isNotEmpty() && link.active != "Bluetooth") poll()
+        val request = ++listeningRequest
+        try {
+            app.startForegroundService(Intent(app, HotMicService::class.java).putExtra("request", request))
+        } catch (_: RuntimeException) {
+            say("Open the app and allow microphone access before starting.", false)
+        }
     }
 
-    fun stopListening() { app.stopService(Intent(app, HotMicService::class.java)) }
+    fun currentRequest(request: Int) = request > 0 && request == listeningRequest && isSetUp
 
-    fun saveVoiceprint() { runCatching { voiceprints.save(guard.exportProfiles()) } }
+    fun stopListening() {
+        listeningRequest++
+        val wasListening = engine.isListening
+        engine.stopHotMic()
+        if (wasListening) say("Microphone off")
+        app.stopService(Intent(app, HotMicService::class.java))
+    }
 
-    fun exportDebug(): File? = debug.stopAndExportZip(JSONObject().put("model", Build.MODEL).put("android", Build.VERSION.RELEASE).put("microphone", engine.activeMicLabel())
+    fun saveVoiceprint(): Boolean = runCatching { voiceprints.save(guard.exportProfiles()) }.isSuccess
+
+    fun clearVoiceprints() {
+        voiceprints.forget()
+        guard.importProfiles("{}")
+        guardOn = false
+    }
+
+    fun exportDebug(): File? = debug.stopAndExportZip(JSONObject().put("app_version", app.packageManager.getPackageInfo(app.packageName, 0).versionName).put("model", Build.MODEL).put("android", Build.VERSION.RELEASE).put("microphone", engine.activeMicLabel())
         .put("locale", Locale.getDefault().toString()).put("wake_word_enabled", wakeRequired).put("voice_guard_enabled", guardOn).put("connection_mode", connection)
         .put("helper_reachable", state != null))
 

@@ -68,7 +68,7 @@ class LiftControl(private val ui: MachineUi, private val map: ScreenMap, private
 
     private fun <T : Any> until(ms: Long, get: (LiftScreen) -> T?): T? {
         var left = ms
-        while (left > 0) {
+        while (left > 0 && !cancelled()) {
             page()?.let(get)?.let { return it }
             ui.sleep(100)
             left -= 100
@@ -156,7 +156,7 @@ class LiftControl(private val ui: MachineUi, private val map: ScreenMap, private
 
     private fun <T : Any> seen(ms: Long, get: (List<UiNode>) -> T?): T? {
         var left = ms
-        while (left > 0) {
+        while (left > 0 && !cancelled()) {
             ui.nodes()?.let(get)?.let { return it }
             ui.sleep(100)
             left -= 100
@@ -188,14 +188,17 @@ class LiftControl(private val ui: MachineUi, private val map: ScreenMap, private
     }
 
     private fun toggle(action: String, s: LiftScreen, want: Boolean): CommandResult {
-        val now = weightOn(s)
+        val latest = page() ?: return fail(action, "state_unknown", "Check the control on the machine.")
+        val now = weightOn(latest)
         if (now == want) return ok(action, "already", true)
-        // Pressing the button when it is not clear what it does could load the cables, so turning on needs the exact words.
-        if (want && now != false) return fail(action, "state_unknown", "The button does not say \"turn on\" right now.")
-        if (!ui.tapAt(s.main.cx, s.main.cy)) return fail(action, "tap_failed", "The tap did not go through.")
-        until(4000) { p -> if (if (want) weightOn(p) != false else weightOn(p) == false) true else null }
-            ?: return fail(action, "no_change", "The button was pressed but the weight did not turn ${if (want) "on" else "off"}.")
-        if (want) learnTurnOff()
+        if (now == null || now != weightOn(s) || mode(s) != mode(latest))
+            return fail(action, "state_unknown", "The weight state is unclear. Check it on the machine.")
+        if (!ui.pressButton(latest.main)) return fail(action, "tap_failed", "The tap did not go through.")
+        // A transition, countdown or disappearing button is not a confirmation. A new
+        // language can supply an off label only after the display settles.
+        if (want && until(4000) { p -> true.takeIf { weightOn(p) != false } } == true) learnTurnOff()
+        if (until(if (want) 1200 else 4000) { p -> true.takeIf { weightOn(p) == want } } != true)
+            return fail(action, "no_change", "Could not confirm the change. Check the weight on the machine.")
         return ok(action, "done", true)
     }
 
@@ -204,6 +207,7 @@ class LiftControl(private val ui: MachineUi, private val map: ScreenMap, private
         var last = ""
         var same = 0
         repeat(40) {
+            if (cancelled()) return
             val s = page() ?: return
             val now = s.main.label.trim()
             if (map.isTurnOff(now) || map.isTurnOn(now)) return
@@ -250,6 +254,21 @@ class LiftControl(private val ui: MachineUi, private val map: ScreenMap, private
     private fun wheels(action: String, extra: Boolean, target: (Double) -> Double): CommandResult {
         val s = page() ?: return fail(action, "not_readable", "The page changed.")
         if (s.wheels.isEmpty()) return fail(action, "control_not_found", "There is no number wheel on this page.")
+        if (!action.endsWith("levels") && s.unit !in setOf("kg", "lbs"))
+            return fail(action, "unit_unknown", "Check the weight unit on the machine.")
+        // The machine's 220 lb / 100 kg rating is shared between both cables.
+        val limit = if (action.endsWith("levels")) 20.0 else {
+            val total = if (s.unit != "kg") maxWeight else if (maxWeight == 220.0) 100.0 else maxWeight / 2.2046226
+            total / s.wheels.size
+        }
+        // Check both sides before moving either wheel. A heavier second side must not
+        // leave the first side adjusted when the request exceeds the configured limit.
+        for ((i, wheel) in s.wheels.withIndex()) {
+            val value = if (wheel.isExtra == extra) wheel.value else s.badges.getOrNull(i)?.let(Wheel::number)
+            val goal = target(value ?: return fail(action, "not_readable", "Check both weight displays."))
+            if (!goal.isFinite() || goal < 0 || !limit.isFinite() || goal > limit)
+                return fail(action, "over_limit", "The requested setting is outside the limit.")
+        }
         val unit = if (action.endsWith("levels")) "" else " " + s.unit.orEmpty()
         var worst: CommandResult? = null
         val reached = ArrayList<String>()
@@ -257,7 +276,6 @@ class LiftControl(private val ui: MachineUi, private val map: ScreenMap, private
             if (!face(i, extra)) return fail(action, "control_not_found", "Could not switch the wheel between weight and extra weight.")
             val now = page()?.wheels?.getOrNull(i)?.value ?: return fail(action, "not_readable", "The value can no longer be read.")
             val goal = target(now)
-            val limit = if (s.unit == "kg") maxWeight / 2.2046226 else maxWeight
             if (goal > limit) return fail(action, "over_limit", "${show(goal)} is above the ${show(limit)} limit.")
             val r = spin(action, i, goal)
             if (extra) face(i, false)
@@ -335,6 +353,7 @@ class LiftControl(private val ui: MachineUi, private val map: ScreenMap, private
         var last: Double? = null
         var same = 0
         repeat(20) {
+            if (cancelled()) return null
             ui.sleep(120)
             val v = page()?.wheels?.getOrNull(i)?.value
             if (v != null && v != before && v == last) { if (++same >= 2) return v } else same = 0

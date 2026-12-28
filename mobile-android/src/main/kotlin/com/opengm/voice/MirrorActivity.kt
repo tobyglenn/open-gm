@@ -18,7 +18,6 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.URL
 
 /** Shows the Gym Monster screen; a tap here is a tap there. Teach mode uses a tap to learn where a control is. */
@@ -26,7 +25,10 @@ class MirrorActivity : Activity() {
     private lateinit var remote: Remote
     private lateinit var picture: Picture
     private lateinit var status: TextView
-    @Volatile private var running = false
+    @Volatile private var generation = 0
+    private lateinit var route: LinkRouter
+    private val running get() = !isDestroyed && route === remote.link
+    private var shownAt = 0L
     private var teach: Pair<String, Boolean>? = null
 
     private inner class Picture(c: Activity) : View(c) {
@@ -56,6 +58,7 @@ class MirrorActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         remote = Remote.get(this)
+        route = remote.link
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         picture = Picture(this).apply { contentDescription = "Gym Monster screen" }
         status = TextView(this).apply { setTextColor(Color.WHITE); textSize = 14f; setPadding(32, 24, 32, 24); setBackgroundColor(0xaa000000.toInt()); text = "Connecting…" }
@@ -69,34 +72,59 @@ class MirrorActivity : Activity() {
         })
     }
 
-    override fun onStart() { super.onStart(); running = true; Thread({ loop() }, "opengm-mirror").start() }
-    override fun onStop() { running = false; super.onStop() }
+    override fun onStart() {
+        super.onStart()
+        if (!running) return finish()
+        val id = ++generation
+        Thread({ loop(id) }, "opengm-mirror").start()
+    }
+
+    override fun onStop() {
+        generation++
+        picture.frame = null
+        teach = null
+        super.onStop()
+    }
 
     private fun note(text: String) = runOnUiThread { status.text = text; status.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE }
 
-    private fun loop() {
-        while (running) {
-            if (remote.demoMode) { show(demoPicture()); note("Demo: tap −, + or the button"); Thread.sleep(300); continue }
-            try {
-                stream(remote.streamUrl("/mirror.mjpeg") ?: throw IOException("Mirroring needs Wi-Fi to the Gym Monster."))
-            } catch (e: Exception) {
-                if (running) note(e.message ?: "Mirror stopped")
+    private fun loop(id: Int) {
+        while (id == generation && running) {
+            if (remote.demoMode) {
+                show(demoPicture(), id)
+                if (teach == null) note("Demo · Tap −, + or the weight button")
+                Thread.sleep(300)
+                continue
             }
-            if (running) Thread.sleep(1500)
+            try {
+                val endpoint = remote.stream("/mirror.mjpeg") ?: throw IOException("Mirroring needs Wi-Fi to the Gym Monster.")
+                stream(endpoint, id)
+            } catch (e: Exception) {
+                if (running && id == generation) note(e.message ?: "Mirror stopped")
+            }
+            runOnUiThread {
+                if (id == generation) { picture.frame = null; picture.invalidate() }
+            }
+            if (running && id == generation) Thread.sleep(1500)
+        }
+        if (id == generation) runOnUiThread { finish() }
+    }
+
+    private fun show(b: Bitmap, id: Int) = runOnUiThread {
+        if (running && generation == id) {
+            shownAt = android.os.SystemClock.elapsedRealtime()
+            picture.frame = b
+            picture.invalidate()
         }
     }
 
-    private fun show(b: Bitmap) = runOnUiThread { picture.frame = b; picture.invalidate() }
-
-    private fun stream(url: String) {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 4000
-        conn.readTimeout = 10_000
+    private fun stream(endpoint: StreamEndpoint, id: Int) {
+        val conn = endpoint.open { running && generation == id }
         try {
             if (conn.responseCode != 200) throw IOException(if (conn.responseCode == 503) "Start Mirror & Audio in Open GM Helper on the Gym Monster." else "Mirror refused (${conn.responseCode}).")
             val inp = BufferedInputStream(conn.inputStream, 1 shl 16)
             var first = true
-            while (running) {
+            while (running && generation == id) {
                 var length = -1
                 while (true) {
                     val line = line(inp) ?: return
@@ -107,10 +135,10 @@ class MirrorActivity : Activity() {
                 val data = ByteArray(length)
                 var n = 0
                 while (n < length) { val r = inp.read(data, n, length - n); if (r < 0) return; n += r }
-                BitmapFactory.decodeByteArray(data, 0, length)?.let { show(it) }
-                if (first) { first = false; note(if (teach == null) "" else status.text.toString()) }
+                BitmapFactory.decodeByteArray(data, 0, length)?.let { show(it, id) }
+                if (first) { first = false; runOnUiThread { if (teach == null && id == generation) note("") } }
             }
-        } finally { conn.disconnect() }
+        } finally { endpoint.close(conn) }
     }
 
     private fun line(i: InputStream): String? {
@@ -124,12 +152,16 @@ class MirrorActivity : Activity() {
     }
 
     private fun touched(x: Double, y: Double) {
+        val id = generation
+        val time = shownAt
+        val current = { running && id == generation && android.os.SystemClock.elapsedRealtime() - time < 2000 }
+        if (!current()) return note("Waiting for a fresh picture. Check the machine.")
         val t = teach
         teach = null
         Thread {
             val r = runCatching {
-                if (t == null) remote.link.tap(x, y)
-                else remote.link.request("POST", "/selectors/teach", JSONObject().put(if (t.second) "reader" else "action", t.first).put("nx", x).put("ny", y))
+                if (t == null) route.tap(x, y, current)
+                else route.request("POST", "/selectors/teach", JSONObject().put(if (t.second) "reader" else "action", t.first).put("nx", x).put("ny", y), current = current)
             }.getOrElse { JSONObject().put("ok", false).put("detail", it.message) }
             when {
                 !r.optBoolean("ok") -> note(r.optString("detail").ifEmpty { "That tap did not go through." })
@@ -160,7 +192,12 @@ class MirrorActivity : Activity() {
         text("Demo Gym Monster", 480f, 70f, 32f)
         text("−", 160f, 300f, 120f)
         text("+", 800f, 300f, 120f)
-        text(if (s.isNull("weight_value")) "Level ${s.optInt("rowing_level")}" else "${s.optDouble("weight_value").toInt()} lbs", 480f, 290f, 96f)
+        val value = when (s.optString("mode")) {
+            "pilates" -> "${s.optJSONArray("pilates_bands")?.length() ?: 0} bands"
+            "rowing" -> "Level ${s.optInt("rowing_level")}"
+            else -> "${s.optDouble("weight_value", 0.0).toInt()} lbs"
+        }
+        text(value, 480f, 290f, 80f)
         val on = s.optBoolean("weight_on")
         p.color = if (on) Color.rgb(185, 28, 28) else Color.rgb(21, 128, 61)
         c.drawRoundRect(300f, 400f, 660f, 500f, 20f, 20f, p)

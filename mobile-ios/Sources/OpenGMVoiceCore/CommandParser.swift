@@ -12,6 +12,16 @@ public struct ParsedAction: Equatable, Sendable {
         self.bands = bands
         self.matchedPhrase = matchedPhrase
     }
+
+    /// What goes to the machine. The helper only accepts amounts as numbers, not as text.
+    public var request: [String: Any] {
+        var out: [String: Any] = params
+        for key in ["weight", "from_weight", "to_weight", "delta", "max_kg"] {
+            if let text = params[key], let amount = Double(text) { out[key] = amount }
+        }
+        if !bands.isEmpty { out["bands"] = bands }
+        return out
+    }
 }
 
 public struct ParseResult: Equatable, Sendable {
@@ -94,8 +104,9 @@ public final class CommandParser: @unchecked Sendable {
         if text.isEmpty {
             return ParseResult(matched: false, reason: "empty", wakeWordMatched: false, actions: [], raw: utterance)
         }
-        let targetWake = (wakeWord ?? wakeDefault).lowercased()
-        var prefixes = Array(Set(["hey \(targetWake)", targetWake] + wakeAliases))
+        let chosen = normalize(wakeWord ?? wakeDefault)
+        let targetWake = chosen.isEmpty ? wakeDefault : chosen
+        var prefixes = Array(Set(["hey \(targetWake)", targetWake] + (targetWake == wakeDefault ? wakeAliases : [])))
         prefixes.sort { $0.count > $1.count }
 
         var wakeMatched = false
@@ -117,6 +128,10 @@ public final class CommandParser: @unchecked Sendable {
 
         func parseOne(_ seg: String, _ custom: [String: String]) -> [ParsedAction]? {
             if let target = custom[seg] {
+                // A custom phrase must never change the meaning of a release, pause or cancel command.
+                if let builtIn = parseSegment(seg, mode: mode, bandKeyword: bandKeyword.lowercased(), defaultUnit: defaultUnit,
+                                              ringMode: ringMode, predefinedGuided: predefinedGuided, guidedPilates: guidedPilates),
+                   VoiceGuard.alwaysAllowed.contains(builtIn.action) { return [builtIn] }
                 if commands[target] != nil {
                     guard allowed(target, mode: mode, ringMode: ringMode, predefinedGuided: predefinedGuided, guidedPilates: guidedPilates) else { return nil }
                     return [ParsedAction(action: target, matchedPhrase: seg)]
@@ -212,7 +227,8 @@ public final class CommandParser: @unchecked Sendable {
     }
 
     private func parseNumber(_ token: String) -> Double? {
-        Double(token)
+        guard let n = Double(token), n.isFinite, n >= 0, n < Double(Int.max) else { return nil }
+        return n
     }
 
     private func parseUnit(_ token: String?, fallback: String) -> String {
@@ -290,6 +306,7 @@ public final class CommandParser: @unchecked Sendable {
         if let g = matchGroups("^(?:change|from)\\s+(\\d+(?:\\.\\d+)?)\\s*(kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?)?\\s+to\\s+(\\d+(?:\\.\\d+)?)\\s*(kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?)?$", in: seg),
            let v1 = parseNumber(g[1]), let v2 = parseNumber(g[3]),
            allowed("change_weight", mode: mode, ringMode: ringMode, predefinedGuided: predefinedGuided, guidedPilates: guidedPilates) {
+            if !g[2].isEmpty, !g[4].isEmpty, parseUnit(g[2], fallback: defaultUnit) != parseUnit(g[4], fallback: defaultUnit) { return nil }
             let u = parseUnit(g[4].isEmpty ? g[2] : g[4], fallback: defaultUnit)
             return ParsedAction(action: "change_weight", params: ["from_weight": "\(v1)", "to_weight": "\(v2)", "unit": u], matchedPhrase: seg)
         }
@@ -309,13 +326,15 @@ public final class CommandParser: @unchecked Sendable {
         if let g = matchGroups("^(?:add|increase by|up|plus)\\s+(\\d+(?:\\.\\d+)?)\\s*levels?$", in: seg),
            let v = parseNumber(g[1]),
            allowed("add_levels", mode: mode, ringMode: ringMode, predefinedGuided: predefinedGuided, guidedPilates: guidedPilates) {
-            return ParsedAction(action: "add_levels", params: ["delta": "\(Int(v.rounded()))"], matchedPhrase: seg)
+            guard let levels = Int(exactly: v), (1...20).contains(levels) else { return nil }
+            return ParsedAction(action: "add_levels", params: ["delta": "\(levels)"], matchedPhrase: seg)
         }
 
         if let g = matchGroups("^(?:remove|decrease by|down|minus)\\s+(\\d+(?:\\.\\d+)?)\\s*levels?$", in: seg),
            let v = parseNumber(g[1]),
            allowed("remove_levels", mode: mode, ringMode: ringMode, predefinedGuided: predefinedGuided, guidedPilates: guidedPilates) {
-            return ParsedAction(action: "remove_levels", params: ["delta": "\(Int(v.rounded()))"], matchedPhrase: seg)
+            guard let levels = Int(exactly: v), (1...20).contains(levels) else { return nil }
+            return ParsedAction(action: "remove_levels", params: ["delta": "\(levels)"], matchedPhrase: seg)
         }
 
         if let g = matchGroups("^(?:add|increase by|up|plus)\\s+(\\d+(?:\\.\\d+)?)\\s*(kg|kgs|kilo|kilos|kilograms?|lb|lbs|pounds?)?$", in: seg),

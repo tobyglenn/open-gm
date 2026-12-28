@@ -132,7 +132,11 @@ class FakeSpeediance(val reader: ScreenReader, var known: ScreenMap) : MachineUi
         }
     }.map { if (it.desc.startsWith("Pilates\n")) UiNode("", if (words[lang]!![8] == "Pilates") "Pilates\nPilates" else words[lang]!![8] + "\nX", "", true, false, it.left, it.top, it.right, it.bottom, it.ref) else it }
 
+    /** Touch control ends when the machine restarts. The screen can still be read, and buttons pressed by name. */
+    var touch = true; var deaf = false; var clicks = 0
+
     override fun tapAt(x: Double, y: Double): Boolean {
+        if (!touch) return false
         val was = on
         onTap(this)
         justOn = on && !was
@@ -177,6 +181,7 @@ class FakeSpeediance(val reader: ScreenReader, var known: ScreenMap) : MachineUi
     private fun rowBand(id: String) = if (id == "mode4") .80.. .835 else 0.0..1.0
 
     override fun drag(x1: Double, y1: Double, x2: Double, y2: Double, ms: Long): Boolean {
+        if (!touch) return false
         if (page == "languages") { scrolled = y2 < y1; return true }
         if (page != "lift" || menu.isNotEmpty()) { bad += "drag on $page"; return true }
         val a = if (rtl) 1 - x1 else x1; val b = if (rtl) 1 - x2 else x2
@@ -188,6 +193,8 @@ class FakeSpeediance(val reader: ScreenReader, var known: ScreenMap) : MachineUi
     }
     override fun press(target: Target) = tapAt(target.x, target.y)
     override fun fallback(action: String): Boolean { if (action != "turn_on" && action != "turn_off") return false; bad += "key"; on = !on; return true }
+    override fun touchReady() = touch
+    override fun pressButton(node: UiNode) = if (touch) tapAt(node.cx, node.cy) else if (deaf) true else { clicks++; if (node.ref == "main") on = !on else bad += "clicked ${node.ref}"; true }
     override fun observe(nodes: List<UiNode>): Observation {
         val base = reader.read(nodes, emptySet()); val s = LiftScreen.of(nodes) ?: return if (known.homeButton(nodes) != null) base.copy(page = "home", mode = null, weightOn = null) else base
         val c = LiftControl(this, known, 0.0) { false }
@@ -289,9 +296,27 @@ fun scanChecks(repo: File, check: (Boolean, String) -> Unit) {
         at { page = "settings" }.let { (f, x) -> check(x.run("open_mode", p("mode" to "pilates")).reason == "wrong_page" && !x.run("turn_on", p()).ok && !f.on && f.bad.isEmpty() && f.page == "settings", "$name other pages are left alone") }
     }
 
+    // After the machine restarts nothing can touch the screen until the Mac starts that part again
+    for (name in full.names) fake { known = full; lang = name; page = "lift"; touch = false }.let { f ->
+        val x = CommandExecutor({ reader }, f) { AutoExtraWeightConfig() }
+        x.run("turn_on", p()).let { check(it.ok && it.confirmed == true && f.on && f.clicks == 1, "$name on without touch: ${it.reason} ${it.detail}") }
+        check(x.run("turn_on", p()).reason == "already" && f.on && f.clicks == 1, "$name on twice without touch presses once")
+        x.run("turn_off", p()).let { check(it.ok && it.confirmed == true && !f.on && f.clicks == 2, "$name off without touch: ${it.reason} ${it.detail}") }
+        check(x.run("turn_off", p()).reason == "already" && !f.on && f.clicks == 2 && f.bad.isEmpty(), "$name off again without touch never turns it on")
+        for ((a, args) in listOf("set_weight" to p("weight" to 20), "set_mode" to p("mode" to "chain"), "set_extra_weight" to p("weight" to 5), "flip_screen" to p()))
+            x.run(a, args).let { check(!it.ok && it.reason == "touch_off" && "OpenGM on your Mac" in it.detail && !f.on, "$name $a says touch is off: ${it.reason} ${it.detail}") }
+        check(x.run("set_weight", p("weight" to 900)).reason == "over_limit", "$name other reasons are kept")
+        f.deaf = true
+        x.run("turn_on", p()).let { check(!it.ok && it.reason == "touch_off" && "Check the weight" in it.detail && !f.on, "$name ignored press: ${it.reason} ${it.detail}") }
+        f.deaf = false; f.touch = true; f.clicks = 0
+        check(x.run("turn_on", p()).ok && f.on && f.clicks == 0 && x.run("turn_off", p()).ok && !f.on && f.clicks == 0, "$name with touch it is touched, once")
+    }
+
     // Weight details
     fake { page = "lift" }.let { f ->
         val x = CommandExecutor({ reader }, f) { AutoExtraWeightConfig() }
+        f.weight[1] = 108.0
+        check(x.run("add_weight", p("delta" to 5)).reason == "over_limit" && f.weight.toList() == listOf(8.0, 108.0), "preflight both sides before changing the first")
         f.weight[1] = 20.0
         check(x.run("add_weight", p("delta" to 5, "unit" to "lbs")).ok && f.weight.toList() == listOf(13.0, 25.0), "uneven sides each move by 5: ${f.weight.toList()}")
         check(x.run("set_weight", p("weight" to 2)).let { it.ok && it.reason == "nearest" } && f.weight.all { it == 8.0 }, "below the lightest stops at 8: ${f.weight.toList()}")
@@ -317,7 +342,8 @@ fun scanChecks(repo: File, check: (Boolean, String) -> Unit) {
         val x = CommandExecutor({ reader }, f) { AutoExtraWeightConfig() }
         check(f.observe(f.nodes()!!).weightOn == null || f.observe(f.nodes()!!).weightOn == false, "unknown button")
         f.known = ScreenMap(JSONObject(seed.replace("TURN ON", "GO")))
-        x.run("turn_on", p()); check(!f.on || f.bad == listOf("main"), "unknown button is not guessed ${f.bad}")
+        x.run("turn_on", p()); check(!f.on && f.bad.isEmpty(), "unknown button is not guessed ${f.bad}")
+        x.run("turn_off", p()); check(!f.on && f.bad.isEmpty(), "an unknown button cannot be toggled to stop")
     }
     // Faults
     fake { page = "lift" }.let { f -> val r = scan(f); check(r.second.optString("reason") == "not_home" && f.bad.isEmpty() && f.page == "lift", "not on the home page: ${r.second}") }

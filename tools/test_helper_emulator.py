@@ -6,17 +6,21 @@
 Refuses anything that is not an emulator, so it never touches a phone or a real Gym Monster.
 """
 import argparse
+import atexit
+import contextlib
+import http.client
 import array
 import json
 import math
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from lan_transport import PinnedConnection, verify_helper
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--serial", required=True)
 ap.add_argument("--adb", default=None)
@@ -28,7 +32,8 @@ if not args.adb:
     args.adb = find_adb()
 if not args.serial.startswith("emulator-"):
     sys.exit("Only emulators are allowed.")
-TOKEN, PORT, BASE = "emulator-test-token", 18791, "http://127.0.0.1:18791"
+TOKEN, PORT = "emulator-test-token", 18791
+pin = ""
 failures = 0
 
 
@@ -37,14 +42,43 @@ def adb(*a: str, binary: bool = False):
     return r.stdout if binary else r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
 
 
-def call(method: str, path: str, body=None, token: str = TOKEN):
-    req = urllib.request.Request(BASE + path, method=method, data=None if body is None else json.dumps(body).encode(),
-                                 headers={"X-GM-Token": token, "Content-Type": "application/json"})
+def discover(path="/opengm-tls"):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=3)
     try:
-        with urllib.request.urlopen(req, timeout=40) as r:
-            return r.status, json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read())
+        c.request("GET", path)
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+    finally:
+        c.close()
+
+
+def secure():
+    return PinnedConnection("127.0.0.1", PORT + 1, pin, 40)
+
+
+warm = None
+
+def call(method: str, path: str, body=None, token: str = TOKEN):
+    global warm
+    if warm is None:
+        warm = secure()
+        atexit.register(warm.close)
+    warm.request(method, path, None if body is None else json.dumps(body).encode(),
+                 {"X-GM-Token": token, "Content-Type": "application/json"})
+    r = warm.getresponse()
+    return r.status, json.loads(r.read())
+
+
+@contextlib.contextmanager
+def stream(path):
+    c = secure()
+    try:
+        c.request("GET", path, headers={"X-GM-Token": TOKEN})
+        with c.getresponse() as r:
+            assert r.status == 200
+            yield r
+    finally:
+        c.close()
 
 
 def cmd(action: str, **params):
@@ -68,17 +102,62 @@ def shot(name: str):
         (args.shots / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
 
 
-print(adb("install", "-r", "-g", str(ROOT / "helper-android/build/open-gm-helper-debug.apk")).strip())
-print(adb("install", "-r", str(ROOT / "tools/fake-gym-monster/build/fake-gym-monster.apk")).strip())
+if adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
+    sys.exit("Expected a virtual test device.")
+print(adb("install", "--no-streaming", "-r", "-g", str(ROOT / "helper-android/build/open-gm-helper-debug.apk")).strip())
+print(adb("install", "--no-streaming", "-r", str(ROOT / "tools/fake-gym-monster/build/fake-gym-monster.apk")).strip())
 adb("shell", "appops", "set", "com.opengm.helper", "PROJECT_MEDIA", "allow")
 adb("shell", "settings", "put", "secure", "enabled_accessibility_services", "com.opengm.helper/com.opengm.helper.SpeedianceAccessibilityService")
 adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")  # the emulator's own Google services crash now and then
 adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
-adb("forward", f"tcp:{PORT}", "tcp:8765")
+for local, remote in ((PORT, 8765), (PORT + 1, 8766)):
+    if adb("forward", "--no-rebind", f"tcp:{local}", f"tcp:{remote}").strip() not in {"", str(local)}:
+        sys.exit(f"Could not reserve port {local}.")
+    atexit.register(adb, "forward", "--remove", f"tcp:{local}")
 adb("shell", "am", "start", "-n", "com.opengm.helper/.SetupActivity", "--es", "pairing_token", TOKEN)
 time.sleep(3)
 shot("setup")
+for i in range(15):
+    try:
+        status, descriptor = discover()
+        pin, remote = verify_helper(descriptor, 8765, TOKEN)
+        break
+    except (OSError, http.client.HTTPException, ValueError, RuntimeError):
+        if i == 14:
+            raise
+        time.sleep(1)
+check(status == 200 and remote == 8766 and TOKEN not in str(descriptor), "signed Wi-Fi discovery without token disclosure")
+check(discover("/state")[0] == 401, "original Wi-Fi refuses anonymous state")
+with contextlib.closing(http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)) as plain:
+    plain.connect()
+    original_socket = plain.sock
+    for i in range(4):
+        plain.request("GET", "/state", headers={"X-GM-Token": TOKEN})
+        reply = plain.getresponse()
+        reply.read()
+        check(plain.sock is original_socket and reply.status == 200, "warm original connection reused")
+    import re
+    xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+    bounds = re.search(r'Require encrypted Wi-Fi"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]', xml)
+    assert bounds, "Missing encryption switch"
+    x, y, right, bottom = map(int, bounds.groups())
+    adb("shell", "input", "tap", str((x + right)//2), str((y + bottom)//2))
+    time.sleep(.5)
+    check(not original_socket.recv(1), "encryption requirement closes existing original socket")
+    check(discover("/state")[0] == 404 and discover()[0] == 200, "encrypted only leaves signed discovery available")
+    check(call("GET", "/state")[0] == 200, "TLS still works when required")
+    adb("shell", "input", "tap", str((x + right)//2), str((y + bottom)//2))
+    time.sleep(.5)
+    check(discover("/state")[0] == 401, "original mode can be restored")
+with contextlib.closing(secure()) as c:
+    c.connect()
+    connection = c.sock
+    for i in range(4):
+        c.request("GET", "/state", headers={"X-GM-Token": TOKEN})
+        reply = c.getresponse()
+        reply.read()
+        check(c.sock is connection and reply.status == 200, "warm encrypted connection reused")
 s, h = call("GET", "/health", token="")
 check(s == 200 and h["capabilities"]["accessibility"], "helper is up with screen control", h)
 print("     capabilities:", h["capabilities"])
@@ -86,8 +165,18 @@ check(call("GET", "/state", token="nope")[0] == 401, "wrong token refused")
 check(call("GET", f"/state?token={TOKEN}", token="")[0] == 401, "token in the URL refused outside streams")
 check(cmd("turn_on")["reason"] == "speediance_not_in_front", "no presses while another app is in front")
 
+check(call("POST", "/command", {"type": "tap", "nx": .5, "ny": .5})[1]["reason"] == "speediance_not_in_front", "no mirror tap outside Speediance")
+adb("shell", "am", "start", "-n", "com.opengm.helper/.HelperLauncherActivity", "--es", "pairing_token", "ignored-launcher-value")
+time.sleep(.5)
+check(call("GET", "/state")[0] == 200 and call("GET", "/state", token="ignored-launcher-value")[0] == 401, "public launcher cannot replace a pairing")
 show("free_lift")
 call("DELETE", "/selectors")
+for path, data in [("/command", {"type":"tap", "nx": 1.01, "ny": .5}),
+                   ("/selectors/teach", {"action":"turn_on", "nx": -.01, "ny": .4}),
+                   ("/auto-extra-weight", {"enabled": True, "target_pct": -5})]:
+    check(call("PUT" if path == "/auto-extra-weight" else "POST", path, data)[0] == 400, f"invalid {path} request rejected before touch")
+check(not cmd("remove_weight", delta=-10)["ok"] and not cmd("add_weight", delta=5, unit="stones")["ok"], "negative deltas and unknown units refused")
+
 st = call("GET", "/state")[1]
 check(st["weight_value"] == 25 and st["unit"] == "lbs" and st["weight_on"] is False and st["exercise_name"] in (None, "Barbell Bench Press"), "live state read from screen", st)
 r = call("PUT", "/notes", {"notes": {"101": "Elbows in"}, "names": {"101": "Barbell Bench Press"}, "replace": True})
@@ -102,7 +191,8 @@ r = cmd("turn_on"); check(r["ok"] and r["confirmed"] and r["state"]["weight_on"]
 r = cmd("add_weight", delta=10, unit="lbs"); check(r["ok"] and r["state"]["weight_value"] == 35, "add 10", r)
 twice = [call("POST", "/command", {"action": "remove_weight", "params": {"delta": 5}, "command_id": "retry-1"})[1] for _ in range(2)]
 check(all(t["ok"] for t in twice) and call("GET", "/state")[1]["weight_value"] == 30, "a retried command runs once", twice)
-r = cmd("change_weight", from_weight=35, to_weight=60, unit="lbs"); check(r["ok"] and r["state"]["weight_value"] == 60, "change to 60", r)
+check(call("POST", "/command", {"action":"turn_off", "command_id":"retry-1"})[0] == 409 and call("GET","/state")[1]["weight_on"], "a different request cannot reuse a command ID")
+r = cmd("change_weight", from_weight=30, to_weight=60, unit="lbs"); check(r["ok"] and r["state"]["weight_value"] == 60, "change to 60", r)
 r = cmd("set_mode", mode="chain"); check(r["confirmed"] and r["state"]["resistance_mode"] == "chain", "chain mode", r)
 r = cmd("set_extra_weight", weight=9, unit="lbs"); check(r["ok"] and r["state"]["extra_weight_value"] == 9, "extra weight", r)
 r = cmd("set_dumbbell"); check(r["confirmed"], "dumbbell", r)
@@ -134,6 +224,8 @@ r = cmd("remove_all_bands"); check(r["ok"], "remove all bands", r)
 # Screen capture, through the real consent flow (auto-allowed above by appops)
 adb("shell", "am", "start", "-n", "com.opengm.helper/.SetupActivity")
 time.sleep(1.5)
+away = call("GET", "/state")[1]
+check(away["weight_on"] is None and away["observed_at_ms"] is None and away["exercise_name"] is None, "leaving Speediance clears the old reading")
 adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
 xml = adb("shell", "cat", "/sdcard/ui.xml")
 i = xml.find("3. Start mirror")
@@ -147,7 +239,7 @@ caps = call("GET", "/health")[1]["capabilities"]
 check(caps["mirror"], "mirror running", caps)
 check(caps["audio"], "audio capture running", caps)
 if caps["mirror"]:
-    with urllib.request.urlopen(f"{BASE}/mirror.mjpeg?token={TOKEN}", timeout=10) as m:
+    with stream("/mirror.mjpeg") as m:
         head = m.read(200)
         size = int(head.split(b"Content-Length: ")[1].split(b"\r\n")[0])
         jpeg = head.split(b"\r\n\r\n", 1)[1]
@@ -156,7 +248,7 @@ if caps["mirror"]:
     if args.shots:
         (args.shots / "mirror.jpg").write_bytes(jpeg)
 if caps["audio"]:
-    with urllib.request.urlopen(f"{BASE}/audio.pcm?token={TOKEN}", timeout=10) as m:
+    with stream("/audio.pcm") as m:
         rate = int(m.headers["X-Sample-Rate"])
         pcm = array.array("h", m.read(rate * 2))
     crossings = sum(1 for a, b in zip(pcm, pcm[1:]) if a < 0 <= b)

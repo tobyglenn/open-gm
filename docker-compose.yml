@@ -1,23 +1,22 @@
-version: '3.8'
+# Personal installation. See README.md for the browser unlock command.
+# Keep the named volume private. It contains the database and installation key.
 services:
   smart-gym-app:
-    image: python:3.11-slim
-    container_name: smart_gym_workout_manager
+    build: .
     restart: unless-stopped
     ports:
-      - "5001:5001"
+      - "127.0.0.1:5001:5001"
     volumes:
-      # Set this to the folder where you unzipped / cloned the repository files.
-      # Example (Windows): /c/Users/yourname/Downloads/SmartGymWorkoutManager
-      # Example (Linux/NAS): /volume1/docker/smart-gym-app
-      - /path/to/your/app:/app
-    working_dir: /app
+      - opengm-data:/var/lib/opengm
     environment:
-      - PYTHONUNBUFFERED=1
-      - TZ=${TZ}
-      # Docker hides which device is asking, so this lets everyone on your home network open the app without a token.
-      # Remove it to require a token instead. Never use it on a server that is reachable from the internet: see docs/HOSTING.md.
-      - OPENGM_ALLOW_LAN=1
-    command: >
-      sh -c "apt-get update && apt-get install -y tzdata python3-tk libtk8.6 &&
-             pip install --no-cache-dir -r requirements.txt && python app.py"
+      TZ: "${TZ:-Etc/UTC}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  opengm-data:

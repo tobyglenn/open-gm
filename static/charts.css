@@ -1,6 +1,8 @@
 :root { --series: #3987e5; --series-2: #d95926; --surface: #111827; --grid: #263041; --ink: #e5e7eb; --ink-2: #9ca3af;
         --heat-0: #1b2433; --heat-1: #0e3d7e; --heat-2: #1757ac; --heat-3: #338ced; --heat-4: #9dc8f7; }
 .panel { background: var(--surface); border: 1px solid #1f2937; border-radius: .5rem; padding: 1rem; min-width: 0; }
+/* Stay within the panel during rotation, even before the full chart redraw. */
+svg.responsive-chart { display: block; max-width: 100%; height: auto; }
 svg .grid { stroke: var(--grid); stroke-width: 1; }
 svg .tick { fill: var(--ink-2); font-size: 11px; }
 svg .value { fill: var(--ink); font-size: 11px; font-weight: 600; }

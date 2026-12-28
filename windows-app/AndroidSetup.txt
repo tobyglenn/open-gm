@@ -1,0 +1,66 @@
+Open GM for Windows | Android setup
+
+Open GM Helper goes on your Gym Monster. Open GM Voice goes on your Android
+phone. You can use the workout manager and calendar without either installation.
+
+Before pairing
+
+Use your private home Wi-Fi. Keep the weight off and the handles clear. Only
+pair a machine you own or have permission to manage. Keep both pairing codes
+private. Do not reset the machine or remove the Speediance app.
+
+1. Download Android SDK Platform-Tools for Windows from Google.
+   https://developer.android.com/tools/releases/platform-tools
+   Extract the folder. Open PowerShell in this Android folder. Set $adb to
+   the full path to adb.exe on your PC, for example
+
+   $adb = "C:\platform-tools\adb.exe"
+
+2. Open Android Settings on your Gym Monster. On Gym Monster 2 or 2S and
+   Gym Monster 1 with Speediance 3.17 or later, plug in a USB keyboard.
+   At the sign-in screen press Windows + N, expand Quick Settings and
+   select the gear. On older Gym Monster 1 software, tap the Speediance
+   logo five times, then APP Version six times and select Setting.
+
+3. In About tablet or About phone, tap Build number seven times. Under
+   System > Developer options enable USB debugging, then Wireless debugging.
+   On that screen note the IP address and connection port. Open Pair device
+   with pairing code. That dialog has a separate port and a six-digit code.
+
+4. Replace the example IP and both ports with your own. Enter the six-digit
+   code at the pairing prompt. Check the connected address before installing.
+
+   & $adb pair 192.168.1.50:37123
+   $gym = "192.168.1.50:41234"
+   & $adb connect $gym
+   & $adb -s $gym get-state
+
+   Continue only if the last command says "device" for your Gym Monster.
+
+5. Install Open GM Helper. Only proceed after the installer says "Success".
+
+   & $adb -s $gym install -r .\open-gm-helper.apk
+   & $adb -s $gym shell am start -n com.opengm.helper/.HelperLauncherActivity
+
+6. In Open GM Helper, review any permissions you want to enable. To use the
+   Windows dashboard, open Gym Monster in Open GM on this PC. Enter the
+   helper's own address and pairing code. These differ from the Android
+   debugging details. You can disable Wireless debugging after installation.
+
+   Original Wi-Fi is the default and works with Helper 1.3.9. It sends your
+   pairing code, commands and workout data unencrypted. Use only a private
+   network you trust. For encrypted Wi-Fi, turn on "Use encrypted Wi-Fi"
+   before selecting Connect. Use the same helper address and port. If
+   verification fails, Open GM stops instead of trying Original Wi-Fi.
+
+   Some Speediance versions need the Mac setup utility for touch controls
+   after a restart. Keep the machine's physical stop control within reach.
+   The Windows voice checker previews commands without sending them.
+
+Android phone
+
+Transfer open-gm-voice.apk to your own Android phone. Open it there and
+approve installation if you trust the source. Turn off the installer app's
+"Install unknown apps" permission afterwards. Open Open GM on the phone and
+follow the pairing steps. If Android reports a signature conflict, keep your
+current installation and obtain the matching update from the same source.

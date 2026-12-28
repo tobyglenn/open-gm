@@ -7,15 +7,16 @@ It needs no USB dongle.
 > working at any time. Voice commands change real resistance: keep the machine's own off control in reach.
 
 **What works and what is still unproven: [docs/PARITY_MATRIX.md](docs/PARITY_MATRIX.md).** The controls have been tried on one real Gym
-Monster 2S with Speediance 3.17. Open Manager has not yet been tried with a real Speediance account.
+Monster 2S with Speediance 3.17. The 1.4.1 release candidate has also been checked against a real account using read-only requests. The new voice path still needs a supervised exercise test. See the [release checklist](docs/store/RELEASE.md).
 
 | Part | Where | Build or run |
 | --- | --- | --- |
 | Open Manager (web) | `app.py`, pages Dashboard, Create, Library, Progress, GM Hub | `.venv/bin/python app.py` |
 | Android phone app | `mobile-android/` | `bash mobile-android/build_apk.sh` |
-| iPhone app | `mobile-ios/` | open `mobile-ios/OpenGMVoice.xcodeproj` |
+| iPhone and iPad app | `mobile-ios/` | open `mobile-ios/OpenGMVoice.xcodeproj` |
 | Gym Monster helper | `helper-android/` | `bash helper-android/build_apk.sh` |
 | Mac app | `macos-app/` | `cd macos-app && swift build` (`build_app.sh` also replaces the installed app, and with [uv](https://docs.astral.sh/uv/) installed packs in everything it needs to run on its own) |
+| Windows x64 | `windows-app/` | [Build and test with .NET 10](windows-app/README.md) |
 | AI assistants (MCP) | `mcp_server.py` | `python3 mcp_server.py`, or the `/mcp` address shown in GM Hub, Access |
 | Pretend Gym Monster | `bridge/gm_wifi_bridge.py` | `python3 bridge/gm_wifi_bridge.py mock-server` |
 
@@ -24,7 +25,7 @@ Monster 2S with Speediance 3.17. Open Manager has not yet been tried with a real
 - Everything you can say: [docs/VOICE_COMMANDS.md](docs/VOICE_COMMANDS.md)
 - How the parts talk: [docs/PROTOCOL.md](docs/PROTOCOL.md) and `contracts/`
 
-By default only this computer can use GM Hub. Set `OPENGM_ALLOW_LAN=1` to open it to your home network.
+Keep the web manager private to your computer. For phone access, run a current desktop app and use nearby pairing on macOS or create a secure phone token under **GM Hub → Access & exports**. Hosted managers require a trusted HTTPS address. Original Wi-Fi is the default for existing helpers. Only use it on trusted Wi-Fi because pairing codes, controls and media travel unencrypted. Enable Encrypted Wi-Fi with a compatible helper for authenticated HTTPS. See the [connection and voice workout guide](docs/SETUP_WIFI_PAIRING.md#5-create-a-workout-by-voice). Keep the previous working setup available until you have tested it in person with the weight off.
 
 The build scripts look for the Android SDK and Android Studio in their usual places. To use others, set `ANDROID_HOME` and `ANDROID_STUDIO`, or
 put them in a file called `local.env`. For your own iPhone, put your developer team in `mobile-ios/Local.xcconfig`. Git ignores both.
@@ -144,24 +145,23 @@ The top-level `test_e2e_workouts.py` file is intentionally credential-gated and 
 
 ---
 
+## Windows desktop candidate
+
+`windows-app` is GM Hub as a native Windows app: today, calendar, workout builder, progress, coach, community, notes, archive, food and exports. It brings its own Open Manager and Python. It has no download yet, and it does not have the Mac app's voice remote or the installer for the Gym Monster helper.
+
+To build it on Windows, with the .NET 10 SDK and Python installed:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows-app\build.ps1
+```
+
 ## Running with Docker
 
-A `docker-compose.yml` template is included for running the app in a container.
+Docker Compose builds the web manager, binds it to `127.0.0.1:5001` and stores private data in the `opengm-data` volume. Run the commands from the project root in a private terminal.
 
-**Before starting**, edit the `volumes` path to point to the folder where you unzipped or cloned this repository:
-
-```yaml
-volumes:
-  - /path/to/your/app:/app
+```sh
+docker compose up -d --build
+docker compose exec smart-gym-app python -c 'from app import all_accounts; print(all_accounts.get(None).store.create_api_token("Docker browser")["token"])'
 ```
 
-- **Windows example:** `/c/Users/yourname/Downloads/SmartGymWorkoutManager`
-- **Linux / Synology NAS example:** `/volume1/docker/smart-gym-app`
-
-Then run:
-
-```bash
-docker compose up -d
-```
-
-The app will be available at `http://localhost:5001`.
+Paste the new token into [the local browser unlock page](http://localhost:5001/unlock). Keep it private. You can revoke it from **GM Hub → Access & exports**. Back up the named data volume securely. Running `docker compose down -v` deletes it. See [hosting instructions](docs/HOSTING.md) for a shared HTTPS deployment.

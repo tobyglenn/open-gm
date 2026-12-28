@@ -23,7 +23,9 @@ import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Bluetooth LE access to the same endpoints as Wi-Fi, so voice control works with no shared network
@@ -37,7 +39,7 @@ class BleLink(private val context: Context, private val api: HelperApi) {
         val inbox = LinkProtocol.Assembler()
         val outbox = ArrayDeque<ByteArray>()
         var sending = false
-        val worker = Executors.newSingleThreadExecutor()
+        val worker = ThreadPoolExecutor(0, 6, 30L, TimeUnit.SECONDS, SynchronousQueue())
     }
 
     private val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -63,10 +65,10 @@ class BleLink(private val context: Context, private val api: HelperApi) {
         val gatt = manager!!.openGattServer(context, callback) ?: run { problem = "could not open"; return }
         server = gatt
         val service = BluetoothGattService(LinkProtocol.SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY)
-        service.addCharacteristic(BluetoothGattCharacteristic(LinkProtocol.NONCE, BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ))
-        service.addCharacteristic(BluetoothGattCharacteristic(LinkProtocol.REQUEST, BluetoothGattCharacteristic.PROPERTY_WRITE, BluetoothGattCharacteristic.PERMISSION_WRITE))
-        response = BluetoothGattCharacteristic(LinkProtocol.RESPONSE, BluetoothGattCharacteristic.PROPERTY_NOTIFY, BluetoothGattCharacteristic.PERMISSION_READ)
-        response.addDescriptor(BluetoothGattDescriptor(LinkProtocol.CLIENT_CONFIG, BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE))
+        service.addCharacteristic(BluetoothGattCharacteristic(LinkProtocol.NONCE, BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED))
+        service.addCharacteristic(BluetoothGattCharacteristic(LinkProtocol.REQUEST, BluetoothGattCharacteristic.PROPERTY_WRITE, BluetoothGattCharacteristic.PERMISSION_WRITE_ENCRYPTED))
+        response = BluetoothGattCharacteristic(LinkProtocol.RESPONSE, BluetoothGattCharacteristic.PROPERTY_NOTIFY, BluetoothGattCharacteristic.PERMISSION_READ_ENCRYPTED)
+        response.addDescriptor(BluetoothGattDescriptor(LinkProtocol.CLIENT_CONFIG, BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED or BluetoothGattDescriptor.PERMISSION_WRITE_ENCRYPTED))
         service.addCharacteristic(response)
         gatt.addService(service)
         adapter!!.bluetoothLeAdvertiser.startAdvertising(
@@ -119,8 +121,11 @@ class BleLink(private val context: Context, private val api: HelperApi) {
                     .getOrElse { HelperApi.Reply(500, JSONObject().put("ok", false).put("error", "internal")) }
                 send(device, p, req.getLong("id"), reply)
             }
-            // Cancel has to overtake the command it cancels.
-            if (req.optString("body").contains("cancel_command")) Thread(work).start() else runCatching { p.worker.execute(work) }
+            // Never put a load command behind an adjustment. The executor arbitrates
+            // simultaneous requests across both transports and gives unload priority.
+            runCatching { p.worker.execute(work) }.onFailure {
+                send(device, p, req.getLong("id"), HelperApi.Reply(409, JSONObject().put("ok", false).put("reason", "busy")))
+            }
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {

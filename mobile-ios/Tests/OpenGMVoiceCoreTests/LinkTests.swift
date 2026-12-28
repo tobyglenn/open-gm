@@ -38,11 +38,18 @@ final class LinkTests: XCTestCase {
         let r = LinkRouter(wifi: wifi, bluetooth: ble, demo: DemoTransport())
         func via() async -> String { (try? await r.command("turn_on"))?["via"] as? String ?? "none" }
         var got = await via(); XCTAssertEqual(got, "Wi-Fi")
-        wifi.up = false; got = await via(); XCTAssertEqual(got, "Bluetooth")
+        wifi.up = false; got = await via(); XCTAssertEqual(got, "none")
+        XCTAssertTrue(ble.ran.isEmpty, "Do not replay the command on a second connection")
+        let read = try await r.state()
+        XCTAssertEqual(read["via"] as? String, "Bluetooth")
         wifi.up = true; got = await via(); XCTAssertEqual(got, "Bluetooth", "stays on the working link")
         r.mode = "bluetooth"; ble.loseReply = true
+        got = await via(); XCTAssertEqual(got, "none")
+        XCTAssertEqual(wifi.ran.count, 1, "A lost reply may have already changed the machine")
+        XCTAssertNotEqual(ble.ran.last, wifi.ran.last)
+        let renewed = try await r.state()
+        XCTAssertEqual(renewed["via"] as? String, "Wi-Fi")
         got = await via(); XCTAssertEqual(got, "Wi-Fi")
-        XCTAssertEqual(ble.ran.last, wifi.ran.last); XCTAssertFalse(wifi.ran.last!.isEmpty)
         r.mode = "wifi"; wifi.up = false; ble.loseReply = false
         got = await via(); XCTAssertEqual(got, "none", "Wi-Fi only never uses Bluetooth"); XCTAssertNil(r.active)
     }
@@ -74,6 +81,7 @@ final class LinkTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: zip) }
         XCTAssertFalse(s.isRecording)
         #if os(macOS)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: zip.path)[.posixPermissions] as? Int, 0o600)
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/unzip"); p.arguments = ["-t", zip.path]
         let out = Pipe(); p.standardOutput = out; try p.run(); p.waitUntilExit()
         XCTAssertEqual(p.terminationStatus, 0)

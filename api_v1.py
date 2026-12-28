@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import secrets
 import threading
 from datetime import date
 from typing import Any
@@ -14,7 +16,9 @@ import accounts
 import coach
 import coach_claude
 import history
+import lan_transport
 import services
+import workout_builder as builder
 from api_client import SpeedianceAPIError, SpeedianceAuthError
 
 from gm_features import (
@@ -36,12 +40,13 @@ _is_loopback = accounts.is_loopback
 # What a token may do. "calendar" and "link" tokens travel inside an address, so each opens one thing only.
 TOKEN_KINDS = {
     "full": ["read", "write"],
+    "phone": ["read", "write"],
     "read": ["read"],
     "calendar": ["calendar"],
     "link": ["link", "read", "write"],
     "link_read": ["link", "read"],
 }
-READ_ONLY_POSTS = ("/voice/parse", "/nutrition/describe")
+READ_ONLY_POSTS = {"parse_voice", "nutrition_describe"}
 
 
 def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None = None) -> Blueprint:
@@ -49,6 +54,7 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
     db = GMStore() if store is None else store
     parser = VoiceCommandParser()
     pairing = NearbyPairingBroker()
+    drafts = builder.Drafts()
 
     def _managed() -> bool:
         """True inside the full app, where accounts.guard_request has already checked who this is."""
@@ -72,27 +78,40 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
 
     @bp.before_request
     def _enforce_auth():
-        if request.path.endswith("/openapi.json"):
+        endpoint = (request.endpoint or "").rsplit(".", 1)[-1]
+        if endpoint.startswith("builder_"):
+            token = getattr(g, "token", None)
+            local = accounts.on_this_computer() and not token and not request.headers.get("Authorization")
+            if not _managed() or not getattr(g, "account", None):
+                return jsonify(error="Open the desktop Manager first."), 403
+            if endpoint == "builder_providers" and (not local or accounts.hosted()):
+                return jsonify(error="Choose a subscription on the computer running Manager."), 403
+            if not local and not (token and "write" in token["scopes"] and request.is_secure):
+                return jsonify(error="Pair your phone securely with write access first."), 403
+        if endpoint == "openapi_spec":
             return None
-        if "/nearby-pairing" in request.path and accounts.hosted():
+        if endpoint.startswith("nearby_pairing_") and accounts.hosted():
             return jsonify({"error": "Pairing works on your own network. For this site, create a token and enter it in the phone app."}), 404
-        if request.path.endswith("/nearby-pairing"):
+        if endpoint == "nearby_pairing_public":
+            if (request.headers.get("Authorization") or not (accounts.on_this_computer() or
+                    (request.is_secure and request.environ.get("opengm.lan") and current_app.extensions.get("opengm_transport")))):
+                return jsonify({"error": "Use the secure Open GM phone listener for nearby pairing."}), 403
             return None
-        if request.path.endswith("/nearby-pairing/pending") or request.path.endswith("/nearby-pairing/decide"):
-            if accounts.on_this_computer():
+        if endpoint in {"nearby_pairing_pending", "nearby_pairing_decide", "nearby_pairing_transport"}:
+            if accounts.on_this_computer() and not request.headers.get("Authorization"):
                 return None
             return jsonify({"error": "Host loopback only"}), 403
         if _managed():
             token = getattr(g, "token", None)
             if not token:
                 return None
-            if "calendar" in token["scopes"] and request.path.endswith("/calendar.ics"):
+            if "calendar" in token["scopes"] and endpoint == "calendar_ics":
                 return None
             if "link" in token["scopes"] or "read" not in token["scopes"]:
                 return jsonify({"error": "This token cannot be used here."}), 403
-            if request.path.split("/api/v1", 1)[-1].startswith("/tokens") or request.path.endswith("/coach/key"):
+            if endpoint in {"list_tokens", "create_token", "revoke_token", "coach_key"}:
                 return jsonify({"error": "Manage tokens and keys in the browser, signed in."}), 403
-            if request.method not in {"GET", "HEAD", "OPTIONS"} and "write" not in token["scopes"] and not request.path.endswith(READ_ONLY_POSTS):
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and "write" not in token["scopes"] and endpoint not in READ_ONLY_POSTS:
                 return jsonify({"error": "This token can only read."}), 403
             return None
         if not _auth_ok():
@@ -126,24 +145,126 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
     def _unit() -> str:
         return history.unit_of(speediance_client) if speediance_client else "kg"
 
-    # --- Zero-typing Nearby Auto-Pairing (adapted from AniimoControl) ---
+    # --- Subscription-based mobile workout planning ---
+
+    def _revision():
+        return getattr(speediance_client, "session_revision", "")
+
+    def _selection():
+        return db.get_setting(builder.SETTING, {}) or {}
+
+    def _builder_status(selection, *, verified=False):
+        provider = selection.get("provider", "")
+        if accounts.hosted():
+            reason = "Pair with the desktop Manager to use voice workout creation."
+        elif not speediance_client or not speediance_client.credentials.get("token"):
+            reason = "Sign in to Speediance on the desktop first."
+        elif not provider:
+            reason = "Connect a subscription in GM Hub → Voice builder on the desktop."
+        elif not verified and not builder.connected(provider):
+            reason = f"Check your {provider} subscription and sign in again on the desktop."
+        else:
+            reason = ""
+        return dict(enabled=not reason, provider=provider, reason=reason, unit=_unit())
+
+    @bp.route("/workout-builder/providers", methods=["GET", "PUT"])
+    def builder_providers():
+        if request.method == "PUT":
+            data = _body()
+            provider = data.get("provider")
+            if not isinstance(provider, str) or (provider and provider not in builder.PROVIDERS):
+                raise ValueError("Select a supported subscription or turn off voice planning.")
+            if provider:
+                services.need_account(speediance_client)
+                if provider == "Google Antigravity" and data.get("subscription_confirmed") is not True:
+                    raise ValueError("Confirm an active Google AI subscription on this computer.")
+                if not builder.connected(provider):
+                    raise ValueError(f"Sign in with a subscription using {builder.PROVIDERS[provider]} on this computer, then try again.")
+            db.set_setting(builder.SETTING, {"provider": provider, "revision": secrets.token_hex(16)})
+        return jsonify(providers=list(builder.PROVIDERS), **_builder_status(_selection(), verified=request.method == "PUT"))
+
+    @bp.get("/workout-builder/status")
+    def builder_status():
+        return jsonify(_builder_status({} if accounts.hosted() else _selection()))
+
+    def _owner(selection):
+        return (_account_id(), _revision(), _unit(), selection.get("revision"),
+                (getattr(g, "token", None) or {}).get("id"))
+
+    @bp.post("/workout-builder/draft")
+    def builder_draft():
+        data = _body()
+        prompt = data.get("prompt")
+        if (data.get("consent") is not True or not isinstance(prompt, str)
+                or not 1 <= len(prompt.strip()) <= 2000 or len(prompt) > 2000 or "\x00" in prompt):
+            raise ValueError("Review and approve a request of up to 2,000 characters.")
+        if not builder.BUSY.acquire(blocking=False):
+            return jsonify(error="Another workout request is in progress. Try again shortly."), 429
+        try:
+            selected = _selection()
+            owner = _owner(selected)
+            status = _builder_status(selected)
+            if not status["enabled"] or data.get("provider") != status["provider"]:
+                return jsonify(error=status["reason"] or "Subscription changed. Review the request again."), 409
+            plan = builder.interpret(status["provider"], prompt.strip())
+            stated = re.findall(r"(?<![\d.])(\d+)\s*(?:%|percent\b)", prompt.lower())
+            if len(stated) == 1 and not re.search(r"lighter|less|reduce|decrease|off|cut|lower", prompt, re.I):
+                if int(stated[0]) != plan["percent"]:
+                    raise ValueError("The interpreted percentage did not match. Please rephrase the request.")
+            if owner != _owner(_selection()):
+                raise ValueError("Connection changed. Start a new preview.")
+            history.sync(speediance_client, db, max_details=4)
+            preview = builder.build(speediance_client, db, plan)
+            if owner != _owner(_selection()):
+                raise ValueError("Connection changed. Start a new preview.")
+            return jsonify(drafts.add(owner, preview))
+        finally:
+            builder.BUSY.release()
+
+    @bp.post("/workout-builder/save")
+    def builder_save():
+        data = _body()
+        if set(data) != {"draft_id"}:
+            raise ValueError("Save only the reviewed preview.")
+        selected = _selection()
+        owner = _owner(selected)
+        status = _builder_status(selected)
+        if not status["enabled"] or owner != _owner(_selection()):
+            return jsonify(error=status["reason"] or "Connection changed. Start a new preview."), 409
+        preview = drafts.take(owner, data["draft_id"])
+        receipt = services.create_workout(speediance_client, preview["name"], preview["exercises"])
+        return jsonify({**receipt, "code": str(receipt["code"])})
+
+    # --- Nearby enrollment, confirmed on the local computer ---
+
+    @bp.route("/nearby-pairing/transport", methods=["GET"])
+    def nearby_pairing_transport():
+        transport = current_app.extensions.get("opengm_transport")
+        if not transport:
+            return jsonify({"error": "Secure Wi-Fi pairing is unavailable. Start Open GM on this computer and check the phone listener."}), 503
+        return jsonify(transport)
+
 
     @bp.route("/nearby-pairing", methods=["POST"])
     def nearby_pairing_public():
-        data = request.get_json(force=True, silent=True) or {}
+        data = _body()
         action = str(data.get("action", "begin")).lower()
         addr = request.remote_addr or "unknown"
         try:
             if action == "begin":
-                return jsonify(pairing.begin(str(data.get("name", "")), str(data.get("proof", "")), addr))
+                pin = "" if accounts.on_this_computer() else current_app.extensions["opengm_transport"]["pin"]
+                return jsonify(pairing.begin(str(data.get("name", "")), str(data.get("proof", "")), addr,
+                                             pin=pin, owner_revision=_revision()))
             if action == "check":
                 return jsonify(
                     pairing.check(
                         str(data.get("id", "")),
                         str(data.get("proof", "")),
                         addr,
-                        claim=bool(data.get("claim", False)),
-                        cancel=bool(data.get("cancel", False)),
+                        claim=data.get("claim") is True,
+                        cancel=data.get("cancel") is True,
+                        owner_revision=_revision(),
+                        issue_token=lambda name: db.create_api_token(name, ["read", "write"])["token"],
                     )
                 )
             return jsonify({"error": "Invalid action"}), 400
@@ -152,51 +273,63 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
 
     @bp.route("/nearby-pairing/pending", methods=["GET"])
     def nearby_pairing_pending():
-        return jsonify({"requests": pairing.pending_for_host()})
+        return jsonify({"requests": pairing.pending_for_host(_revision())})
 
     @bp.route("/nearby-pairing/decide", methods=["POST"])
     def nearby_pairing_decide():
-        data = request.get_json(force=True, silent=True) or {}
+        data = _body()
         ident = str(data.get("id", ""))
-        allow = bool(data.get("allow", False))
-        issued = None
-        # The Mac app sends the helper it is running. Otherwise hand over the Gym Monster set up in the hub.
-        saved = db.get_setting("helper", {}) or {}
-        helper_port = int(data.get("helper_port") or saved.get("port") or 8765)
-        helper_token = str(data.get("helper_token") or saved.get("token") or "")
-        helper_host = "" if data.get("helper_port") else str(saved.get("host") or "")
-        if allow:
-            label = str(data.get("device_name") or "Mobile Controller")
-            issued = db.create_api_token(label, ["read", "write"])["token"]
+        allow = data.get("allow")
+        if not isinstance(allow, bool):
+            raise ValueError("Choose whether to approve this device.")
+        if not allow:
+            return jsonify(pairing.decide(ident, False, owner_revision=_revision()))
+        verification = str(data.get("verification_code") or "")
+        if data.get("manager_only") is True:
+            return jsonify(pairing.decide(ident, True, verification_code=verification, owner_revision=_revision()))
+        # Use the Mac's complete target or the Hub's saved one. A deliberately
+        # empty host means the Mac itself is running a simulated Gym Monster.
+        saved = db.helper_config()
+        supplied = any(k in data for k in ("helper_host", "helper_port", "helper_token"))
+        encrypted = data.get("helper_encrypted", False) if supplied else saved.get("encrypted", False)
+        if type(encrypted) is not bool:
+            raise ValueError("Choose original or encrypted Wi-Fi.")
+        helper_host = str((data.get("helper_host") if supplied else saved.get("host")) or "").strip()
+        helper_token = str((data.get("helper_token") if supplied else saved.get("token")) or "").strip()
+        port = data.get("helper_port", 8765) if supplied else saved.get("port", 8765)
+        if not str(port).isdigit() or not 1 <= int(port) <= 65535:
+            raise ValueError("Choose a helper port from 1 to 65535.")
+        helper_port = int(port)
+        if helper_host:
+            helper_host, helper_port = HelperClient.endpoint(helper_host, helper_port)
+        if not helper_token:
+            raise ValueError("Connect to the Gym Monster helper before approving this device.")
         return jsonify(
             pairing.decide(
                 ident,
                 allow,
-                issued_token=issued,
                 helper_port=helper_port,
                 helper_token=helper_token,
+                helper_encrypted=encrypted,
                 helper_host=helper_host,
+                verification_code=verification, owner_revision=_revision(),
             )
         )
 
-    def _helper_client() -> HelperClient:
+    def _helper_client(target_store=None) -> HelperClient:
         if accounts.hosted():
             # This server is on the internet and the Gym Monster is on a home network, so the phone passes things on.
             raise RuntimeError("open the phone app on the same Wi-Fi as the Gym Monster; it brings your notes across")
-        cfg = db.get_setting("helper", {}) or {}
-        host = cfg.get("host") or os.environ.get("GM_HELPER_HOST", "127.0.0.1")
-        port = int(cfg.get("port") or os.environ.get("GM_HELPER_PORT", 8765))
-        token = cfg.get("token") or os.environ.get("GM_HELPER_TOKEN", "")
-        return HelperClient(f"http://{host}:{port}", token=token)
+        store = db if target_store is None else target_store
+        return HelperClient.from_config(store.helper_config())
 
     def _push_to_machine(store: Any, client: Any) -> dict[str, Any]:
         """Sends notes, setup and history to the Gym Monster, so its overlay needs nothing else."""
-        helper = _helper_client()
+        helper = _helper_client(store)
         data = history.machine_context(client, store, history.unit_of(client) if client else "kg") if client else {
             "notes": store.get_notes_map(), "names": {}, "exercises": {}}
         res = helper.sync_notes(data["notes"], data["names"], True)
-        if data["exercises"]:
-            helper.set_exercise_context(data["exercises"])
+        helper.set_exercise_context(data["exercises"])
         return {"synced_count": len(data["notes"]), "exercises": len(data["exercises"]), "helper": res}
 
     def _push_later() -> None:
@@ -239,7 +372,8 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
     @bp.route("/account", methods=["GET"])
     def account_info():
         """Whether Speediance is connected, and the weight unit."""
-        return jsonify({"connected": bool(speediance_client and speediance_client.credentials.get("token")), "unit": _unit(), "hosted": accounts.hosted()})
+        return jsonify({"connected": bool(speediance_client and speediance_client.credentials.get("token")),
+                        "session_revision": getattr(speediance_client, "session_revision", ""), "unit": _unit(), "hosted": accounts.hosted()})
 
     # --- Archive (>50 workouts) & grouping ---
 
@@ -323,13 +457,15 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
         old = item.get("remote_template_id") if item.get("remote_template_id") in have else None
         if not old and len(have) >= services.MAX_WORKOUTS:
             return jsonify({"error": f"Speediance allows {services.MAX_WORKOUTS} workouts. Delete one there first."}), 409
-        res = speediance_client.save_workout(item["name"], item["exercises"], old)
-        if not res or res.get("code") not in (0, None):
-            return jsonify({"error": f"Speediance did not accept it: {(res or {}).get('message') or 'no reason given'}"}), 502
-        new = next((w for w in speediance_client.get_user_workouts() or [] if w.get("id") not in have or w.get("id") == old), None)
-        if new:
-            db.save_archived_workout(item["name"], item["exercises"], workout_id=workout_id, set_groups=item["set_groups"], coach_voice=item["coach_voice"],
-                                     tags=item["tags"], remote_template_id=new.get("id"), remote_code=new.get("code"), source=item["source"])
+        # Archives keep their source unit, including after the device unit changes.
+        # Older archives already contain the individual left and right sets.
+        prepared = []
+        for e in item["exercises"]:
+            converted = services.in_unit({"unit": e.get("weight_unit") or _unit(), "exercises": [e]}, _unit())[0]
+            prepared.append({"both_sides_listed": True, **converted})
+        res = services.create_workout(speediance_client, item["name"], prepared, old)
+        db.save_archived_workout(item["name"], item["exercises"], workout_id=workout_id, set_groups=item["set_groups"], coach_voice=item["coach_voice"],
+                                 tags=item["tags"], remote_template_id=res["id"], remote_code=res["code"], source=item["source"])
         return jsonify({"status": "pushed", "response": res})
 
     @bp.route("/workouts/archive/from-speediance", methods=["POST"])
@@ -338,7 +474,7 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
         detail = services.need_account(speediance_client).get_workout_detail(str(_body().get("code") or ""))
         if not detail:
             return jsonify({"error": "That workout was not found."}), 404
-        exercises = [{**e, "groupId": int(e["exercise_id"])} for e in services.portable(detail, _unit())["exercises"]]
+        exercises = [{**e, "groupId": int(e["exercise_id"]), "weight_unit": _unit()} for e in services.portable(detail, _unit())["exercises"]]
         return jsonify(db.save_archived_workout(detail.get("name") or "Workout", exercises, source="speediance")), 201
 
     # --- Library, workouts and calendar on the Speediance account ---
@@ -361,13 +497,38 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
     def get_workout(code: str):
         """One saved workout with its exercises and sets."""
         detail = services.need_account(speediance_client).get_workout_detail(code)
-        return (jsonify({"code": code, "name": detail.get("name"), **services.portable(detail, _unit())}), 200) if detail else (jsonify({"error": "Not found"}), 404)
+        if not detail:
+            return jsonify({"error": "Not found"}), 404
+        plan = services.portable(detail, _unit())
+        return jsonify({"code": code, "id": detail.get("id"), "name": detail.get("name"), **plan})
 
     @bp.route("/workouts", methods=["POST"])
     def create_workout():
         """Save a new workout: {name, exercises: [{exercise_id, sets: [{reps, weight, rest}]}]}."""
         data = _body()
         return jsonify(services.create_workout(speediance_client, data.get("name"), data.get("exercises") or [])), 201
+
+    @bp.route("/workouts/<int:workout_id>", methods=["PUT"])
+    def update_workout(workout_id: int):
+        """Replace a saved workout's name and exercises. Send all of them, as GET /workouts/{code} returns them."""
+        data = _body()
+        return jsonify(services.create_workout(speediance_client, data.get("name"), data.get("exercises") or [], workout_id))
+
+    @bp.route("/workouts/<int:workout_id>", methods=["DELETE"])
+    def delete_workout(workout_id: int):
+        """Delete a workout from the Speediance account."""
+        client = services.need_account(speediance_client)
+        if workout_id not in {w.get("id") for w in client.get_user_workouts() or []}:
+            return jsonify({"error": "Not found"}), 404
+        client.delete_workout(workout_id)
+        gone = workout_id not in {w.get("id") for w in client.get_user_workouts() or []}
+        return (jsonify({"deleted": True}), 200) if gone else (jsonify({"error": "Speediance did not delete it. Try again."}), 502)
+
+    @bp.route("/exercises/<int:exercise_id>", methods=["GET"])
+    def exercise_facts(exercise_id: int):
+        """What a workout builder needs to know about one exercise."""
+        found = services.exercise_facts(speediance_client, exercise_id)
+        return (jsonify(found), 200) if found else (jsonify({"error": "Not found"}), 404)
 
     @bp.route("/calendar", methods=["GET"])
     def calendar_month():
@@ -376,12 +537,10 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
 
     @bp.route("/calendar", methods=["POST"])
     def calendar_schedule():
-        """Put a workout on a day, or take it off: {date, code, scheduled}."""
+        """Add or remove a reservation, or supply from_date to move an existing booking."""
         data = _body()
-        if not data.get("code"):
-            raise ValueError("Which workout? Send its code.")
-        ok = services.need_account(speediance_client).schedule_workout(services.as_day(data.get("date")), str(data["code"]), 1 if data.get("scheduled", True) else 0)
-        return (jsonify({"saved": True}), 200) if ok else (jsonify({"error": "Speediance did not accept the change."}), 502)
+        return jsonify(services.schedule(speediance_client, data.get("date"), data.get("code"),
+                                         data.get("scheduled", True), data.get("from_date")))
 
     # --- My own exercises ---
 
@@ -579,17 +738,17 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
 
     @bp.route("/activities", methods=["POST"])
     def add_activity():
-        data = request.get_json(force=True, silent=True) or {}
+        data = _body()
         if not data.get("title"):
             return jsonify({"error": "title is required"}), 400
         item = db.add_activity(
             data.get("activity_type", "strength"),
             data["title"],
             data.get("activity_date", date.today().isoformat()),
-            duration_min=float(data.get("duration_min", 0)),
-            calories=float(data.get("calories", 0)),
-            volume=float(data.get("volume", 0)),
-            distance_m=float(data.get("distance_m", 0)),
+            duration_min=data.get("duration_min", 0),
+            calories=data.get("calories", 0),
+            volume=data.get("volume", 0),
+            distance_m=data.get("distance_m", 0),
             source=data.get("source", "manual"),
             payload=data.get("payload") or {},
         )
@@ -597,8 +756,8 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
 
     @bp.route("/health/import", methods=["POST"])
     def import_health():
-        data = request.get_json(force=True, silent=True) or {}
-        return jsonify(db.import_health(str(data.get("source") or "apple_health")[:40], data.get("metrics") or [], data.get("activities") or []))
+        data = _body()
+        return jsonify(db.import_health(data.get("source"), data.get("metrics", []), data.get("activities", [])))
 
     @bp.route("/health/summary", methods=["GET"])
     def health_summary():
@@ -616,11 +775,11 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
 
     @bp.route("/health/metrics", methods=["POST"])
     def post_health_metric():
-        data = request.get_json(force=True, silent=True) or {}
+        data = _body()
         try:
             saved = db.record_health_metric(
                 data.get("metric_key", ""),
-                float(data["value"]),
+                data["value"],
                 unit=data.get("unit", ""),
                 recorded_at=data.get("recorded_at"),
                 source=data.get("source", "manual"),
@@ -760,7 +919,7 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
         """The plan, what the coach remembers, and today's readiness."""
         c = coach.Coach(speediance_client, db)
         return jsonify({"plan": c.plan, "memory": c.mem, "readiness": history.readiness(db, _unit()), "unsaved": coach.unsaved(c.plan), "connected": bool(speediance_client.credentials.get("token")),
-                        "claude": {"available": coach_claude.available(), "on": bool(db.get_setting("claude_key"))}})
+                        "claude": {"requires_consent": True, "available": coach_claude.available(), "on": bool(db.get_setting("claude_key"))}})
 
     @bp.route("/coach/chat", methods=["GET"])
     def list_coach():
@@ -775,14 +934,22 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
     @bp.route("/coach/chat", methods=["POST"])
     def coach_chat():
         """Say what changed, and the coach updates the plan."""
-        msg = str(_body().get("message") or "").strip()[:2000]
+        data = _body()
+        msg = data.get("message")
+        msg = msg.strip()[:2000] if isinstance(msg, str) else ""
         if not msg:
             return jsonify({"error": "message is required"}), 400
         reader = None
-        sealed = db.get_setting("claude_key")
-        if sealed and _vault() and coach_claude.available():
+        # Existing devices and clients remain local until the user agrees to
+        # sharing this message. Storing a key is never consent on another phone.
+        if data.get("use_claude") is True:
+            sealed = db.get_setting("claude_key")
+            if not sealed or not _vault() or not coach_claude.available():
+                raise ValueError("Claude is unavailable. Use the built-in coach or check Access settings.")
             key = _vault().decrypt(sealed)
-            reader = coach_claude.reader(key, db.list_coach_messages()) if key else None
+            if not key:
+                raise ValueError("Set up the Claude key again or use the built-in coach.")
+            reader = coach_claude.reader(key, db.list_coach_messages())
         reply = coach.chat(speediance_client, db, msg, reader=reader)
         db.add_coach_message("user", msg)
         saved = db.add_coach_message("assistant", reply["reply"], metadata={"ops": reply["ops"], "source": reply["source"]})
@@ -817,14 +984,24 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
 
     @bp.route("/tokens", methods=["POST"])
     def create_token():
-        data = request.get_json(force=True, silent=True) or {}
+        data = _body()
         kind = data.get("kind")
-        scopes = TOKEN_KINDS.get(kind) if kind else data.get("scopes") or TOKEN_KINDS["full"]
-        if not scopes or not set(scopes) <= {"read", "write", "calendar", "link"}:
+        if not data or (kind is not None and not isinstance(kind, str)):
+            raise ValueError("Choose the type of access.")
+        transport = current_app.extensions.get("opengm_transport")
+        if kind == "phone" and (not accounts.on_this_computer() or accounts.hosted() or not transport):
+            raise ValueError("Open Access on the desktop running secure phone pairing.")
+        scopes = TOKEN_KINDS.get(kind) if kind is not None else data.get("scopes", TOKEN_KINDS["full"])
+        if (not isinstance(scopes, list) or not scopes or not all(isinstance(v, str) for v in scopes)
+                or not any(set(scopes) == set(known) for known in TOKEN_KINDS.values())):
             raise ValueError("kind must be one of: " + ", ".join(TOKEN_KINDS))
         token = db.create_api_token(str(data.get("label") or "Token")[:60], scopes)
         root = os.environ.get("OPENGM_PUBLIC_URL", "").rstrip("/") or request.host_url.rstrip("/") + request.script_root
-        if "calendar" in scopes:
+        if kind == "phone":
+            token["phone_token"] = "opengm1." + transport["pin"] + "." + token["token"]
+            token["manager_urls"] = [f"https://{ip}:{transport['port']}" for ip in lan_transport.local_addresses()]
+            token["manager_port"] = transport["port"]
+        elif "calendar" in scopes:
             token["url"] = f"{root}/api/v1/calendar.ics?token={token['token']}"
         elif "link" in scopes:
             token["url"] = f"{root}/mcp/t/{token['token']}"
@@ -858,7 +1035,8 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
 
     @bp.route("/helper/config", methods=["GET"])
     def get_helper_cfg():
-        cfg = dict(db.get_setting("helper", {}) or {})
+        cfg = db.helper_config()
+        cfg.setdefault("encrypted", False)
         has_token = bool(cfg.get("token"))
         cfg["token"] = "***configured***" if has_token else ""
         cfg["last_push"] = db.get_setting("helper_last_push")
@@ -866,18 +1044,32 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
 
     @bp.route("/helper/config", methods=["PUT"])
     def put_helper_cfg():
-        data = request.get_json(force=True, silent=True) or {}
-        existing = db.get_setting("helper", {}) or {}
+        if accounts.hosted():
+            raise ValueError("Pair your Gym Monster on the local network from your phone or desktop.")
+        data = _body()
+        existing = db.helper_config()
+        host, port = HelperClient.endpoint(data.get("host", existing.get("host")), data.get("port", existing.get("port", 8765)))
+        unchanged = (existing.get("host"), existing.get("port", 8765)) == (host, port)
+        encrypted = data.get("encrypted", existing.get("encrypted", False))
+        if type(encrypted) is not bool:
+            raise ValueError("Choose original or encrypted Wi-Fi.")
+        supplied = data.get("token")
+        if supplied is None or supplied == "***configured***":
+            if not unchanged:
+                raise ValueError("Enter the pairing code again for this new helper address.")
+            supplied = existing.get("token")
+        if not isinstance(supplied, str) or not 8 <= len(supplied) <= 256 or not supplied.isascii() or not supplied.isprintable() or any(c.isspace() for c in supplied):
+            raise ValueError("Enter the pairing code shown by the helper.")
         updated = {
-            "host": data.get("host", existing.get("host", "127.0.0.1")),
-            "port": int(data.get("port", existing.get("port", 8765))),
-            "token": data["token"] if "token" in data and data["token"] != "***configured***" else existing.get("token", ""),
+            "host": host, "port": port, "token": supplied, "encrypted": encrypted,
             "model": data.get("model", existing.get("model", "gm1")),
             "firmware": data.get("firmware", existing.get("firmware", "3.16")),
             "auto_extra_weight": data.get("auto_extra_weight", existing.get("auto_extra_weight", {"enabled": False})),
         }
-        db.set_setting("helper", updated)
-        return jsonify({"saved": True, "host": updated["host"], "port": updated["port"], "model": updated["model"], "firmware": updated["firmware"]})
+        db.save_helper_config(updated)
+        if not unchanged or encrypted != existing.get("encrypted", False):
+            db.set_setting("helper_last_push", None)
+        return jsonify({"saved": True, "encrypted": encrypted, "host": updated["host"], "port": updated["port"], "model": updated["model"], "firmware": updated["firmware"]})
 
     @bp.route("/helper/state", methods=["GET"])
     def helper_state():
@@ -891,7 +1083,7 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
         data = request.get_json(force=True, silent=True) or {}
         try:
             if data.get("type") == "tap":
-                return jsonify(_helper_client().send_tap(data["nx"], data["ny"]))
+                return jsonify(_helper_client().send_tap(data.get("nx"), data.get("ny")))
             return jsonify(_helper_client().send_command(data.get("action", ""), data.get("params") or {}))
         except Exception as exc:
             return jsonify({"error": f"Helper unreachable: {exc}"}), 502
@@ -920,14 +1112,14 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
     @bp.route("/helper/auto-extra-weight", methods=["POST"])
     def helper_auto_extra_weight():
         data = request.get_json(force=True, silent=True) or {}
-        cfg = db.get_setting("helper", {}) or {}
+        cfg = db.helper_config()
         aew_cfg = data.get("config") or cfg.get("auto_extra_weight") or {}
         if "main_weight" in data:
             return jsonify(
                 compute_auto_extra_weight(float(data["main_weight"]), data.get("implement", "barbell"), aew_cfg)
             )
         cfg["auto_extra_weight"] = aew_cfg
-        db.set_setting("helper", cfg)
+        db.save_helper_config(cfg)
         try:
             res = _helper_client().set_auto_extra_weight(aew_cfg)
             return jsonify({"saved": True, "helper": res})

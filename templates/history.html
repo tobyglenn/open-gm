@@ -1,13 +1,14 @@
 {% extends "layout.html" %}
 {% block head %}<link rel="stylesheet" href="{{ base }}/static/charts.css"><script src="{{ base }}/static/history-sets.js"></script>{% endblock %}
+{% set page_name = "Workout history" %}
 {% block content %}
-<div class="mb-6">
-    <div class="flex justify-between items-center mb-4">
+<div class="history-view mb-6">
+    <div class="history-heading flex flex-wrap gap-4 justify-between items-center mb-4">
         <h1 class="text-3xl font-bold text-white">Workout History</h1>
-        <div class="flex gap-2 items-center">
-            <input type="date" id="startDate" class="bg-gray-800 border border-gray-600 text-white p-2 rounded text-sm">
+        <div class="history-range flex flex-wrap gap-2 items-center">
+            <input type="date" id="startDate" aria-label="Start date" class="bg-gray-800 border border-gray-600 text-white p-2 rounded text-sm">
             <span class="text-gray-400">to</span>
-            <input type="date" id="endDate" class="bg-gray-800 border border-gray-600 text-white p-2 rounded text-sm">
+            <input type="date" id="endDate" aria-label="End date" class="bg-gray-800 border border-gray-600 text-white p-2 rounded text-sm">
             <button onclick="fetchHistory()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded transition text-sm">Load</button>
             <button onclick="exportHistory()" id="exportBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded transition text-sm hidden">Export JSON</button>
             <button onclick="deepExportHistory()" id="deepExportBtn" class="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded transition text-sm hidden">Deep Export</button>
@@ -67,7 +68,7 @@
                 <h3 class="text-xl font-bold text-white" id="detailTitle">Workout Detail</h3>
                 <p class="text-sm text-gray-400" id="detailSubtitle"></p>
             </div>
-            <button onclick="closeDetailModal()" class="text-gray-400 hover:text-white">
+            <button onclick="closeDetailModal()" aria-label="Close session details" class="text-gray-400 hover:text-white">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
             </button>
         </div>
@@ -104,7 +105,7 @@
 <script>
     const unit = {{ unit }};
     const unitLabel = unit === 1 ? 'lbs' : 'kg';
-    let historyData = null;
+    let historyData = null, historyRequest = 0, detailRequest = 0;
     let currentDetailPayload = null;
 
     // Type labels and detail endpoint mapping
@@ -154,7 +155,11 @@
     async function fetchHistory() {
         const start = document.getElementById('startDate').value;
         const end = document.getElementById('endDate').value;
-        if (!start || !end) return alert('Please select a date range.');
+        if (!start || !end || end < start) return alert('Choose a start date on or before the end date.');
+        const request = ++historyRequest;
+        historyData = null;
+        document.getElementById('exportBtn').classList.add('hidden');
+        document.getElementById('deepExportBtn').classList.add('hidden');
 
         document.getElementById('emptyState').classList.add('hidden');
         document.getElementById('recordsTable').classList.add('hidden');
@@ -162,13 +167,16 @@
         document.getElementById('loadingState').classList.remove('hidden');
 
         try {
-            const resp = await fetch(`{{ base }}/api/history?start=${start}&end=${end}`);
+            const resp = await managerFetch(`{{ base }}/api/history?start=${start}&end=${end}`);
+            if (request !== historyRequest) return;
             if (resp.status === 401) { window.location.href='{{ base }}/settings'; return; }
             const data = await resp.json();
+            if (request !== historyRequest) return;
+            if (!resp.ok || !Array.isArray(data.records)) throw new Error(data.error || 'The history could not be read.');
             historyData = data;
             renderHistory(data);
         } catch (err) {
-            console.error('Error fetching history:', err);
+            if (request !== historyRequest) return;
             document.getElementById('loadingState').classList.add('hidden');
             document.getElementById('emptyState').classList.remove('hidden');
             document.getElementById('emptyState').textContent = 'Error loading history: ' + err.message;
@@ -214,13 +222,16 @@
         records.forEach(rec => {
             const tr = document.createElement('tr');
             const typeInfo = TYPE_MAP[rec.type] || { label: `Type ${rec.type}`, color: 'text-gray-400', detailType: null };
-            const hasDetail = typeInfo.detailType !== null;
+            const hasDetail = Boolean(typeInfo.detailType && rec.trainingId);
 
             tr.className = hasDetail
                 ? 'hover:bg-gray-700/50 transition cursor-pointer'
                 : 'hover:bg-gray-700/30 transition';
 
             if (hasDetail) {
+                tr.tabIndex = 0;
+                tr.setAttribute('aria-label', 'View details for ' + (rec.title || 'workout') + ', ' + fmtDateTime(rec.startTimestamp));
+                tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(rec); } };
                 tr.onclick = () => openDetail(rec);
             }
 
@@ -234,11 +245,11 @@
                 <td class="p-3 text-gray-300 whitespace-nowrap">${date}</td>
                 <td class="p-3">
                     <div class="flex items-center gap-3">
-                        ${rec.courseImg ? `<img src="${rec.courseImg}" class="w-8 h-8 rounded object-cover bg-black flex-shrink-0">` : ''}
-                        <span class="text-white font-medium">${name}</span>
+                        ${rec.courseImg ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" src="${esc(rec.courseImg)}" class="w-8 h-8 rounded object-cover bg-black flex-shrink-0">` : ''}
+                        <span class="text-white font-medium">${esc(name)}</span>
                     </div>
                 </td>
-                <td class="p-3 text-center"><span class="${typeInfo.color} text-xs font-medium">${typeInfo.label}</span></td>
+                <td class="p-3 text-center"><span class="${typeInfo.color} text-xs font-medium">${esc(typeInfo.label)}</span></td>
                 <td class="p-3 text-right text-blue-300">${duration}</td>
                 <td class="p-3 text-right text-orange-300">${calories}</td>
                 <td class="p-3 text-right text-green-300">${volume}</td>
@@ -248,7 +259,9 @@
     }
 
     async function openDetail(rec) {
+        const request = ++detailRequest;
         const modal = document.getElementById('detailModal');
+        document.getElementById('detailLoading').textContent = 'Loading set details…';
         modal.classList.remove('hidden');
         modal.classList.add('flex');
 
@@ -264,14 +277,16 @@
         const apiType = typeInfo.detailType || 'custom';
 
         try {
-            const resp = await fetch(`{{ base }}/api/history/detail/${rec.trainingId}?type=${apiType}`);
+            const resp = await managerFetch(`{{ base }}/api/history/detail/${rec.trainingId}?type=${apiType}`);
             const data = await resp.json();
+            if (request !== detailRequest) return;
+            if (!resp.ok) throw new Error(data.error || 'Could not load the selected session.');
             currentDetailPayload = { summary: rec, detail: data };
             document.getElementById('detailFooter').classList.remove('hidden');
             document.getElementById('detailLoading').classList.add('hidden');
             renderDetail(data, rec);
         } catch (err) {
-            console.error('Error fetching detail:', err);
+            if (request !== detailRequest) return;
             document.getElementById('detailLoading').textContent = 'Error loading details: ' + err.message;
         }
     }
@@ -424,13 +439,13 @@
             const charts = HistorySets.chart('Power', 'W', telemetry.power, telemetry.breaks)
                 + HistorySets.chart('Resistance', unitLabel, [{ name: 'Resistance', values: telemetry.load }], telemetry.breaks);
             const extraHtml = charts || facts.length ? `<div class="px-3 py-2 border-b border-gray-700/50">${charts ? `<div class="grid sm:grid-cols-2 gap-3">${charts}</div>` : ''}
-                <p class="text-xs text-gray-400 mt-1">${facts.join(' · ')}</p></div>` : '';
+                <p class="text-xs text-gray-400 mt-1">${facts.map(esc).join(' · ')}</p></div>` : '';
 
             card.innerHTML = `
                 <div class="p-3 flex items-center gap-3 border-b border-gray-700/50">
                     <div class="flex-grow">
                         <div class="flex items-center">
-                            <span class="font-bold text-sm text-white">${name}</span>
+                            <span class="font-bold text-sm text-white">${esc(name)}</span>
                             ${ratingHtml}
                         </div>
                         <div class="flex gap-3 mt-0.5">
@@ -438,9 +453,9 @@
                             ${!isTimer && totalCap > 0 ? `<span class="text-xs text-green-400">${Math.round(totalCap).toLocaleString()} ${unitLabel} vol</span>` : ''}
                             ${!isTimer && ex.maxWeight ? `<span class="text-xs text-blue-400">max ${fmtWeight(ex.maxWeight)} ${unitLabel}</span>` : ''}
                         </div>
-                        ${marks.scores.length || marks.records.length ? `<p class="text-xs text-gray-400 mt-0.5">${marks.scores.join(' · ')}${marks.records.map(n => ` <span class="px-1 rounded bg-yellow-500/20 text-yellow-300">Record: ${n}</span>`).join('')}</p>` : ''}
+                        ${marks.scores.length || marks.records.length ? `<p class="text-xs text-gray-400 mt-0.5">${marks.scores.map(esc).join(' · ')}${marks.records.map(n => ` <span class="px-1 rounded bg-yellow-500/20 text-yellow-300">Record ${esc(n)}</span>`).join('')}</p>` : ''}
                     </div>
-                    <a href="{{ base }}/exercise/${ex.actionLibraryGroupId}" target="_blank" class="text-gray-500 hover:text-blue-400 transition flex-shrink-0" title="View exercise">
+                    <a href="{{ base }}/exercise/${encodeURIComponent(ex.actionLibraryGroupId)}" target="_blank" class="text-gray-500 hover:text-blue-400 transition flex-shrink-0" title="View exercise">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
                     </a>
                 </div>
@@ -464,6 +479,7 @@
     }
 
     function closeDetailModal() {
+        ++detailRequest;
         document.getElementById('detailModal').classList.add('hidden');
         document.getElementById('detailModal').classList.remove('flex');
     }
@@ -471,7 +487,8 @@
     async function deepExportHistory() {
         if (!historyData || !historyData.records || historyData.records.length === 0)
             return alert('No data to export.');
-        const eligible = historyData.records.filter(r => (TYPE_MAP[r.type] || {}).detailType !== null);
+        const eligible = historyData.records.filter(r => r.trainingId && TYPE_MAP[r.type]?.detailType);
+        if (!eligible.length) return alert('No sessions in this range have set details. Use Export JSON for summaries.');
         if (!confirm(`This will fetch full detail for ${eligible.length} workout(s). Continue?`)) return;
 
         const btn = document.getElementById('deepExportBtn');
@@ -482,8 +499,9 @@
             btn.textContent = `Fetching ${i + 1}/${eligible.length}...`;
             const apiType = (TYPE_MAP[rec.type] || {}).detailType || 'custom';
             try {
-                const resp = await fetch(`{{ base }}/api/history/detail/${rec.trainingId}?type=${apiType}`);
+                const resp = await managerFetch(`{{ base }}/api/history/detail/${rec.trainingId}?type=${apiType}`);
                 const detail = await resp.json();
+                if (!resp.ok) throw new Error(detail.error || 'Detail unavailable');
                 fullDataset.push({ summary: rec, detail });
             } catch (e) {
                 fullDataset.push({ summary: rec, detail: null, error: e.message });
@@ -492,6 +510,8 @@
         }
         btn.disabled = false;
         btn.textContent = 'Deep Export';
+        const unavailable = fullDataset.filter(x => x.error).length;
+        if (unavailable) alert(`${unavailable} of ${eligible.length} sessions could not be loaded. The file flags each incomplete session.`);
 
         const exportObj = {
             exportDate: new Date().toISOString(),

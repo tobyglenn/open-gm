@@ -3019,6 +3019,404 @@
      }
     }
    ]
+  },
+  {
+   "utterance": "turn on the waves",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "Turn on the Waze",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn the waves on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "please turn on the waits",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn my ways on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn off the waves",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "Turn off the Waze",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn the waves off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn off the wait",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn off Waze",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn on Waze",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "don't turn on the waves",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "I like the waves on the beach",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "ride the waves",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "is the wave on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn the weights to 15 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 15,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "Turn the lights to 15 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 15,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "turn the lights to fifteen pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 15,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "turn the weights up to 25",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 25,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "turn it down to 10 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 10,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set the lights to 20 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 20,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "change the waves to 10 kilos",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 10,
+      "unit": "kg"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "the waits to 30 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 30,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "turn my rates to 12.5 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 12.5,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "raise the lights by 5 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "add_weight",
+     "params": {
+      "delta": 5,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "lower the lights by 10 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "remove_weight",
+     "params": {
+      "delta": 10,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "turn the lights to 15 pounds and then turn on the weights",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 15,
+      "unit": "lbs"
+     }
+    },
+    {
+     "action": "turn_on",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn off the lights",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn the lights off",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "turn_off",
+     "params": {}
+    }
+   ]
+  },
+  {
+   "utterance": "turn the lights on",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn the lights to 50",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "set the lights to 50 percent",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "dim the lights",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "turn the lights to 15 pounds",
+   "mode": "rowing",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "set the weights 220 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": []
+  },
+  {
+   "utterance": "set the weights to 210 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 210,
+      "unit": "lbs"
+     }
+    }
+   ]
+  },
+  {
+   "utterance": "set the weights 120 pounds",
+   "mode": "free_lift",
+   "options": {},
+   "expect": [
+    {
+     "action": "set_weight",
+     "params": {
+      "weight": 120,
+      "unit": "lbs"
+     }
+    }
+   ]
   }
  ]
 }

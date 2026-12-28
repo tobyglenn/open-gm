@@ -2,10 +2,19 @@ import time
 import json
 import requests
 import os
+import secrets
+import threading
+import hashlib
+import tempfile
 
 
 class SpeedianceAPIError(Exception):
     """Base exception for Speediance API failures."""
+
+    def __init__(self, message, *, api_code=None, http_status=None):
+        super().__init__(message)
+        self.api_code = api_code
+        self.http_status = http_status
 
 
 class SpeedianceAuthError(SpeedianceAPIError):
@@ -18,6 +27,10 @@ class SpeedianceVersionError(SpeedianceAPIError):
 
 class SpeedianceProtocolError(SpeedianceAPIError):
     """Raised when the request shape no longer matches Speediance expectations."""
+
+
+class ExerciseUnavailable(SpeedianceAPIError):
+    """A past workout references an exercise no longer available to this account."""
 
 # The Speediance app version this client says it is. Speediance hides anything newer than it: at 40304 every workout
 # with a Vita exercise fails with code 98, and the exercise library leaves Vita out without saying so. 40400 (app 4.4.0)
@@ -43,6 +56,9 @@ class SpeedianceClient:
         self.library_cache_file = self._get_library_cache_file()
         self.library_cache = self._load_library_cache()
         self.last_debug_info = {}
+        self.session_revision = secrets.token_hex(16)
+        self._library_lock = threading.RLock()
+        self._settings_lock = threading.RLock()
         self.session = requests.Session()
 
     def set_region(self, region):
@@ -79,8 +95,11 @@ class SpeedianceClient:
         allow_flag = 1 if self.allow_monster_moves else 0
         if not self.base_dir:
             return None
-        # v3: lists saved as v2 were fetched without the Vita exercises
-        return os.path.join(self.base_dir, f"library_cache_v3_device{self.device_type}_allow{allow_flag}.json")
+        # Recommendations and favorites are personal. Never serve another
+        # account's cached library, even after a restart or a region change.
+        owner = f"{self.region}:{self.credentials.get('user_id', '')}:{self.credentials.get('unit', 0)}"
+        key = hashlib.sha256(owner.encode()).hexdigest()[:20]
+        return os.path.join(self.base_dir, f"library_cache_v4_{key}_device{self.device_type}_allow{allow_flag}.json")
 
     def _build_headers(self, include_auth=False):
         headers = {
@@ -100,7 +119,7 @@ class SpeedianceClient:
         return headers
 
     def _should_reraise(self, error):
-        return isinstance(error, SpeedianceAPIError) or str(error) == "Unauthorized"
+        return isinstance(error, (SpeedianceAPIError, requests.RequestException)) or str(error) == "Unauthorized"
 
     def _refresh_auth_headers(self, headers):
         refreshed = dict(headers or {})
@@ -108,17 +127,23 @@ class SpeedianceClient:
         return refreshed
 
     def _relogin_from_environment(self):
+        # Environment credentials belong only to the single personal install.
+        if os.getenv("OPENGM_HOSTED", "").strip().lower() in {"1", "true", "yes", "on"}:
+            return False
         email = os.environ.get("SPEEDIANCE_EMAIL")
         password = os.environ.get("SPEEDIANCE_PASSWORD")
         if not email or not password:
             return False
 
-        success, message, debug_info = self.login(email, password)
-        if success:
-            return True
-
-        details = f": {debug_info}" if debug_info else ""
-        raise SpeedianceAuthError(f"Login expired and automatic re-login failed: {message}{details}")
+        fresh = SpeedianceClient(base_dir=None)
+        fresh.set_region(self.region)
+        success, message, _ = fresh.login(email, password)
+        if not success:
+            raise SpeedianceAuthError(f"Automatic sign-in failed: {message}")
+        if str(fresh.credentials["user_id"]) != str(self.credentials.get("user_id")):
+            raise SpeedianceAuthError("The saved login belongs to another account. Sign in again in Settings.")
+        self.adopt_login(fresh)
+        return True
 
     def _load_library_cache(self):
         """Loads library from disk if available."""
@@ -132,13 +157,20 @@ class SpeedianceClient:
 
     def _save_library_cache(self, data):
         """Saves library to disk."""
-        if not self.library_cache_file:
+        if not self.library_cache_file or not data:
             return
+        path = self.library_cache_file
+        temp = None
         try:
-            with open(self.library_cache_file, 'w', encoding='utf-8') as f:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(path), delete=False) as f:
+                temp = f.name
                 json.dump(data, f, ensure_ascii=False)
+            os.replace(temp, path)
         except Exception as e:
             print(f"Error saving library cache: {e}")
+        finally:
+            if temp and os.path.exists(temp):
+                os.unlink(temp)
 
     @staticmethod
     def _without_password(body):
@@ -146,7 +178,13 @@ class SpeedianceClient:
 
     def _request(self, method, url, retry_on_auth=True, **kwargs):
         """Wrapper for requests to capture debug info and raise on API-level failures."""
+        # A write may have reached Speediance even if its response is stale or
+        # interrupted. Never repeat a mutation as a side effect of signing in.
+        retry_on_auth = retry_on_auth and method.upper() in {"GET", "HEAD"}
         kwargs.setdefault("timeout", 30)
+        # Custom authentication headers must never follow a redirect to another host.
+        kwargs["allow_redirects"] = False
+        self.last_debug_info = {}
         try:
             resp = self.session.request(method, url, **kwargs)
 
@@ -160,14 +198,14 @@ class SpeedianceClient:
                 "method": method,
                 "url": url,
                 "status": resp.status_code,
-                "request_headers": {k: "(hidden)" if k.lower() == "token" else v for k, v in dict(resp.request.headers).items()},
-                "request_body": self._without_password(kwargs.get('json') or kwargs.get('data')),
+                "request_headers": {k: "(hidden)" if k.lower() in {"token", "app_user_id", "authorization", "cookie", "x-gm-token"} else v for k, v in dict(resp.request.headers).items()},
+                "request_body": "(hidden)" if "/login/" in url else self._without_password(kwargs.get('json') or kwargs.get('data')),
                 "response_body": "(hidden)" if "/login/" in url else body_preview,
             }
 
             if isinstance(body_preview, dict):
                 self.last_debug_info["api_code"] = body_preview.get("code")
-                self.last_debug_info["api_message"] = body_preview.get("message")
+                self.last_debug_info["api_message"] = "(hidden)" if "/login/" in url else body_preview.get("message")
 
                 code = body_preview.get("code")
                 message = body_preview.get("message") or f"Speediance API error (code {code})"
@@ -186,8 +224,11 @@ class SpeedianceClient:
                 if code == 1002:
                     raise SpeedianceProtocolError(message)
 
+                if code == 100026 and "/actionLibraryGroup/" in url:
+                    raise ExerciseUnavailable("This exercise is no longer available. Replace or remove it before saving.")
+
                 if code not in (None, 0):
-                    raise SpeedianceAPIError(message)
+                    raise SpeedianceAPIError(message, api_code=code, http_status=resp.status_code)
 
             if resp.status_code == 401:
                 if retry_on_auth and self._relogin_from_environment():
@@ -196,6 +237,10 @@ class SpeedianceClient:
                     return self._request(method, url, retry_on_auth=False, **retry_kwargs)
                 raise SpeedianceAuthError("Unauthorized")
 
+            if not 200 <= resp.status_code < 300:
+                raise SpeedianceAPIError(f"Speediance returned HTTP {resp.status_code}.", http_status=resp.status_code)
+            if not isinstance(body_preview, dict):
+                raise SpeedianceProtocolError("Speediance returned an unexpected response. Check your connection and try again.")
             return resp
         except Exception as e:
             self.last_debug_info = {
@@ -203,7 +248,7 @@ class SpeedianceClient:
                 "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "method": method,
                 "url": url,
-                "error": str(e),
+                "error": type(e).__name__ if "/login/" in url else str(e),
             }
             raise
 
@@ -245,15 +290,24 @@ class SpeedianceClient:
 
     def update_settings(self, **changes):
         """Changes some settings and keeps the rest, including the sign-in."""
-        self.save_config(**{**{k: self.credentials.get(k) for k in (
-            "user_id", "token", "region", "unit", "custom_instruction", "device_type", "allow_monster_moves",
-            "owned_accessories", "owned_devices")}, **changes})
+        with self._settings_lock:
+            self.save_config(**{**{k: self.credentials.get(k) for k in (
+                "user_id", "token", "region", "unit", "custom_instruction", "device_type", "allow_monster_moves",
+                "owned_accessories", "owned_devices")}, **changes})
 
     def adopt_login(self, other):
         """Takes over a sign-in made by another client and keeps this account's own settings."""
         self.update_settings(user_id=other.credentials["user_id"], token=other.credentials["token"], region=other.region)
 
     def save_config(self, user_id, token, region="Global", unit=0, custom_instruction="", device_type=1, allow_monster_moves=False, owned_accessories=None, owned_devices=None):
+        with self._settings_lock:
+            self._save_config(user_id, token, region, unit, custom_instruction, device_type, allow_monster_moves, owned_accessories, owned_devices)
+
+    def _save_config(self, user_id, token, region, unit, custom_instruction, device_type, allow_monster_moves, owned_accessories, owned_devices):
+        identity_changed = (user_id, region) != (self.credentials.get("user_id"), self.credentials.get("region"))
+        if identity_changed or token != self.credentials.get("token") or int(unit or 0) != self.credentials.get("unit"):
+            self.session_revision = secrets.token_hex(16)
+            self.last_debug_info = {}
         self.credentials = {
             "user_id": user_id,
             "token": token,
@@ -297,7 +351,7 @@ class SpeedianceClient:
         try:
             resp = self._request('POST', verify_url, json=verify_payload, headers=headers, retry_on_auth=False)
             if resp.status_code != 200:
-                return False, "Verify failed", f"Status: {resp.status_code}\nResponse: {resp.text}"
+                return False, "Verify failed", f"Status: {resp.status_code}"
             
             verify_data = resp.json().get('data', {})
             if verify_data.get('isExist') is False:
@@ -319,14 +373,14 @@ class SpeedianceClient:
                 if token and user_id:
                     self.update_settings(user_id=str(user_id), token=token, region=self.region)
                     return True, "Login successful", None
-                return False, "Token or appUserId not found in response", f"Response: {resp.text}"
+                return False, "Speediance did not return a complete sign-in.", None
             else:
-                return False, "Login failed", f"Status: {resp.status_code}\nResponse: {resp.text}"
+                return False, "Login failed", f"Status: {resp.status_code}"
                 
         except SpeedianceAPIError as e:
-            return False, str(e), json.dumps(self.last_debug_info, ensure_ascii=False)
-        except Exception as e:
-            return False, "Connection Error", str(e)
+            return False, str(e), None
+        except Exception:
+            return False, "Could not sign in. Check your connection and region, then try again.", None
 
     def logout(self):
         url = f"{self.base_url}/api/app/login/logout"
@@ -380,12 +434,17 @@ class SpeedianceClient:
                 cat["filter_ids"] = str(cat.get("id"))
             return categories
         except Exception as e:
-            print(f"Error fetching categories: {e}")
-            return []
+            if self._should_reraise(e): raise
+            raise SpeedianceProtocolError("The exercise categories could not be read.") from e
 
     def get_library(self):
-        if self.library_cache:
+        with self._library_lock:
+            return self._fetch_library()
+
+    def _fetch_library(self, refresh=False):
+        if self.library_cache and not refresh:
             return self.library_cache
+        cache_file = self.library_cache_file
             
         def fetch_categories(device_type):
             url = f"{self.base_url}/api/app/actionLibraryTab/list?deviceType={device_type}"
@@ -421,7 +480,8 @@ class SpeedianceClient:
                                     action['device_type'] = device_type
                                     all_basic_exercises.append(action)
                     except Exception as e:
-                        print(f"Error fetching category {tab_id}: {e}")
+                        if self._should_reraise(e): raise
+                        raise SpeedianceProtocolError("An exercise category could not be read. Please retry.") from e
 
             # 3. Deduplicate by ID (keep first occurrence)
             unique_exercises = {}
@@ -456,14 +516,22 @@ class SpeedianceClient:
                 
                 detailed_library.extend(details)
             
+            if cache_file != self.library_cache_file:
+                raise SpeedianceAuthError("Your account changed. Reload the library.")
+            if not detailed_library:
+                raise SpeedianceProtocolError("No exercises were returned for this device. Check your sign-in and try again.")
             self.library_cache = detailed_library
             self._save_library_cache(detailed_library)
             return detailed_library
 
         except Exception as e:
             if self._should_reraise(e): raise
-            print(f"Error fetching library: {e}")
-        return []
+            raise SpeedianceProtocolError("The exercise library could not be read.") from e
+
+    def refresh_library(self):
+        """Keep the working copy until the replacement has actually loaded."""
+        with self._library_lock:
+            return self._fetch_library(refresh=True)
     
     def get_accessories(self):
         url = f"{self.base_url}/api/app/accessories/list"
@@ -487,12 +555,22 @@ class SpeedianceClient:
             print(f"Error fetching template detail: {e}")
             return None
 
+    @staticmethod
+    def _rows(resp, label):
+        rows = resp.json().get("data")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise SpeedianceProtocolError(f"Speediance returned an incomplete {label}. Try again.")
+        return rows
+
     def get_user_workouts(self):
         url = f"{self.base_url}/api/app/v4/customTrainingTemplate/appPage?pageNo=1&pageSize=-1&deviceTypes={self.device_type}"
         resp = self._request('GET', url, headers=self._get_headers())
         if resp.status_code == 401:
             raise Exception("Unauthorized")
-        return resp.json().get('data', [])
+        rows = self._rows(resp, "workout list")
+        if any(not (w.get("id") and w.get("code")) for w in rows):
+            raise SpeedianceProtocolError("The workout list is missing identifiers. Try again.")
+        return rows
 
     def delete_workout(self, template_id):
         url = f"{self.base_url}/api/app/customTrainingTemplate?ids={template_id}"
@@ -500,11 +578,16 @@ class SpeedianceClient:
 
     def get_exercise_detail(self, exercise_id):
         url = f"{self.base_url}/api/app/actionLibraryGroup/{exercise_id}?isDisplay=1"
-        resp = self._request('GET', url, headers=self._get_headers())
+        try:
+            resp = self._request('GET', url, headers=self._get_headers())
+        except ExerciseUnavailable:
+            return None
         return resp.json().get('data', {})
 
     def is_exercise_unilateral(self, group_id):
         detail = self.get_exercise_detail(group_id)
+        if not detail:
+            raise ExerciseUnavailable("An exercise is unavailable. Nothing was saved. Refresh the library and review this workout.")
         return detail.get('isLeftRight') == 1
 
     def get_batch_details(self, group_ids):
@@ -528,15 +611,12 @@ class SpeedianceClient:
         date_str: 'YYYY-MM'
         """
         url = f"{self.base_url}/api/app/v5/trainingCalendar/monthNew?date={date_str}&selectedDeviceType={self.device_type}"
-        try:
-            resp = self._request('GET', url, headers=self._get_headers())
-            if resp.status_code == 401:
-                raise Exception("Unauthorized")
-            return resp.json().get('data', [])
-        except Exception as e:
-            if self._should_reraise(e): raise
-            print(f"Error fetching calendar: {e}")
-            return []
+        resp = self._request('GET', url, headers=self._get_headers())
+        rows = resp.json().get('data')
+        if not isinstance(rows, list) or any(not isinstance(d, dict) or not d.get('date') or
+                                             not isinstance(d.get('trainingPlanList') or [], list) for d in rows):
+            raise SpeedianceProtocolError("The training calendar could not be read.")
+        return rows
 
     def schedule_workout(self, date_str, template_code, status):
         """
@@ -550,28 +630,12 @@ class SpeedianceClient:
             "thatDay": date_str,
             "templateCode": template_code
         }
-        try:
-            resp = self._request('POST', url, headers=self._get_headers(), json=payload)
-            if resp.status_code == 401:
-                raise Exception("Unauthorized")
-            return resp.json().get('data', False)
-        except Exception as e:
-            if self._should_reraise(e): raise
-            print(f"Error scheduling workout: {e}")
-            return False
+        resp = self._request('POST', url, headers=self._get_headers(), json=payload)
+        return resp.json().get('data') in (True, 1)
 
     def get_training_history(self, start_date, end_date):
-        """
-        Fetches the list of training records between two dates.
-        Dates should be in 'YYYY-MM-DD' format.
-        """
-        url = f"{self.base_url}/api/mobile/v2/report/userTrainingDataRecord?startDate={start_date}&endDate={end_date}"
-        try:
-            resp = self._request('GET', url, headers=self._get_headers())
-            return resp.json().get('data', [])
-        except Exception as e:
-            print(f"Error fetching history: {e}")
-            return []
+        """Compatibility alias for callers using the older method name."""
+        return self.get_training_records(start_date, end_date)
 
     def _select_action_library_variant(self, detail):
         variants = detail.get('actionLibraryList') or []
@@ -597,31 +661,16 @@ class SpeedianceClient:
             "thatDay": date_str,
             "courseId": course_id
         }
-        try:
-            resp = self._request('POST', url, headers=self._get_headers(), json=payload)
-            self.last_debug_info = {
-                "url": url, "method": "POST",
-                "request_body": payload,
-                "response_body": resp.json() if resp.content else None,
-                "status": resp.status_code,
-            }
-            if resp.status_code == 401:
-                raise Exception("Unauthorized")
-            return resp.json().get('data', False)
-        except Exception as e:
-            if self._should_reraise(e): raise
-            print(f"Error scheduling course: {e}")
-            return False
+        resp = self._request('POST', url, headers=self._get_headers(), json=payload, retry_on_auth=False)
+        return resp.json().get('data') in (True, 1)
 
     def save_workout(self, name, exercises, template_id=None):
-        """
-        Speichert (ohne ID) oder Aktualisiert (mit ID).
-        Behebt den 'Parameter Error' durch saubere Trennung von weights und counterweight2.
-        """
-        
-        group_ids = list(set([ex['groupId'] for ex in exercises]))
+        """Save a complete workout. Never post a subset if a lookup fails."""
+        if not exercises or len(exercises) > 50 or not str(name or "").strip():
+            raise ValueError("Give the workout a name and include 1 to 50 exercises.")
+        group_ids = list(dict.fromkeys(int(ex['groupId']) for ex in exercises))
         details = self.get_batch_details(group_ids)
-        
+        by_group = {int(d["id"]): d for d in details}
         id_map = {}
         for d in details:
             selected_variant = self._select_action_library_variant(d)
@@ -633,22 +682,23 @@ class SpeedianceClient:
 
         unilateral_check = {}
         for group_id in group_ids:
-            unilateral_check[group_id] = self.is_exercise_unilateral(group_id)
+            meta = by_group.get(group_id, {})
+            unilateral_check[group_id] = meta["isLeftRight"] == 1 if "isLeftRight" in meta else self.is_exercise_unilateral(group_id)
 
         for ex in exercises:
             group_id = int(ex['groupId'])
             sets = ex['sets']
             raw_preset_id = ex.get('preset_id')
             preset_id = int(raw_preset_id) if raw_preset_id is not None else -1
-            data_stat_type = int(ex.get('data_stat_type') or 0)
+            data_stat_type = int(by_group.get(group_id, {}).get("dataStatType") or ex.get('data_stat_type') or 0)
             
             is_unilateral = unilateral_check.get(group_id, False)
 
             user_variant_id = ex.get('variant_id')
             real_variant_id = int(user_variant_id) if user_variant_id and str(user_variant_id).isdigit() else id_map.get(str(ex['groupId']))
             
-            if not real_variant_id:
-                continue
+            if not real_variant_id or not sets:
+                raise ValueError("An exercise has no available coach or sets. Refresh the library and review the workout.")
 
             # Arrays für CSV (IMPORTANT: must be same length)
             reps_list = []
@@ -668,7 +718,7 @@ class SpeedianceClient:
                 reps = int(s.get('reps') or 0)
                 weight_val = float(s.get('weight') or 0)
                 mode = int(s.get('mode') or 1)
-                rest = int(s.get('rest') or 60)
+                rest = 60 if s.get('rest') in (None, '') else int(s['rest'])  # 0 means no rest
                 unit = str(s.get('unit', 'reps')).lower()
 
                 # Unilateral Logic
@@ -703,7 +753,7 @@ class SpeedianceClient:
                     # Vita: no cable weight, level already captured above
                     weights_list.append("0")
                 elif preset_id == -1:
-                    api_weight = weight_val  # JS already converted LBS→KG before sending
+                    api_weight = weight_val  # Speediance expects the account's own unit.
                     weights_list.append(f"{api_weight:.1f}")
                     set_capacity += (reps * api_weight)
                 else:
@@ -776,11 +826,10 @@ class SpeedianceClient:
             resp = self._request('GET', url, headers=self._get_headers())
             if resp.status_code == 401:
                 raise Exception("Unauthorized")
-            return resp.json().get('data', [])
+            return self._rows(resp, "training history")
         except Exception as e:
             if self._should_reraise(e): raise
-            print(f"Error fetching training records: {e}")
-            return []
+            raise SpeedianceProtocolError("Training records could not be read.") from e
 
     def get_training_stats(self, start_date, end_date):
         """Fetches aggregated training stats for a date range.
@@ -811,11 +860,10 @@ class SpeedianceClient:
             resp = self._request('GET', url, headers=self._get_headers())
             if resp.status_code == 401:
                 raise Exception("Unauthorized")
-            return resp.json().get('data', {})
+            return self._rows(resp, "session breakdown")
         except Exception as e:
             if self._should_reraise(e): raise
-            print(f"Error fetching training detail: {e}")
-            return {}
+            raise SpeedianceProtocolError("Training details could not be read.") from e
 
     def get_training_session_info(self, training_id):
         """Fetches overall session info (name, duration, calories, capacity).
@@ -846,63 +894,33 @@ class SpeedianceClient:
     # ── Browse: Courses & Programs ──────────────────────────────
 
     def get_courses_page(self, page=1, page_size=200):
-        """Fetches a page of courses (max 200 per page).
-        GET /api/app/v2/course/page?pageNo={page}&pageSize={page_size}
-        """
-        url = f"{self.base_url}/api/app/v2/course/page?pageNo={page}&pageSize={page_size}"
-        try:
-            resp = self._request('GET', url, headers=self._get_headers())
-            if resp.status_code == 401:
-                raise Exception("Unauthorized")
-            data = resp.json().get('data', [])
-            return data if isinstance(data, list) else []
-        except Exception as e:
-            if self._should_reraise(e): raise
-            print(f"Error fetching courses page: {e}")
-            return []
+        return self._catalog_page("/api/app/v2/course/page", page, page_size)
 
     def get_course_detail(self, course_id):
-        """Fetches full course detail including exercise list.
-        GET /api/app/v2/course/info/{id}?weightConfig=1
-        """
-        url = f"{self.base_url}/api/app/v2/course/info/{course_id}?weightConfig=1"
-        try:
-            resp = self._request('GET', url, headers=self._get_headers())
-            if resp.status_code == 401:
-                raise Exception("Unauthorized")
-            return resp.json().get('data', {})
-        except Exception as e:
-            if self._should_reraise(e): raise
-            print(f"Error fetching course detail: {e}")
-            return {}
+        return self._catalog_detail("/api/app/v2/course/info", course_id, "?weightConfig=1")
 
     def get_programs_page(self, page=1, page_size=200):
-        """Fetches a page of programs.
-        GET /api/mobile/exclusivePlan/page?pageNo={page}&pageSize={page_size}
-        """
-        url = f"{self.base_url}/api/mobile/exclusivePlan/page?pageNo={page}&pageSize={page_size}"
-        try:
-            resp = self._request('GET', url, headers=self._get_headers())
-            if resp.status_code == 401:
-                raise Exception("Unauthorized")
-            data = resp.json().get('data', [])
-            return data if isinstance(data, list) else []
-        except Exception as e:
-            if self._should_reraise(e): raise
-            print(f"Error fetching programs page: {e}")
-            return []
+        return self._catalog_page("/api/mobile/exclusivePlan/page", page, page_size)
 
     def get_program_detail(self, plan_id):
-        """Fetches full program detail including week/day structure.
-        GET /api/app/exclusivePlan/{id}
-        """
-        url = f"{self.base_url}/api/app/exclusivePlan/{plan_id}"
-        try:
-            resp = self._request('GET', url, headers=self._get_headers())
-            if resp.status_code == 401:
-                raise Exception("Unauthorized")
-            return resp.json().get('data', {})
-        except Exception as e:
-            if self._should_reraise(e): raise
-            print(f"Error fetching program detail: {e}")
-            return {}
+        return self._catalog_detail("/api/app/exclusivePlan", plan_id)
+
+    def _catalog_page(self, path, page, page_size):
+        if type(page) is not int or page < 1 or type(page_size) is not int or not 1 <= page_size <= 200:
+            raise ValueError("Invalid catalog page.")
+        url = f"{self.base_url}{path}?pageNo={page}&pageSize={page_size}"
+        rows = self._request("GET", url, headers=self._get_headers()).json().get("data")
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise SpeedianceProtocolError("Speediance returned an invalid catalog page.")
+        return rows
+
+    def _catalog_detail(self, path, number, suffix=""):
+        if not str(number).isascii() or not str(number).isdigit() or not 0 < int(number) < 2**63:
+            raise ValueError("Invalid catalog item.")
+        url = f"{self.base_url}{path}/{int(number)}{suffix}"
+        item = self._request("GET", url, headers=self._get_headers()).json().get("data")
+        # The calendar must never accept a redirect, an empty success or a
+        # replacement item under the ID the person originally selected.
+        if not isinstance(item, dict) or str(item.get("id")) != str(int(number)):
+            raise SpeedianceProtocolError("Speediance did not return the selected item.")
+        return item

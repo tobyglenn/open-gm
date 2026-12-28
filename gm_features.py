@@ -17,6 +17,11 @@ from __future__ import annotations
 
 import csv
 import io
+import ipaddress
+import lan_transport
+import socket
+import uuid
+from urllib.parse import urlsplit
 import json
 import os
 import re
@@ -737,67 +742,127 @@ def describe_nutrition(text: str) -> dict[str, Any]:
     }
 
 
-class HelperClient:
-    """Direct Wi-Fi HTTP client for helper-android (or mock-server)."""
+_HELPER_NETWORKS = tuple(ipaddress.ip_network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"))
 
-    def __init__(self, base_url: str, token: str = "", timeout_sec: float = 5.0):
-        self.base_url = (base_url or "").rstrip("/")
+
+class HelperClient:
+    """Direct local Wi-Fi, optionally with authenticated TLS and no downgrade."""
+
+    @staticmethod
+    def endpoint(host: Any, port: Any) -> tuple[str, int]:
+        if not isinstance(host, str) or not str(port).isascii() or not str(port).isdigit() or not 1 <= int(port) <= 65535:
+            raise ValueError("Use a local address and a port from 1 to 65535.")
+        name = host.strip().lower()
+        if name == "localhost":
+            name = "127.0.0.1"
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}\.local", name):
+            return name, int(port)
+        try:
+            address = ipaddress.IPv4Address(name)
+            if any(address in net for net in _HELPER_NETWORKS):
+                return str(address), int(port)
+        except ValueError:
+            pass
+        raise ValueError("Enter the Gym Monster’s local network IP address or .local name without a URL or path.")
+
+    @classmethod
+    def from_config(cls, cfg: dict[str, Any]) -> "HelperClient":
+        # Never send an environment credential to a different saved destination.
+        if cfg.get("host"):
+            host, port = cls.endpoint(cfg["host"], cfg.get("port", 8765))
+            token = cfg.get("token", "")
+        else:
+            host, port = cls.endpoint(os.environ.get("GM_HELPER_HOST", "127.0.0.1"), os.environ.get("GM_HELPER_PORT", 8765))
+            token = os.environ.get("GM_HELPER_TOKEN", "")
+        if not token:
+            raise ValueError("Enter the pairing code shown by the helper on the Gym Monster.")
+        return cls(f"http://{host}:{port}", token, encrypted=cfg.get("encrypted", False))
+
+    def __init__(self, base_url: str, token: str = "", timeout_sec: float = 5.0, *, encrypted: bool = False):
+        if type(encrypted) is not bool:
+            raise ValueError("Choose original or encrypted Wi-Fi.")
+        self.encrypted = encrypted
+        target = urlsplit(base_url)
+        if (target.scheme != "http" or target.username is not None or target.password is not None or
+                target.path not in ("", "/") or target.query or target.fragment):
+            raise ValueError("Use the direct HTTP address of the Gym Monster helper.")
+        host, port = self.endpoint(target.hostname, target.port if target.port is not None else 8765)
+        if host.endswith(".local"):
+            # Pin a checked address for this operation rather than resolving it again during a write.
+            host, port = self.endpoint(socket.gethostbyname(host), port)
+        self.base_url = f"http://{host}:{port}"
         self.token = token or ""
         self.timeout_sec = timeout_sec
 
-    def _headers(self) -> dict[str, str]:
-        headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["X-GM-Token"] = self.token
-        return headers
+    def _request(self, method: str, path: str, data: Any = None) -> dict[str, Any]:
+        if not self.token:
+            raise ValueError("Enter the pairing code shown on the Gym Monster.")
+        target = urlsplit(self.base_url)
+        with requests.Session() as session:
+            session.trust_env = False
+            try:
+                if not self.encrypted:
+                    headers = {} if path == "/health" else {"X-GM-Token": self.token}
+                    resp = session.request(method, self.base_url + path, headers=headers, json=data,
+                                           timeout=self.timeout_sec, allow_redirects=False)
+                    if 300 <= resp.status_code < 400:
+                        raise RuntimeError("The helper address changed. Check the address and pairing code.")
+                    if resp.status_code == 401:
+                        raise RuntimeError("Check the pairing code on the Gym Monster.")
+                    if resp.status_code == 404:
+                        raise RuntimeError("Check whether the helper requires encrypted Wi-Fi.")
+                    if not 200 <= resp.status_code < 300:
+                        raise RuntimeError(f"The helper declined the request ({resp.status_code}).")
+                    result = resp.json()
+                    if not isinstance(result, dict):
+                        raise RuntimeError("Invalid helper response.")
+                    return result
+                # In encrypted mode only public signed metadata goes over HTTP.
+                resp = session.request("GET", self.base_url + lan_transport.BOOTSTRAP, timeout=self.timeout_sec,
+                                       allow_redirects=False, stream=True)
+                try:
+                    if 300 <= resp.status_code < 400:
+                        raise RuntimeError("The helper address changed. Check the address and pairing code.")
+                    if resp.status_code != 200:
+                        raise RuntimeError("Update Open GM Helper on the Gym Monster to use a secure connection.")
+                    record = json.loads(resp.raw.read(4097))
+                finally:
+                    resp.close()
+            except (ValueError, OSError, requests.RequestException) as exc:
+                raise RuntimeError("Check that the current Open GM Helper is running on the same Wi-Fi.") from exc
+        pin, port = lan_transport.verify_helper(record, target.port, self.token)
+        status, reply = lan_transport.request_helper(target.hostname, port, self.token, pin, method, path, data, self.timeout_sec)
+        if not 200 <= status < 300:
+            raise RuntimeError(reply.get("detail") or f"The helper declined the request ({status}).")
+        return reply
 
     def health(self) -> dict[str, Any]:
-        resp = requests.get(f"{self.base_url}/health", timeout=self.timeout_sec)
-        resp.raise_for_status()
-        return resp.json()
+        return self._request("GET", "/health")
 
     def get_state(self) -> dict[str, Any]:
-        resp = requests.get(f"{self.base_url}/state", headers=self._headers(), timeout=self.timeout_sec)
-        resp.raise_for_status()
-        return resp.json()
+        return self._request("GET", "/state")
 
     def send_command(self, action: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        payload = {"type": "command", "action": action, "params": params or {}}
-        resp = requests.post(f"{self.base_url}/command", headers=self._headers(), json=payload, timeout=self.timeout_sec)
-        resp.raise_for_status()
-        return resp.json()
+        if not isinstance(action, str) or not action or (params is not None and not isinstance(params, dict)):
+            raise ValueError("A command needs a name and an object of parameters.")
+        return self._request("POST", "/command", {"type": "command", "command_id": uuid.uuid4().hex, "action": action, "params": params or {}})
 
     def send_tap(self, nx: float, ny: float) -> dict[str, Any]:
-        payload = {"type": "tap", "nx": float(nx), "ny": float(ny)}
-        resp = requests.post(f"{self.base_url}/command", headers=self._headers(), json=payload, timeout=self.timeout_sec)
-        resp.raise_for_status()
-        return resp.json()
+        if not all(type(v) in (int, float) and 0 <= v <= 1 for v in (nx, ny)):
+            raise ValueError("Choose a point inside the mirrored screen.")
+        return self._request("POST", "/command", {"type": "tap", "command_id": uuid.uuid4().hex, "nx": nx, "ny": ny})
 
     def sync_notes(self, notes_map: dict[str, str], names: dict[str, str] | None = None, replace: bool = False) -> dict[str, Any]:
-        body = {"notes": notes_map, "names": names or {}, "replace": replace}
-        resp = requests.put(f"{self.base_url}/notes", headers=self._headers(), json=body, timeout=self.timeout_sec)
-        resp.raise_for_status()
-        return resp.json()
+        return self._request("PUT", "/notes", {"notes": notes_map, "names": names or {}, "replace": replace})
 
     def set_exercise_context(self, exercises: dict[str, Any]) -> dict[str, Any]:
-        """Setup, last sets and trends for the card shown beside each exercise."""
-        resp = requests.put(f"{self.base_url}/exercise-context", headers=self._headers(), json={"exercises": exercises}, timeout=self.timeout_sec)
-        resp.raise_for_status()
-        return resp.json()
+        return self._request("PUT", "/exercise-context", {"exercises": exercises})
 
     def get_overlays(self) -> dict[str, Any]:
-        resp = requests.get(f"{self.base_url}/overlays", headers=self._headers(), timeout=self.timeout_sec)
-        resp.raise_for_status()
-        return resp.json()
+        return self._request("GET", "/overlays")
 
     def set_overlays(self, overlays: dict[str, Any]) -> dict[str, Any]:
-        resp = requests.put(f"{self.base_url}/overlays", headers=self._headers(), json=overlays, timeout=self.timeout_sec)
-        resp.raise_for_status()
-        return resp.json()
+        return self._request("PUT", "/overlays", overlays)
 
     def set_auto_extra_weight(self, config: dict[str, Any]) -> dict[str, Any]:
-        resp = requests.put(
-            f"{self.base_url}/auto-extra-weight", headers=self._headers(), json=config, timeout=self.timeout_sec
-        )
-        resp.raise_for_status()
-        return resp.json()
+        return self._request("PUT", "/auto-extra-weight", config)

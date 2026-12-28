@@ -1,82 +1,80 @@
-name: Build App
+name: Verify Open GM source
 
+# Manual verification of the selected ref. This workflow cannot publish a release.
 on:
-  workflow_dispatch: # Allows manual triggering
-  # Not run on releases: these packages predate Open GM and have not been checked with it.
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  build-windows:
+  manager:
+    name: Manager and public source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Export reviewed source and install dependencies
+        run: |
+          python tools/export_public_source.py --output "$RUNNER_TEMP/OpenGM"
+          cd "$RUNNER_TEMP/OpenGM"
+          python -m pip install -r requirements.txt
+      - name: Run tests with disposable data and simulated services
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          NO_PROXY: 127.0.0.1,localhost,::1
+        run: |
+          cd "$RUNNER_TEMP/OpenGM"
+          export HOME="$RUNNER_TEMP/test-home" OPENGM_DATA_DIR="$RUNNER_TEMP/manager-data"
+          mkdir -p "$HOME" "$OPENGM_DATA_DIR"
+          python -m unittest discover -s tests
+          node --test tests/*.test.mjs
+          for script in static/*.js tests/browser/*.cjs; do node --check "$script"; done
+
+  windows:
+    name: Windows WPF and model checks
+    needs: manager
     runs-on: windows-latest
-    permissions:
-      contents: write
-
+    timeout-minutes: 20
     steps:
-    - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build production WPF project
+        run: dotnet build windows-app/OpenGM.csproj --configuration Release -p:SelfTest=false
+      - name: Test models and HTTP behavior
+        run: dotnet run --project windows-app/Tests/Checks.csproj --configuration Release
 
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.12'
-
-    - name: Install Dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install pyinstaller
-
-    - name: Build Windows Exe
-      run: |
-        pyinstaller --noconsole --onefile --add-data "templates;templates" --add-data "static;static" --add-data "contracts;contracts" --add-data "config.example.json;." --name "UnofficialSpeedianceWorkoutManager" app.py
-
-    - name: Upload Windows Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: Windows-Exe
-        path: dist/UnofficialSpeedianceWorkoutManager.exe
-
-    - name: Upload to Release
-      uses: softprops/action-gh-release@v1
-      if: startsWith(github.ref, 'refs/tags/')
-      with:
-        files: dist/UnofficialSpeedianceWorkoutManager.exe
-
-  build-mac:
+  mac:
+    name: macOS desktop and shared Apple core
+    needs: manager
     runs-on: macos-latest
-    permissions:
-      contents: write
-
+    timeout-minutes: 25
     steps:
-    - uses: actions/checkout@v3
-
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.12'
-
-    - name: Install Dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install pyinstaller
-
-    - name: Build Mac App
-      run: |
-        # Mac uses colon (:) for add-data
-        pyinstaller --noconsole --onefile --add-data "templates:templates" --add-data "static:static" --add-data "contracts:contracts" --add-data "config.example.json:." --name "UnofficialSpeedianceWorkoutManager_Mac" app.py
-
-    - name: Zip Mac App
-      run: |
-        cd dist
-        zip -r UnofficialSpeedianceWorkoutManager_Mac.zip UnofficialSpeedianceWorkoutManager_Mac
-
-    - name: Upload Mac Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: Mac-App
-        path: dist/UnofficialSpeedianceWorkoutManager_Mac.zip
-
-    - name: Upload to Release
-      uses: softprops/action-gh-release@v1
-      if: startsWith(github.ref, 'refs/tags/')
-      with:
-        files: dist/UnofficialSpeedianceWorkoutManager_Mac.zip
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies for the local manager fixture
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -c 'import cryptography, flask, requests'
+      - name: Compile the Mac app and run Swift checks
+        run: |
+          swift build --package-path macos-app --configuration release
+          swift test --package-path macos-app
+          swift test --package-path mobile-ios

@@ -14,6 +14,13 @@ object HelperState {
 
     @Volatile var pairingToken: String = ""
         private set
+    @Volatile var encryptedOnly = false
+        private set
+    fun requireEncryption(required: Boolean) {
+        encryptedOnly = required
+        prefs().edit().putBoolean("encrypted_only", required).apply()
+        if (required) HelperForegroundService.closeOriginalConnections()
+    }
     @Volatile var observed = Observation()
         private set
     @Volatile var observedAt = 0L
@@ -28,9 +35,9 @@ object HelperState {
     /** Lower-case exercise name -> card data (accessories, cable position, bench angle, last sets, trend). */
     private val contexts = HashMap<String, JSONObject>()
 
-    var overlayConfig = OverlayConfig()
+    @Volatile var overlayConfig = OverlayConfig()
         private set
-    var autoExtraWeight = AutoExtraWeightConfig()
+    @Volatile var autoExtraWeight = AutoExtraWeightConfig()
         private set
 
     private fun prefs() = app.getSharedPreferences("opengm_helper", Context.MODE_PRIVATE)
@@ -38,6 +45,7 @@ object HelperState {
     fun init(context: Context) = synchronized(lock) {
         if (::app.isInitialized) return@synchronized
         app = context.applicationContext
+        encryptedOnly = prefs().getBoolean("encrypted_only", false)
         pairingToken = prefs().getString("pairing_token", null)?.takeIf { it.isNotBlank() } ?: newToken()
         read("notes.json")?.let { fill(notes, it) }
         read("names.json")?.let { fill(names, it) }
@@ -66,12 +74,13 @@ object HelperState {
 
     /** [replace] drops notes that are not in [incoming]; an empty note always deletes that entry. */
     fun saveNotes(incoming: JSONObject, exerciseNames: JSONObject?, replace: Boolean): Int = synchronized(lock) {
-        if (replace) notes.clear()
+        if (replace) { notes.clear(); names.clear() }
         for (k in incoming.keys()) {
             val v = incoming.optString(k).take(500)
             if (v.isBlank()) notes.remove(k) else notes[k] = v
         }
-        exerciseNames?.let { fill(names, it); write("names.json", JSONObject(names as Map<*, *>)) }
+        exerciseNames?.let { fill(names, it) }
+        if (replace || exerciseNames != null) write("names.json", JSONObject(names as Map<*, *>))
         write("notes.json", JSONObject(notes as Map<*, *>))
         notes.size
     }.also { notifyListeners() }
@@ -83,13 +92,13 @@ object HelperState {
         contexts.size
     }.also { notifyListeners() }
 
-    fun saveOverlays(o: JSONObject) {
+    fun saveOverlays(o: JSONObject) = synchronized(lock) {
         overlayConfig = OverlayConfig.fromJson(o, overlayConfig)
         write("overlays.json", overlayConfig.toJson())
         notifyListeners()
     }
 
-    fun saveAutoExtraWeight(o: JSONObject) {
+    fun saveAutoExtraWeight(o: JSONObject) = synchronized(lock) {
         autoExtraWeight = AutoExtraWeightConfig.fromJson(o, autoExtraWeight)
         write("auto-extra-weight.json", autoExtraWeight.toJson())
     }
@@ -100,13 +109,27 @@ object HelperState {
             contexts.values.mapNotNull { it.optString("name").takeIf { n -> n.isNotBlank() } }
     }
 
+    fun clearObservation() {
+        val changed = synchronized(lock) {
+            val had = observedAt != 0L
+            observed = Observation()
+            observedAt = 0L
+            weightOnSince = 0L
+            lastSet = null
+            had
+        }
+        if (changed) notifyListeners()
+    }
+
     fun update(o: Observation) {
         val changed = synchronized(lock) {
             val now = System.currentTimeMillis()
             observedAt = now
             // Keep showing the exercise while a rest screen hides its title.
+            if (o.mode != observed.mode || o.page != observed.page || o.weightOn == null) lastSet = null
             if (o.weightOn == false && o.weight != null) lastSet = o
-            val next = (if (o.exerciseName == null) o.copy(exerciseName = observed.exerciseName) else o).keepWeight(lastSet)
+            val keepTitle = o.exerciseName == null && o.page != "home" && o.mode != null && o.mode == observed.mode
+            val next = (if (keepTitle) o.copy(exerciseName = observed.exerciseName) else o).keepWeight(lastSet)
             if (next.weightOn == true && observed.weightOn != true) weightOnSince = now
             if (next.weightOn != true) weightOnSince = 0
             (next != observed).also { observed = next }

@@ -8,7 +8,7 @@ private class FakeLink(override val name: String) : Transport {
     var usable = true
     val ran = ArrayList<String>()
     override fun available() = usable
-    override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int): JSONObject {
+    override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int, current: () -> Boolean): JSONObject {
         if (!up) throw IOException("$name down")
         ran += body?.optString("command_id").orEmpty()
         if (loseReply) throw IOException("$name reply lost")

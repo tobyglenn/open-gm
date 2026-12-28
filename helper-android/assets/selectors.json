@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0.0",
   "notes": "For pages a scan does not cover (guided workouts); these are guesses. The Free Lift page uses speediance-map.json instead. Teach the real buttons with POST /selectors/teach (the phone apps' mirror has a Teach mode) or edit through PUT /selectors. texts match the whole label, ignoring case; end one with * to match its beginning.",
-  "speediance_packages": ["com.speediance.faraday"],
+  "speediance_packages": ["com.speediance.faraday", "com.speediance.fake"],
   "max_weight": 220,
   "actions": {
     "turn_on": { "texts": ["Turn On", "Weight On"] },

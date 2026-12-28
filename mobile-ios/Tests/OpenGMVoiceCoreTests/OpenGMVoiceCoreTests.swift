@@ -36,8 +36,11 @@ final class OpenGMVoiceCoreTests: XCTestCase {
             guard got.count == expect.count else { continue }
             for (a, e) in zip(got, expect) {
                 for (k, v) in e["params"] as! [String: Any] {
-                    if let bands = v as? [String] { XCTAssertEqual(a.bands, bands, text) }
-                    else if let num = v as? NSNumber { XCTAssertEqual(Double(a.params[k] ?? ""), num.doubleValue, text) }
+                    if let bands = v as? [String] {
+                        XCTAssertEqual(a.bands, bands, text)
+                        XCTAssertEqual(a.request["bands"] as? [String], bands, text)
+                    }
+                    else if let num = v as? NSNumber { XCTAssertEqual(a.request[k] as? Double, num.doubleValue, "sent as a number: \(text)") }
                     else { XCTAssertEqual(a.params[k], v as? String, text) }
                 }
             }

@@ -4,8 +4,7 @@
   Speediance server, made-up history).
 - **Built, partly tested**: the parts that could be run here work; the note says what is left.
 
-**Tried on one real Gym Monster 2S (Speediance 3.17): the controls, from an iPhone. Not tried yet: Open Manager with a real Speediance
-account, real Bluetooth, and spoken commands from real people.**
+**1.4.1 candidate.** The Manager read an existing account's library, saved templates, calendar and set history. Account writes were exercised with simulated data. The encrypted transport was timed on a sleeping Android 13 Gym Monster using a temporary isolated responder and the new helper's server code. No physical control was exercised in that test. Physical controls mentioned below are earlier observations on a Gym Monster 2S running Speediance 3.17. Recheck spoken commands, Bluetooth, health permissions and live training with the new builds before release.
 
 ## Phone apps and Gym Monster helper
 
@@ -20,7 +19,7 @@ account, real Bluetooth, and spoken commands from real people.**
 | Mirror and tap | Tested | Built, partly tested | Speed on real Wi-Fi |
 | Sound to headphones alongside music | Built, partly tested | Built, partly tested | Whether Speediance allows its sound to be captured; listening on a phone |
 | Siri Shortcuts, Google Assistant | Built, partly tested | Built, partly tested | Asking Siri aloud. Google Assistant needs the app on Google Play |
-| Wi-Fi, Bluetooth, hybrid with backup | Built, partly tested | Built, partly tested | Switching and "press once" are tested in code; no real Bluetooth radio |
+| Wi-Fi, Bluetooth, hybrid with backup | Built, partly tested | Built, partly tested | The encrypted GATT service requires pairing. Physical Bluetooth remains unverified |
 | Demo Mode, Field Debug | Tested | Tested | Nothing is sent by itself; the share sheet opens with the recording |
 | Notes passed from Open Manager to the machine | Tested | Tested | |
 | Apple Health, Health Connect | Built, partly tested | Built, partly tested | Reading real data on a phone. The server side is tested |
@@ -42,7 +41,7 @@ The phone apps are in English.
 | Health, body and cardio, readiness | Tested | GM Hub |
 | Exercise notes by web, API, MCP and coach | Tested | GM Hub |
 | Coach: weekly plan, saved as workouts, changes in chat, remembers limits | Tested | GM Hub. Rule-based, runs locally |
-| Coach reading free-form messages with Claude (optional, your own key) | Built, never run live | GM Hub, Access |
+| Coach reading free-form messages with Claude (optional, your own key) | Built, never run live | Configure the key in Access and consent separately for each shared message |
 | API tokens, calendar feeds, MCP: create and revoke | Tested | GM Hub, Access |
 | Many people on one server, encrypted sign-ins, under `/opengm` | Tested in code | [HOSTING.md](HOSTING.md). The nginx, gunicorn and Docker setup has not been run |
 

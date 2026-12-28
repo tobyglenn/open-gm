@@ -25,15 +25,10 @@ struct DiscoveredDevice: Identifiable, Equatable {
     }
 }
 
-struct PendingPairRequest: Identifiable, Equatable {
-    let id: String
-    let name: String
-    let address: String
-}
-
 struct MachineStateSnapshot: Equatable {
     var mode: String = "offline"
     var weightOn: Bool = false
+    var weightKnown: Bool = false   // false on Speediance pages that show no weight
     var weightValue: Double = 0
     var extraWeightValue: Double = 0
     var unit: String = "lbs"
@@ -46,6 +41,7 @@ struct MachineStateSnapshot: Equatable {
     var activeNote: String = ""
     var reachable: Bool = false
     var controllerReady: Bool = false
+    var touchReady: Bool = true   // older helpers do not say
     var isMock: Bool = false
 }
 
@@ -57,22 +53,60 @@ final class AppController: ObservableObject {
 
     // Managed background servers
     @Published var webServerRunning = false
+    @Published var webStarting = false
+    @Published var advertising = false
+    private var managerPort = 5001
     @Published var mockServerRunning = false
     @Published var webStatusText = "Stopped"
     @Published var mockStatusText = "Stopped"
-    @Published var managerURL = URL(string: "http://127.0.0.1:5001/gm-hub")!
 
     // Connection / Pairing state
     @Published var gymModel: String = "gm1"
     @Published var firmwareTrack: String = "3.16"
-    @Published var useMockTarget: Bool = false  // the pretend machine; never remembered, so the app always opens on the real one
-    @Published var helperHost: String = ""
-    @Published var helperPort: String = "8765"
+    @Published var useMockTarget: Bool = false { didSet { if oldValue != useMockTarget { targetChanged() } } }
+    @Published var helperHost: String = "" {
+        didSet {
+            guard oldValue != helperHost else { return }
+            connectedDevice = ""
+            if !oldValue.isEmpty { connectPort = "" }
+            targetChanged()
+        }
+    }
+    @Published var helperPort: String = "8765" { didSet { if oldValue != helperPort { targetChanged() } } }
+    @Published private(set) var helperEncrypted: Bool
+    private let wifiPreferences: UserDefaults
+    private var sharingHelper = false
+    private var changedWifiMode = false
+    private var pendingWifiRestore = false
+    var wifiLabel: String { helperEncrypted ? "Encrypted Wi-Fi" : "Original Wi-Fi" }
+
+    func setHelperEncrypted(_ encrypted: Bool) {
+        guard helperEncrypted != encrypted else { return }
+        helperEncrypted = encrypted
+        wifiPreferences.set(encrypted, forKey: "helperEncrypted")
+        targetChanged()
+        changedWifiMode = true
+        guard !activeToken.isEmpty else { return }
+        let target = targetGeneration
+        Task {
+            // Update the manager even if the newly selected mode cannot
+            // connect. Its notes and overlays must never keep the old mode.
+            await shareConnection()
+            guard target == targetGeneration else { return }
+            let connected = await refreshMachineState()
+            guard target == targetGeneration else { return }
+            if useMockTarget { mockStatusText = connected ? "Connected over \(wifiLabel)" : "Simulation not connected" }
+            if !connected {
+                report(encrypted ? "Encrypted Wi-Fi did not connect. Check the helper version and pairing code. Original Wi-Fi was not tried."
+                                 : "Original Wi-Fi did not connect. Check the helper address, code and Wi-Fi setting.", failed: true)
+            } else { report("Connected over \(wifiLabel).") }
+        }
+    }
     @Published var pairPort: String = ""
-    @Published var connectPort: String = ""
+    @Published var connectPort: String = "" { didSet { if oldValue != connectPort { connectedDevice = "" } } }
     @Published var pairCode: String = ""
-    @Published var pairingToken: String = "dev-token"
-    @Published var helperToken: String = ""
+    private var trustedHelper: TrustedHelper?
+    @Published var helperToken: String = "" { didSet { if oldValue != helperToken { targetChanged() } } }
     @Published var discoveredDevices: [DiscoveredDevice] = []
     @Published var adbStatus: String = "Ready"
     @Published var uiTreeDump: String = ""
@@ -86,6 +120,8 @@ final class AppController: ObservableObject {
     @Published var phoneReady = UserDefaults.standard.bool(forKey: "phoneReady") { didSet { UserDefaults.standard.set(phoneReady, forKey: "phoneReady") } }
     @Published var runningHelperVersion = ""
     private var missedAnswers = 0
+    private var sharedConnection = ""
+    @Published var hubConnected = false  // GM Hub has the same Gym Monster connection as this app
     @Published var helperParts: [String: Bool] = [:]  // which parts of the helper are on, from its /health
     @Published var networkProblem = ""
     private var triedReconnect = false
@@ -99,8 +135,13 @@ final class AppController: ObservableObject {
     @Published var wakeWordEnabled: Bool = false
     @Published var wakeWord: String = "fred"
     @Published var bandKeyword: String = "band"
-    @Published var commandInput: String = "Fred, change 5 to 10 pounds and then turn on"
+    @Published var commandInput: String = ""
     @Published var lastVoiceResult: String = ""
+    @Published var commandWarning = false
+    private let commands = MachineCommands()
+    private var targetGeneration = 0
+    private var stateReading = 0
+    private var micGeneration = 0
     @Published var isListeningMic: Bool = false
     @Published var availableInputDevices: [AudioInputDevice] = []
     @Published var selectedInputDeviceID: AudioDeviceID = 0 // 0 = System Default
@@ -133,29 +174,66 @@ final class AppController: ObservableObject {
     // Nearby auto-pairing & Bonjour advertising
     @Published var pendingPairRequests: [PendingPairRequest] = []
     private var bonjourService: NetService?
-    private var hostFingerprint: String = ""
+    private var nearbyTransport: ManagerTransport?
+    private var pollingPhones = false
+    private var handledPhones: Set<String> = []
+    @Published private(set) var approvingPhones: Set<String> = []
+    @Published private(set) var approvalErrors: [String: String] = [:]
+    private var mockToken = ""
 
-    private var webProcess: Process?
+    private var webProcess: ManagerProcess?
     private var mockProcess: Process?
     private var parser: CommandParser?
     private var pollTimer: Timer?
 
     // Mac live microphone speech recognition
     private var speechRecognizer: SFSpeechRecognizer?
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
+    private var phrases: PhraseListener?
     private let audioEngine = AVAudioEngine()
     private var audioConfigObserver: NSObjectProtocol?
 
     var activeHost: String { useMockTarget ? "127.0.0.1" : helperHost.trimmingCharacters(in: .whitespaces) }
-    var activePort: Int { Int(useMockTarget ? "18765" : helperPort) ?? 8765 }
+    var activePort: Int { Int(useMockTarget ? "18765" : helperPort) ?? 0 }
     var activeToken: String {
-        if useMockTarget { return "dev-token" }
-        let t = helperToken.trimmingCharacters(in: .whitespaces)
-        return t.isEmpty ? pairingToken : t
+        if useMockTarget { return mockServerRunning ? mockToken : "" }
+        guard !pendingWifiRestore, let trustedHelper, activeHost == trustedHelper.host,
+              helperPort == trustedHelper.port, helperToken == trustedHelper.token else { return "" }
+        return trustedHelper.token
     }
+    private var warmHelper: HelperClient?
     var helperClient: HelperClient {
-        HelperClient(host: activeHost, port: activePort, token: activeToken)
+        let host = activeHost, port = activePort, token = activeToken
+        if let current = warmHelper, current.host == host, current.port == port,
+           current.token == token, current.encrypted == helperEncrypted { return current }
+        warmHelper?.close()
+        let client = HelperClient(host: host, port: port, token: token, encrypted: helperEncrypted)
+        warmHelper = client
+        return client
+    }
+
+    private func targetChanged() {
+        warmHelper?.close()
+        warmHelper = nil
+        pendingWifiRestore = false
+        changedWifiMode = false
+        targetGeneration &+= 1
+        commands.cancel()
+        micGeneration &+= 1
+        if isListeningMic { stopMicListening() }
+        machineState = MachineStateSnapshot()
+        helperParts.removeAll()
+        runningHelperVersion = ""
+        sharedConnection = ""
+        hubConnected = false
+        lastVoiceResult = ""
+        commandWarning = false
+        careStatus = ""; careFailed = false; careFailures = 0; nextCare = .distantPast
+    }
+
+    private func helperURL(_ path: String) -> URL? {
+        let base = helperClient.baseURL
+        guard base.scheme == "http", !activeToken.isEmpty else { return nil }
+        return URL(string: path, relativeTo: base)?.absoluteURL
     }
 
     // With the project folder beside it, the app runs that copy and its data. Otherwise it uses the copies packed inside itself.
@@ -172,9 +250,9 @@ final class AppController: ObservableObject {
     }
     /// Where Open Manager keeps its data. nil means the project folder, as it always was.
     var managerDataPath: String? {
+        if let given = ProcessInfo.processInfo.environment["OPENGM_DATA_DIR"], !given.isEmpty { return given }
         if managerPath == repoPath { return nil }
         if hasProject { return repoPath }
-        if let given = ProcessInfo.processInfo.environment["OPENGM_DATA_DIR"], !given.isEmpty { return given }
         return NSHomeDirectory() + "/Library/Application Support/OpenGM"
     }
     var managerEnvironment: [String: String] {
@@ -205,17 +283,18 @@ final class AppController: ObservableObject {
     var helperApkPath: String { packedOr("open-gm-helper.apk", "helper-android/build/open-gm-helper-debug.apk") }
     var voiceApkPath: String { packedOr("open-gm-voice.apk", "mobile-android/build/open-gm-voice-debug.apk") }
 
-    init() {
+    init(startServices: Bool = true, wifiPreferences: UserDefaults = .standard) {
+        self.wifiPreferences = wifiPreferences
+        helperEncrypted = wifiPreferences.bool(forKey: "helperEncrypted")
+        // An offscreen UI test supplies its own model, manager and preferences.
+        guard startServices else { return }
         resolveRepoPath()
         loadParser()
         loadSavedSettings()
         if helperToken.isEmpty {
             helperToken = generateToken()
-            pairingToken = helperToken
         }
         appendLog(&appLogs, hasProject ? "OpenGM ready. Project: \(repoPath)" : "OpenGM ready. Using the copies inside the app.")
-        initHostFingerprint()
-        startBonjourAdvertising()
         refreshInputDevices()
         audioConfigObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
@@ -227,8 +306,9 @@ final class AppController: ObservableObject {
                 self.refreshInputDevices()
                 if self.isListeningMic {
                     self.stopMicListening()
+                    let generation = self.micGeneration
                     try? await Task.sleep(nanoseconds: 250_000_000)
-                    self.beginAudioCapture()
+                    if self.micGeneration == generation { self.beginAudioCapture() }
                 }
             }
         }
@@ -240,29 +320,17 @@ final class AppController: ObservableObject {
         browser.onChange = { [weak self] in self?.found($0) }
     }
 
-    private func initHostFingerprint() {
-        let d = UserDefaults.standard
-        if let existing = d.string(forKey: "hostFingerprint"), existing.count == 64 {
-            hostFingerprint = existing
-        } else {
-            var bytes = [UInt8](repeating: 0, count: 32)
-            _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-            hostFingerprint = bytes.map { String(format: "%02x", $0) }.joined()
-            d.set(hostFingerprint, forKey: "hostFingerprint")
-        }
-    }
-
     private func localIPv4() -> String {
         var addr = "127.0.0.1"
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
         if getifaddrs(&ifaddr) == 0, let first = ifaddr {
             var ptr: UnsafeMutablePointer<ifaddrs>? = first
             while let cur = ptr {
-                if cur.pointee.ifa_addr.pointee.sa_family == UInt8(AF_INET) {
+                if let address = cur.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET) {
                     let name = String(cString: cur.pointee.ifa_name)
                     if name == "en0" || name == "en1" {
                         var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                        getnameinfo(cur.pointee.ifa_addr, socklen_t(cur.pointee.ifa_addr.pointee.sa_len),
+                        getnameinfo(address, socklen_t(address.pointee.sa_len),
                                     &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST)
                         let ip = String(cString: hostname)
                         if !ip.hasPrefix("127.") { addr = ip; break }
@@ -275,83 +343,109 @@ final class AppController: ObservableObject {
         return addr
     }
 
-    private func startBonjourAdvertising() {
+    private func publishTransport(for process: ManagerProcess) async {
+        let base = HubModel.web
+        guard let url = URL(string: base + "/api/v1/nearby-pairing/transport") else { return }
+        let reply = try? await HubModel.session.data(for: URLRequest(url: url, timeoutInterval: 5))
+        guard webProcess === process, process.running, webServerRunning, base == HubModel.web else { return }
+        guard let (data, response) = reply, (response as? HTTPURLResponse)?.statusCode == 200,
+              let transport = ManagerTransport.read(data, excluding: managerPort) else {
+            webStatusText = "Running on this Mac. Secure phone pairing is unavailable. Restart Web Manager to retry."
+            return
+        }
+        nearbyTransport = transport
         let hostName = Host.current().localizedName ?? "OpenGM-Mac"
-        let svc = NetService(domain: "local.", type: "_opengm._tcp.", name: "OpenGM-\(hostName)", port: 18765)
-        let txt: [String: Data] = [
-            "name": Data(hostName.utf8),
-            "ipv4": Data(localIPv4().utf8),
-            "mock_port": Data("18765".utf8),
-            "manager_port": Data("5001".utf8),
-            "pairing": Data("1".utf8),
-            "fingerprint": Data(hostFingerprint.utf8)
-        ]
-        svc.setTXTRecord(NetService.data(fromTXTRecord: txt))
+        let address = localIPv4()
+        let svc = NetService(domain: "local.", type: "_opengm._tcp.", name: "OpenGM-\(hostName)", port: Int32(transport.port))
+        let txt = transport.record(name: hostName, address: address)
+        guard svc.setTXTRecord(NetService.data(fromTXTRecord: txt)) else {
+            webStatusText = "Running on this Mac. Open Access and exports to pair your phone manually."
+            return
+        }
         svc.publish()
         bonjourService = svc
-        appendLog(&appLogs, "Bonjour advertising _opengm._tcp. (\(localIPv4()):18765)")
+        advertising = true
+        appendLog(&appLogs, "Published secure phone pairing through Bonjour.")
     }
 
     private func pollPendingPairing() async {
-        guard webServerRunning, let url = URL(string: "http://127.0.0.1:5001/api/v1/nearby-pairing/pending") else { return }
-        do {
-            let (data, resp) = try await URLSession.shared.data(from: url)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let arr = obj["requests"] as? [[String: Any]] else { return }
-            pendingPairRequests = arr.compactMap { row in
-                guard let id = row["id"] as? String,
-                      let name = row["name"] as? String,
-                      let address = row["address"] as? String else { return nil }
-                return PendingPairRequest(id: id, name: name, address: address)
-            }
-        } catch {}
+        guard let transport = nearbyTransport, webServerRunning, !pollingPhones,
+              let url = URL(string: HubModel.web + "/api/v1/nearby-pairing/pending") else { return }
+        pollingPhones = true
+        defer { pollingPhones = false }
+        guard let (data, response) = try? await HubModel.session.data(for: URLRequest(url: url, timeoutInterval: 4)),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let list = try? JSONDecoder().decode(PendingPairList.self, from: data),
+              nearbyTransport == transport else { return }
+        let requests = list.requests.filter { $0.requiresCode && !handledPhones.contains($0.id) }
+        handledPhones.formIntersection(list.requests.map(\.id))
+        pendingPairRequests = requests
+        approvalErrors = approvalErrors.filter { id, _ in requests.contains { $0.id == id } }
     }
 
-    func decidePairing(_ req: PendingPairRequest, allow: Bool) {
+    private var phoneHelper: TrustedHelper? {
+        guard machineState.reachable else { return nil }
+        return TrustedHelper(host: activeHost, port: String(activePort), token: activeToken, encrypted: helperEncrypted)
+    }
+
+    var phoneAccess: String {
+        if phoneHelper == nil { return "Manager access only" }
+        return (useMockTarget ? "Manager and pretend machine" : "Manager and Gym Monster controls") + " · " + wifiLabel
+    }
+
+    func decidePairing(_ req: PendingPairRequest, allow: Bool, code: String = "") {
+        guard let transport = nearbyTransport, webServerRunning, pendingPairRequests.contains(req),
+              !approvingPhones.contains(req.id),
+              let body = req.decision(allow: allow, code: code, helper: phoneHelper) else { return }
+        approvingPhones.insert(req.id)
+        approvalErrors[req.id] = nil
         Task {
-            guard let url = URL(string: "http://127.0.0.1:5001/api/v1/nearby-pairing/decide") else { return }
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let body: [String: Any] = [
-                "id": req.id,
-                "allow": allow,
-                "device_name": req.name,
-                "helper_port": activePort,
-                "helper_token": activeToken,
-                "helper_host": useMockTarget ? "" : activeHost  // empty means "on this Mac"
-            ]
-            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            _ = try? await URLSession.shared.data(for: request)
+            defer { approvingPhones.remove(req.id) }
+            let result = await pairingCall("/decide", body)
+            guard transport == nearbyTransport else { return }
+            guard result["state"] as? String == (allow ? "approved" : "denied") else {
+                approvalErrors[req.id] = "Check the code on this phone. If it expired, start pairing again."
+                return
+            }
+            handledPhones.insert(req.id)
             pendingPairRequests.removeAll { $0.id == req.id }
             if allow { phoneReady = true }
-            appendLog(&appLogs, "\(allow ? "Approved" : "Denied") nearby pairing for \(req.name) (\(req.address)).")
+            appendLog(&appLogs, allow ? "Approved a verified phone." : "Denied a phone request.")
         }
     }
 
     private func pairingCall(_ path: String, _ body: [String: Any]) async -> [String: Any] {
-        guard let url = URL(string: "http://127.0.0.1:5001/api/v1/nearby-pairing" + path) else { return [:] }
-        var r = URLRequest(url: url, timeoutInterval: 15)
-        r.httpMethod = "POST"
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, _) = try? await URLSession.shared.data(for: r) else { return [:] }
+        guard nearbyTransport != nil, webServerRunning, let process = webProcess, process.running,
+              let url = URL(string: HubModel.web + "/api/v1/nearby-pairing" + path) else { return [:] }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (data, response) = try? await HubModel.session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              process === webProcess, process.running else { return [:] }
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
-    /// Makes a pairing for a phone this Mac is installing on. Installing already proves the owner agreed, so nobody has to press Allow.
+    /// A cable install is authorized locally. Never give a phone the desktop's
+    /// HTTP listener, and never fall back to a previously saved helper.
     private func pairingForInstall(_ phone: String) async -> Data? {
-        let address = localIPv4()
-        guard webServerRunning, address != "127.0.0.1", !activeHost.isEmpty else { return nil }
+        let address = localIPv4(), target = targetGeneration
+        guard let transport = nearbyTransport, address != "127.0.0.1" else { return nil }
+        let helper = phoneHelper
         let name = String(phone.filter { !$0.isNewline }.prefix(64)), proof = generateToken() + generateToken()
         let hash = SHA256.hash(data: Data(proof.utf8)).map { String(format: "%02x", $0) }.joined()
-        guard let id = await pairingCall("", ["action": "begin", "name": name, "proof": hash])["id"] as? String else { return nil }
-        _ = await pairingCall("/decide", ["id": id, "allow": true, "device_name": name, "helper_port": activePort, "helper_token": activeToken, "helper_host": useMockTarget ? "" : activeHost])
-        let r = await pairingCall("", ["action": "check", "id": id, "proof": proof, "claim": true])
-        guard r["state"] as? String == "paired" else { return nil }
-        let given: [String: Any] = ["host": address, "helper_host": useMockTarget ? address : activeHost, "helper_port": activePort, "helper_token": activeToken,
-                                    "manager_url": "", "manager_port": 5001, "manager_token": r["manager_token"] as? String ?? "", "host_name": Host.current().localizedName ?? "OpenGM on your Mac"]
+        guard let id = await pairingCall("", ["action": "begin", "name": name, "proof": hash])["id"] as? String,
+              transport == nearbyTransport, targetGeneration == target else { return nil }
+        let local = PendingPairRequest(id: id, name: name, address: "127.0.0.1", requiresCode: false)
+        guard let decision = local.decision(allow: true, helper: helper),
+              await pairingCall("/decide", decision)["state"] as? String == "approved",
+              transport == nearbyTransport, target == targetGeneration else { return nil }
+        let result = await pairingCall("", ["action": "check", "id": id, "proof": proof, "claim": true])
+        guard result["state"] as? String == "paired", let token = result["manager_token"] as? String,
+              transport == nearbyTransport, target == targetGeneration,
+              let given = transport.credentials(address: address, name: Host.current().localizedName ?? "Open GM on your Mac",
+                                                token: token, helper: helper) else { return nil }
         return try? JSONSerialization.data(withJSONObject: given)
     }
 
@@ -359,10 +453,18 @@ final class AppController: ObservableObject {
         // The project folder sits beside the app, under whatever name it was cloned as.
         let beside = Bundle.main.bundleURL.deletingLastPathComponent()
         let isProject = { (path: String) in FileManager.default.fileExists(atPath: "\(path)/app.py") && FileManager.default.fileExists(atPath: "\(path)/helper-android") }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: beside.path)) ?? []
-        let candidates = [ProcessInfo.processInfo.environment["OPENGM_PROJECT"] ?? "", FileManager.default.currentDirectoryPath]
-            + names.sorted().map { beside.appendingPathComponent($0).path }
-        if let path = candidates.first(where: { !$0.isEmpty && isProject($0) }) { repoPath = path }
+        // A downloaded app must never execute a random neighbouring project's Python.
+        // A local development build can explicitly name its adjacent checkout.
+        if let value = ProcessInfo.processInfo.environment["OPENGM_PROJECT"], !value.isEmpty, isProject(value) {
+            repoPath = value
+        } else if let name = Bundle.main.object(forInfoDictionaryKey: "OpenGMDevelopmentProject") as? String,
+                  name == URL(fileURLWithPath: name).lastPathComponent, !name.isEmpty,
+                  isProject(beside.appendingPathComponent(name).path) {
+            repoPath = beside.appendingPathComponent(name).path
+        } else if !FileManager.default.fileExists(atPath: "\(Self.packed)/OpenManager/app.py") {
+            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            repoPath = [cwd.path, cwd.deletingLastPathComponent().path].first(where: isProject) ?? ""
+        }
     }
 
     private func loadParser() {
@@ -382,29 +484,58 @@ final class AppController: ObservableObject {
         }
     }
 
-    private func loadSavedSettings() {
-        let d = UserDefaults.standard
+    func loadSavedSettings() {
+        let d = wifiPreferences
         if let h = d.string(forKey: "helperHost"), !h.isEmpty { helperHost = h }
         if let p = d.string(forKey: "helperPort"), !p.isEmpty { helperPort = p }
-        if let t = d.string(forKey: "helperToken"), !t.isEmpty { helperToken = t; pairingToken = t }
+        if let t = d.string(forKey: "helperToken"), !t.isEmpty { helperToken = t }
+        trustedHelper = TrustedHelper(host: helperHost, port: helperPort, token: helperToken)
+        // Do not prewarm an old HTTP connection while the Manager is starting.
+        pendingWifiRestore = trustedHelper != nil
         if let m = d.string(forKey: "gymModel"), !m.isEmpty { gymModel = m == "gm2s" ? "gm2" : m }  // 2 and 2S were separate choices once
         if let f = d.string(forKey: "firmwareTrack"), !f.isEmpty { firmwareTrack = f }
     }
 
     func saveSettings() {
-        let d = UserDefaults.standard
-        d.set(helperHost, forKey: "helperHost")
-        d.set(helperPort, forKey: "helperPort")
-        d.set(helperToken, forKey: "helperToken")
+        let d = wifiPreferences
+        if let trustedHelper {
+            d.set(trustedHelper.host, forKey: "helperHost")
+            d.set(trustedHelper.port, forKey: "helperPort")
+            d.set(trustedHelper.token, forKey: "helperToken")
+        }
         d.set(gymModel, forKey: "gymModel")
         d.set(firmwareTrack, forKey: "firmwareTrack")
     }
 
+    func useHelperCode() {
+        helperHost = helperHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        helperToken = helperToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let helper = TrustedHelper(host: helperHost, port: helperPort, token: helperToken) else {
+            return report("Check the local address and pairing code shown in Open GM Helper.", failed: true)
+        }
+        useMockTarget = false
+        pendingWifiRestore = false
+        let previous = trustedHelper
+        trustedHelper = helper
+        let target = targetGeneration
+        report("Checking the pairing code…")
+        Task {
+            let connected = await refreshMachineState()
+            guard target == targetGeneration else { return }
+            if connected {
+                saveSettings()
+                report("Connected to Open GM Helper.")
+            } else {
+                trustedHelper = previous
+                report("The helper did not accept this connection. Check its address and pairing code.", failed: true)
+            }
+        }
+    }
+
     @discardableResult
     func generateToken() -> String {
-        var bytes = [UInt8](repeating: 0, count: 24)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        let tok = Data(bytes).base64EncodedString()
+        let key = SymmetricKey(size: .bits256)
+        let tok = key.withUnsafeBytes { Data($0) }.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
@@ -422,104 +553,126 @@ final class AppController: ObservableObject {
     // MARK: - Managed Servers
 
     func startWebManager() {
-        guard !webServerRunning else { return }
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: pythonBin)
-        // The watcher ends it when OpenGM is gone, even after a crash. Otherwise it would hold the port and block the next start.
-        proc.arguments = ["-c", """
-        import os, threading, time
-        def watch():
-            while os.getppid() != 1:
-                time.sleep(1)
-            os._exit(0)
-        threading.Thread(target=watch, daemon=True).start()
-        import app
-        app.app.run(debug=False, host='0.0.0.0', port=5001, use_reloader=False)
-        """]
-        proc.currentDirectoryURL = URL(fileURLWithPath: managerPath)
-        proc.environment = ProcessInfo.processInfo.environment.merging(managerEnvironment) { $1 }
-
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = pipe
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let data = h.availableData
-            guard !data.isEmpty, let str = String(data: data, encoding: .utf8) else { return }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.appendLog(&self.webLogs, str.trimmingCharacters(in: .newlines))
-            }
+        guard !webServerRunning, !webStarting else { return }
+        if let test = ProcessInfo.processInfo.environment["OPENGM_MANAGER_URL"], !test.isEmpty {
+            do {
+                let url = try ManagerProcess.testingAddress(test)
+                managerPort = URL(string: url)?.port ?? 5001
+                HubModel.configure(url)
+                webStatusText = "Using a local test server"
+                webServerRunning = true
+                Task { await restoreManagerWifiMode() }
+            } catch { webStatusText = error.localizedDescription }
+            return
         }
-        proc.terminationHandler = { [weak self] p in
-            Task { @MainActor in
-                self?.webServerRunning = false
-                self?.webStatusText = "Stopped (code \(p.terminationStatus))"
-                self?.webProcess = nil
+        let proc = ManagerProcess()
+        webProcess = proc
+        webStarting = true
+        webStatusText = "Starting…"
+        let environment = ProcessInfo.processInfo.environment.merging(managerEnvironment) { $1 }
+        Task { [self] in
+            guard webProcess === proc else { return }
+            do {
+                let port = try await proc.start(python: pythonBin, folder: managerPath,
+                    environment: environment, nearby: true, log: { [weak self] line in
+                        guard let self else { return }
+                        self.appendLog(&self.webLogs, line)
+                    }, stopped: { [weak self] process, status in
+                        guard let self, self.webProcess === process else { return }
+                        self.clearWebManager("Stopped (code \(status)). Check the Web Manager log and try again")
+                    })
+                guard webProcess === proc, proc.running else { proc.stop(); return }
+                managerPort = port
+                HubModel.configure("http://127.0.0.1:\(port)")
+                webStarting = false
+                webStatusText = "Running on \(HubModel.web)"
+                webServerRunning = true
+                await restoreManagerWifiMode()
+                guard webProcess === proc, proc.running else { return }
+                await publishTransport(for: proc)
+                guard webProcess === proc, proc.running else { return }
+                appendLog(&appLogs, "Started Web Manager & GM Hub (PID \(proc.pid)).")
+            } catch {
+                guard webProcess === proc else { return }
+                clearWebManager(error.localizedDescription)
+                appendLog(&webLogs, "Launch error: \(error.localizedDescription)")
             }
-        }
-        do {
-            try proc.run()
-            webProcess = proc
-            webServerRunning = true
-            webStatusText = "Running on http://127.0.0.1:5001"
-            appendLog(&appLogs, "Started Web Manager & GM Hub (PID \(proc.processIdentifier)).")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                self?.managerURL = URL(string: "http://127.0.0.1:5001/gm-hub?t=\(Int(Date().timeIntervalSince1970))")!
-            }
-        } catch {
-            webStatusText = "Failed: \(error.localizedDescription)"
-            appendLog(&webLogs, "Launch error: \(error.localizedDescription)")
         }
     }
 
-    func stopWebManager() {
-        webProcess?.terminate()
+    private func clearWebManager(_ status: String) {
         webProcess = nil
+        webStarting = false
         webServerRunning = false
-        webStatusText = "Stopped"
+        webStatusText = status
+        nearbyTransport = nil
+        pendingPairRequests.removeAll()
+        approvingPhones.removeAll()
+        handledPhones.removeAll()
+        approvalErrors.removeAll()
+        bonjourService?.stop()
+        bonjourService = nil
+        advertising = false
+        sharedConnection = ""
+        hubConnected = false
+        HubModel.configure("")
+    }
+
+    func stopWebManager() {
+        guard HubModel.shared.confirmClosingEditor("Stop Web Manager") else { return }
+        let proc = webProcess
+        clearWebManager("Stopped")
+        proc?.stop()
         appendLog(&appLogs, "Stopped Web Manager.")
     }
 
     func startMockServer() {
-        guard !mockServerRunning else { return }
-        let proc = Process()
+        guard mockProcess == nil else { return }
+        let proc = Process(), input = Pipe()
         proc.executableURL = URL(fileURLWithPath: pythonBin)
-        proc.arguments = ["bridge/gm_wifi_bridge.py", "mock-server", "--host", "0.0.0.0", "--port", "18765", "--token", "dev-token"]
+        proc.arguments = ["-I", "-B", "-u", "bridge/gm_wifi_bridge.py", "mock-server",
+                          "--host", "0.0.0.0", "--port", "18765", "--token-stdin"]
         proc.currentDirectoryURL = URL(fileURLWithPath: managerPath)
-        proc.environment = ProcessInfo.processInfo.environment.merging(managerEnvironment) { $1 }
-
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = pipe
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let data = h.availableData
-            guard !data.isEmpty, let str = String(data: data, encoding: .utf8) else { return }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.appendLog(&self.mockLogs, str.trimmingCharacters(in: .newlines))
-            }
-        }
+        proc.environment = ManagerProcess.childEnvironment(ProcessInfo.processInfo.environment.merging(managerEnvironment) { $1 })
+        proc.standardInput = input
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
         proc.terminationHandler = { [weak self] p in
             Task { @MainActor in
-                self?.mockServerRunning = false
-                self?.mockStatusText = "Stopped (code \(p.terminationStatus))"
-                self?.mockProcess = nil
+                guard let self, self.mockProcess === p else { return }
+                self.mockServerRunning = false
+                self.mockToken = ""
+                self.targetChanged()
+                self.mockStatusText = "Stopped. Check that Python has cryptography installed and both mock ports are free."
+                self.mockProcess = nil
             }
         }
+        let token = generateToken()
         do {
             try proc.run()
+            try input.fileHandleForWriting.write(contentsOf: Data((token + "\n").utf8))
+            try input.fileHandleForWriting.close()
             mockProcess = proc
+            mockToken = token
             mockServerRunning = true
-            useMockTarget = true
-            mockStatusText = "Running on http://\(localIPv4()):18765"
-            appendLog(&appLogs, "Started Mock Gym Monster (PID \(proc.processIdentifier)).")
+            if useMockTarget { targetChanged() } else { useMockTarget = true }
+            mockStatusText = "Starting simulation…"
+            appendLog(&appLogs, "Started the pretend Gym Monster (PID \(proc.processIdentifier)).")
             Task {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                await self.refreshMachineState()
+                for _ in 0..<5 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard mockProcess === proc, proc.isRunning, useMockTarget else { return }
+                    if await refreshMachineState(), mockProcess === proc {
+                        mockStatusText = "Connected over \(wifiLabel)"
+                        return
+                    }
+                }
+                if mockProcess === proc { mockStatusText = "The simulation did not respond. Stop and restart it." }
             }
         } catch {
-            mockStatusText = "Failed: \(error.localizedDescription)"
-            appendLog(&mockLogs, "Launch error: \(error.localizedDescription)")
+            if proc.isRunning { proc.terminate() }
+            mockStatusText = "Could not start the simulation."
+            appendLog(&mockLogs, "Check the bundled Python and try again.")
         }
     }
 
@@ -527,18 +680,30 @@ final class AppController: ObservableObject {
         mockProcess?.terminate()
         mockProcess = nil
         mockServerRunning = false
-        useMockTarget = false  // back to the real one
+        mockToken = ""
+        // Stopping a simulation must never silently arm the real machine.
+        if useMockTarget { targetChanged() }
         mockStatusText = "Stopped"
         appendLog(&appLogs, "Stopped Mock Gym Monster.")
     }
 
     func shutdownAll() {
+        commands.cancel()
+        warmHelper?.close()
+        warmHelper = nil
         stopMicListening()
         pollTimer?.invalidate()
         bonjourService?.stop()
-        webProcess?.terminate()
+        webProcess?.stop()
         mockProcess?.terminate()
         browser.stop()
+        if gymServerStart != nil {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: adbBin)
+            p.arguments = ["kill-server"]
+            p.environment = ProcessInfo.processInfo.environment.merging(Self.gymServer) { $1 }
+            try? p.run()
+        }
     }
 
     // MARK: - Polling & Live State
@@ -546,34 +711,99 @@ final class AppController: ObservableObject {
     private func startHealthPolling() {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
+                if self?.pendingWifiRestore == true { await self?.restoreManagerWifiMode() }
                 await self?.refreshMachineState()
+                await self?.shareConnection()
                 await self?.pollPendingPairing()
                 await self?.refreshHelperParts()
                 await self?.checkStillConnected()
+                await self?.careForHelper()
             }
         }
     }
 
-    func refreshMachineState() async {
-        guard !activeHost.isEmpty, let url = URL(string: "http://\(activeHost):\(activePort)/state") else { machineState.reachable = false; return }
+    private func managerWifiSettings(at url: URL) async -> ManagerWifiSettings? {
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        guard let (data, answer) = try? await HubModel.session.data(for: request),
+              (answer as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(ManagerWifiSettings.self, from: data)
+    }
+
+    /// Adopt a selection made in this Manager only for the same paired
+    /// endpoint. Never transfer a pairing code to a newly entered address.
+    func restoreManagerWifiMode() async {
+        let target = targetGeneration, manager = HubModel.web
+        guard webServerRunning, !useMockTarget, !sharingHelper, !changedWifiMode,
+              pendingWifiRestore || !activeToken.isEmpty,
+              let url = URL(string: manager + "/api/v1/helper/config"),
+              let saved = await managerWifiSettings(at: url),
+              target == targetGeneration, manager == HubModel.web, webServerRunning,
+              !sharingHelper, !changedWifiMode else { return }
+        pendingWifiRestore = false
+        guard saved.matches(activeHost, port: activePort), saved.encrypted != helperEncrypted else { return }
+        helperEncrypted = saved.encrypted
+        wifiPreferences.set(saved.encrypted, forKey: "helperEncrypted")
+        targetChanged()
+    }
+
+    /// Gives the Web Manager the connection this app uses, so GM Hub never needs pairing of its own.
+    private func shareConnection() async {
+        guard webServerRunning else { sharedConnection = ""; if hubConnected { hubConnected = false }; return }
+        let target = targetGeneration, manager = HubModel.web
+        let now = "\(activeHost):\(activePort):\(helperEncrypted):\(activeToken)"
+        guard !sharingHelper, machineState.reachable || changedWifiMode, now != sharedConnection,
+              let helper = TrustedHelper(host: activeHost, port: String(activePort), token: activeToken, encrypted: helperEncrypted),
+              let url = URL(string: manager + "/api/v1/helper/config") else { return }
+        sharingHelper = true
+        defer {
+            sharingHelper = false
+            if changedWifiMode && target != targetGeneration { Task { await shareConnection() } }
+        }
+        if helper.encrypted {
+            // Older managers ignore an unknown mode flag. Do not pass them a
+            // helper token when the owner has requested encrypted traffic.
+            guard await managerWifiSettings(at: url) != nil else { return }
+        }
+        guard target == targetGeneration, webServerRunning, HubModel.web == manager else { return }
+        var req = URLRequest(url: url, timeoutInterval: 5)
+        req.httpMethod = "PUT"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: helper.managerFields)
+        guard let (data, answer) = try? await HubModel.session.data(for: req), (answer as? HTTPURLResponse)?.statusCode == 200,
+              let receipt = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              receipt["saved"] as? Bool == true,
+              let saved = await managerWifiSettings(at: url),
+              saved.matches(helper.host, port: activePort), saved.encrypted == helper.encrypted else { return }
+        guard target == targetGeneration, webServerRunning, manager == HubModel.web else { return }
+        changedWifiMode = false
+        sharedConnection = now
+        hubConnected = true
+    }
+
+    @discardableResult func refreshMachineState() async -> Bool {
+        stateReading &+= 1
+        let reading = stateReading, target = targetGeneration
+        guard let url = helperURL("/state") else { machineState.reachable = false; return false }
         var req = URLRequest(url: url)
         req.timeoutInterval = 1.8
-        if !activeToken.isEmpty { req.setValue(activeToken, forHTTPHeaderField: "X-GM-Token") }
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let (data, resp) = try await helperClient.data(for: req)
+            guard reading == stateReading, target == targetGeneration else { return false }
             guard (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                  let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  obj.keys.contains("mode"), obj.keys.contains("weight_on"), obj["error"] == nil else {
                 machineState.reachable = false
-                return
+                return false
             }
             machineState = MachineStateSnapshot(
                 mode: obj["mode"] as? String ?? "free_lift",
                 weightOn: obj["weight_on"] as? Bool ?? false,
+                weightKnown: obj["weight_on"] is Bool && obj["weight_value"] is Double,
                 weightValue: obj["weight_value"] as? Double ?? 0,
                 extraWeightValue: obj["extra_weight_value"] as? Double ?? 0,
                 unit: obj["unit"] as? String ?? "lbs",
-                implement: obj["implement"] as? String ?? "barbell",
-                resistanceMode: obj["resistance_mode"] as? String ?? "standard",
+                implement: obj["implement"] as? String ?? "",
+                resistanceMode: obj["resistance_mode"] as? String ?? "",
                 assistance: obj["assistance"] as? String ?? "zero",
                 pilatesBands: obj["pilates_bands"] as? [String] ?? [],
                 rowingLevel: obj["rowing_level"] as? Int ?? 1,
@@ -581,14 +811,47 @@ final class AppController: ObservableObject {
                 activeNote: obj["active_note"] as? String ?? "",
                 reachable: true,
                 controllerReady: obj["controller_ready"] as? Bool ?? false,
+                touchReady: obj["touch_ready"] as? Bool ?? true,
                 isMock: useMockTarget
             )
+            return true
         } catch {
-            machineState.reachable = false
+            if reading == stateReading, target == targetGeneration { machineState.reachable = false }
+            return false
         }
     }
 
     // MARK: - Voice & Direct Control
+
+    static let speechHints = ["stop", "turn on", "turn off", "turn the weights on", "turn the weights off", "turn the weights to fifteen pounds", "set the weights to twenty pounds", "heavier", "lighter", "spotter",
+                              "add five pounds", "remove ten pounds", "set weight to", "pounds", "kilos"]
+
+    /// The recogniser offers several readings; use the first one that is a command, and show the best one otherwise.
+    func heard(_ words: [String]) {
+        guard let best = words.first else { return }
+        commandInput = Self.choose(words, actions: actions) ?? best
+        parseAndSendUtterance(commandInput)
+    }
+
+    private func actions(_ text: String) -> [String]? {
+        guard let r = parser?.parse(text, mode: voiceMode, wakeWordEnabled: wakeWordEnabled, wakeWord: wakeWord, bandKeyword: bandKeyword, defaultUnit: machineState.unit),
+              r.matched else { return nil }
+        return r.actions.map(\.action)
+    }
+
+    #if DEBUG
+    func wouldDo(_ words: [String]) -> String {
+        if parser == nil { loadParser() }
+        return Self.choose(words, actions: actions).flatMap(actions)?.joined(separator: ", ") ?? "not a command"
+    }
+    #endif
+
+    /// "On" and "off" sound alike. When this Mac is not sure which was said, off is the safe one.
+    nonisolated static func choose(_ words: [String], actions: (String) -> [String]?) -> String? {
+        let known = words.compactMap { w in actions(w).map { (w, $0) } }
+        guard let first = known.first else { return nil }
+        return first.1.contains("turn_on") ? (known.first { $0.1 == ["turn_off"] } ?? first).0 : first.0
+    }
 
     func parseAndSendUtterance(_ text: String) {
         guard let p = parser else {
@@ -600,7 +863,8 @@ final class AppController: ObservableObject {
             mode: voiceMode,
             wakeWordEnabled: wakeWordEnabled,
             wakeWord: wakeWord,
-            bandKeyword: bandKeyword
+            bandKeyword: bandKeyword,
+            defaultUnit: machineState.unit
         )
         if debugRecording { debugSession.log("utterance:\(text)|matched:\(result.matched)") }
         guard result.matched else {
@@ -614,52 +878,91 @@ final class AppController: ObservableObject {
         }.joined(separator: " → ")
         lastVoiceResult = "Matched: \(summary)"
         appendLog(&appLogs, "Voice → \(summary)")
-        Task {
-            for act in result.actions {
-                var params: [String: Any] = act.params
-                if !act.bands.isEmpty { params["bands"] = act.bands }
-                await sendCommand(act.action, params: params)
-            }
+        runCommands(result.actions.map(MachineCommands.Step.init))
+    }
+
+    func sendCommand(_ action: String, params: [String: Any] = [:]) {
+        runCommands([.init(action, params)])
+    }
+
+    private func runCommands(_ steps: [MachineCommands.Step]) {
+        let client = helperClient, target = targetGeneration
+        guard client.baseURL.scheme == "http", !client.token.isEmpty else {
+            lastVoiceResult = "Connect to your Gym Monster first."
+            commandWarning = true
+            return
+        }
+        Task(priority: steps.contains { $0.action == "turn_off" } ? .high : .userInitiated) {
+            guard target == targetGeneration else { return }
+            await commands.run(steps, send: { step, stillCurrent in
+                guard target == targetGeneration else { throw CancellationError() }
+                if step.action == "turn_on" {
+                    // Never use an old screen reading to enable real resistance.
+                    let fresh = await refreshMachineState()
+                    guard target == targetGeneration else { throw CancellationError() }
+                    guard fresh, machineState.reachable, machineState.weightKnown, !machineState.weightOn,
+                          machineState.isMock || machineState.controllerReady else {
+                        throw LinkError("Check the weight and controller on the machine before turning it on.")
+                    }
+                }
+                guard stillCurrent() else { throw CancellationError() }
+                let data = try await client.sendCommand(step.action, params: step.params)
+                guard target == targetGeneration else { throw CancellationError() }
+                guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw LinkError("No confirmation from the machine. Check its screen.")
+                }
+                return reply
+            }, message: { line, warning in
+                lastVoiceResult = line
+                commandWarning = warning
+                appendLog(&appLogs, line)
+            })
+            if target == targetGeneration { await refreshMachineState() }
         }
     }
 
-    func sendCommand(_ action: String, params: [String: Any] = [:]) async {
+    private func updateHelper(_ name: String, request: URLRequest) async {
+        let target = targetGeneration
         do {
-            _ = try await helperClient.sendCommand(action, params: params)
-            await refreshMachineState()
+            let (data, response) = try await helperClient.data(for: request)
+            guard target == targetGeneration else { return }
+            let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            guard (response as? HTTPURLResponse)?.statusCode == 200, reply?["ok"] as? Bool == true else {
+                throw LinkError("The helper did not confirm the change.")
+            }
+            lastVoiceResult = "\(name) updated."
+            commandWarning = false
         } catch {
-            lastVoiceResult = "Helper unreachable (\(activeHost):\(activePort)): \(error.localizedDescription)"
-            appendLog(&appLogs, lastVoiceResult)
+            guard target == targetGeneration else { return }
+            lastVoiceResult = "\(name) could not be updated. \(error.localizedDescription)"
+            commandWarning = true
         }
+        appendLog(&appLogs, lastVoiceResult)
     }
 
     func pushOverlays() async {
-        guard let url = URL(string: "http://\(activeHost):\(activePort)/overlays") else { return }
+        guard let url = helperURL("/overlays") else { lastVoiceResult = "Connect to your Gym Monster first."; commandWarning = true; return }
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(activeToken, forHTTPHeaderField: "X-GM-Token")
         let body: [String: Any] = [
             "stats_bar": overlayStatsBar,
             "exercise_card": overlayExerciseCard,
             "progress_panel": overlayProgressPanel,
             "custom_note_banner": overlayCustomNote
         ]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        do {
-            _ = try await URLSession.shared.data(for: req)
-            appendLog(&appLogs, "Overlays updated on \(activeHost).")
-        } catch {
-            appendLog(&appLogs, "Failed to update overlays: \(error.localizedDescription)")
+        guard let encoded = try? JSONSerialization.data(withJSONObject: body) else {
+            lastVoiceResult = "Check the values and try again."; commandWarning = true; return
         }
+        req.httpBody = encoded
+        await updateHelper("Overlays", request: req)
     }
 
     func pushAutoExtraWeight() async {
-        guard let url = URL(string: "http://\(activeHost):\(activePort)/auto-extra-weight") else { return }
+        guard let url = helperURL("/auto-extra-weight") else { lastVoiceResult = "Connect to your Gym Monster first."; commandWarning = true; return }
         var req = URLRequest(url: url)
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(activeToken, forHTTPHeaderField: "X-GM-Token")
         let body: [String: Any] = [
             "enabled": aewEnabled,
             "target_pct": aewTargetPct,
@@ -669,13 +972,11 @@ final class AppController: ObservableObject {
             "non_barbell_max": aewNonBarbellMax,
             "unit": machineState.unit
         ]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        do {
-            _ = try await URLSession.shared.data(for: req)
-            appendLog(&appLogs, "Auto Extra Weight updated on \(activeHost).")
-        } catch {
-            appendLog(&appLogs, "Failed to update Auto Extra Weight: \(error.localizedDescription)")
+        guard let encoded = try? JSONSerialization.data(withJSONObject: body) else {
+            lastVoiceResult = "Check the values and try again."; commandWarning = true; return
         }
+        req.httpBody = encoded
+        await updateHelper("Auto Extra Weight", request: req)
     }
 
     // MARK: - Live Mac Microphone (Speech Framework + CoreAudio Input Selection)
@@ -743,13 +1044,20 @@ final class AppController: ObservableObject {
     }
 
     private func startMicListening() {
+        micGeneration &+= 1
+        let generation = micGeneration
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.micGeneration == generation else { return }
                 guard status == .authorized else {
                     self.lastVoiceResult = "Speech recognition permission not granted."
                     return
                 }
+                guard await AVCaptureDevice.requestAccess(for: .audio) else {
+                    self.lastVoiceResult = "Allow microphone access in System Settings to listen."
+                    return
+                }
+                guard self.micGeneration == generation else { return }
                 self.beginAudioCapture()
             }
         }
@@ -762,11 +1070,25 @@ final class AppController: ObservableObject {
             lastVoiceResult = "Speech recognizer unavailable."
             return
         }
+        guard recognizer.supportsOnDeviceRecognition else {
+            lastVoiceResult = "On-device English speech recognition is unavailable. Use the buttons or type a command."
+            commandWarning = true
+            return
+        }
         speechRecognizer = recognizer
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.shouldReportPartialResults = false
-        req.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
-        recognitionRequest = req
+        phrases?.stop()
+        let listener = PhraseListener(recognise: PhraseListener.onDevice(recognizer, hints: [wakeWord] + Self.speechHints))
+        let generation = micGeneration
+        listener.onPhrase = { [weak self] words in
+            guard let self, self.isListeningMic, self.micGeneration == generation else { return }
+            self.heard(words)
+        }
+        listener.onProblem = { [weak self] text in
+            guard let self, self.isListeningMic, self.micGeneration == generation else { return }
+            self.lastVoiceResult = text
+            self.commandWarning = true
+        }
+        phrases = listener
 
         let inputNode = audioEngine.inputNode
         if selectedInputDeviceID != 0, let unit = inputNode.audioUnit {
@@ -788,7 +1110,7 @@ final class AppController: ObservableObject {
         }
         inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buf, _ in
-            req.append(buf)
+            listener.hear(buf)
             if let ch = buf.floatChannelData?[0] {
                 let frames = Int(buf.frameLength)
                 if frames > 0 {
@@ -805,35 +1127,21 @@ final class AppController: ObservableObject {
             isListeningMic = true
             let micName = availableInputDevices.first(where: { $0.id == selectedInputDeviceID })?.name ?? "System Default"
             lastVoiceResult = "Listening on \(micName)…"
-            recognitionTask = recognizer.recognitionTask(with: req) { [weak self] result, error in
-                Task { @MainActor in
-                    guard let self else { return }
-                    if let text = result?.bestTranscription.formattedString, result?.isFinal == true {
-                        self.commandInput = text
-                        self.parseAndSendUtterance(text)
-                        if self.isListeningMic {
-                            self.stopMicListening()
-                            self.beginAudioCapture()
-                        }
-                    } else if error != nil && self.isListeningMic {
-                        self.stopMicListening()
-                    }
-                }
-            }
         } catch {
+            stopMicListening()
             lastVoiceResult = "Mic error: \(error.localizedDescription)"
         }
     }
 
     func stopMicListening() {
+        micGeneration &+= 1
+        guard isListeningMic || phrases != nil else { return }
         isListeningMic = false
         micLevel = 0
         audioEngine.stop()
         audioEngine.inputNode.removeTap(onBus: 0)
-        recognitionRequest?.endAudio()
-        recognitionTask?.cancel()
-        recognitionRequest = nil
-        recognitionTask = nil
+        phrases?.stop()
+        phrases = nil
     }
 
     // MARK: - ADB Wi-Fi Pairing & Provisioning
@@ -844,7 +1152,7 @@ final class AppController: ObservableObject {
         return await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .userInitiated).async {
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("opengm-\(UUID().uuidString).log")
-                FileManager.default.createFile(atPath: file.path, contents: nil)
+                FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
                 defer { try? FileManager.default.removeItem(at: file) }
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: executable)
@@ -869,18 +1177,112 @@ final class AppController: ObservableObject {
         }
     }
 
+    /// The Gym Monster gets an adb server of this app's own. macOS decides who may use the local network by which app started
+    /// a program, so a shared server left behind by some other app can be refused while this app is allowed.
+    /// It stays off USB: looking through plugged-in phones can hold it up for half a minute, longer than any command waits.
+    private static let gymServer = ["ANDROID_ADB_SERVER_PORT": "15137", "ADB_USB": "0", "ADB_EMU": "0", "ADB_MDNS_AUTO_CONNECT": "0"]
+    private var gymServerStart: Task<Void, Never>?
+    private func gymADB(_ args: [String], timeout: TimeInterval = 600) async -> (Int32, String) {
+        if gymServerStart == nil {
+            gymServerStart = Task {
+                _ = await runCommand(adbBin, ["kill-server"], timeout: 10, env: Self.gymServer)  // one left by an earlier run
+                _ = await runCommand(adbBin, ["start-server"], timeout: 20, env: Self.gymServer)
+            }
+        }
+        await gymServerStart?.value
+        return await runCommand(adbBin, args, timeout: timeout, env: Self.gymServer)
+    }
+
+    // MARK: - Looking after the helper
+
+    @Published var careStatus = ""
+    @Published var careFailed = false
+    private var nextCare = Date.distantPast
+    private var careFailures = 0
+    private var lookingForPairing = false
+
+    private func readForCare() async -> HelperCare.Reading? {
+        guard let h = await helperRequest("GET", "/health"), let parts = h["capabilities"] as? [String: Any],
+              let state = await helperRequest("GET", "/state") else { return nil }
+        let on = parts.compactMapValues { $0 as? Bool }
+        let scan = on["accessibility"] == true ? await helperRequest("GET", "/scan") : nil
+        helperParts = on
+        runningHelperVersion = h["version"] as? String ?? ""
+        helperInstalled = true
+        return .init(version: runningHelperVersion, accessibility: on["accessibility"] == true, touch: on["touch"] == true,
+                     canOpen: on["remote_care"] == true, page: state["page"] as? String, weightOn: state["weight_on"] as? Bool,
+                     scanning: scan?["state"] as? String == "running")
+    }
+
+    /// Runs with the polling, whichever tab is open.
+    func careForHelper() async {
+        guard !useMockTarget, !isBusyADB, machineState.reachable, Date() >= nextCare else { return }
+        let host = activeHost, target = targetGeneration, key = "lastDebugConnection \(host)"
+        nextCare = Date().addingTimeInterval(HelperCare.delay(afterFailures: careFailures))
+        guard let reading = await readForCare(), target == targetGeneration, !isBusyADB else { return }
+        guard let job = HelperCare.job(reading, packed: Self.helperVersion, lastConnection: UserDefaults.standard.object(forKey: key) as? Date) else {
+            careFailures = 0; careFailed = false; careStatus = ""
+            return
+        }
+        isBusyADB = true
+        if !browser.running { browser.start() }
+        careFailed = false
+        careStatus = job == .update ? "Updating the helper on your Gym Monster…" : job == .touch ? "Starting touch control again…" : ""
+        let care = HelperCare(machine: .init(
+            adb: { await self.gymADB($0, timeout: $1) },
+            open: { on in
+                guard target == self.targetGeneration else { return false }
+                return await self.helperRequest("POST", "/debugging", ["enabled": on])?["ok"] as? Bool == true
+            },
+            endpoints: { target == self.targetGeneration ? self.debuggableDevices.filter { $0.host == host }.map(\.endpoint).reversed() : [] },
+            read: { target == self.targetGeneration ? await self.readForCare() : nil }
+        ), apk: helperApkPath, packed: Self.helperVersion, startTouch: Self.startTouch, turnOnScreenControl: Self.turnOnScreenControl)
+        do {
+            try await care.run(job)
+            careFailures = 0
+            careStatus = ""
+            UserDefaults.standard.set(Date(), forKey: key)
+            appendLog(&adbLogs, job == .update ? "helper updated to \(Self.helperVersion)" : job == .touch ? "touch control started again" : "pairing kept fresh")
+        } catch {
+            careFailures += 1
+            careFailed = true
+            careStatus = error.localizedDescription
+            appendLog(&adbLogs, "helper care: \(error.localizedDescription)")
+        }
+        nextCare = Date().addingTimeInterval(HelperCare.delay(afterFailures: careFailures))
+        isBusyADB = false
+        if !lookingForPairing { browser.stop() }
+    }
+
+    #if DEBUG
+    /// The same care as in the running app, without its window, web server or saved settings.
+    func careForLiveTest(repo: String, host: String, token: String) async throws {
+        repoPath = repo
+        helperHost = host
+        helperToken = token
+        guard let helper = TrustedHelper(host: host, port: "8765", token: token) else { throw LinkError("Bad address or code.") }
+        trustedHelper = helper
+        browser.onChange = { [weak self] in self?.discoveredDevices = $0 }
+        isBusyADB = false
+        guard await refreshMachineState() else { throw LinkError("The helper did not answer.") }
+        await careForHelper()
+        await refreshMachineState()
+        _ = await runCommand(adbBin, ["kill-server"], timeout: 10, env: Self.gymServer)
+    }
+    #endif
+
     var pairingScreens: [DiscoveredDevice] { discoveredDevices.filter { $0.serviceType.contains("pairing") } }
     var debuggableDevices: [DiscoveredDevice] { discoveredDevices.filter { $0.serviceType.contains("connect") } }
     var usesKeyboardRoute: Bool { gymModel == "gm2" || firmwareTrack == "3.17" }
 
-    func startLooking() { networkProblem = ""; browser.start(); resumeOpenConnection() }
+    func startLooking() { lookingForPairing = true; networkProblem = ""; browser.start(); resumeOpenConnection() }
 
     /// The Gym Monster can stay connected after it stops announcing itself, so ask adb as well as listening.
     private func resumeOpenConnection() {
         guard connectedDevice.isEmpty, !isBusyADB, let saved = UserDefaults.standard.string(forKey: "helperHost"), !saved.isEmpty else { return }
         lastConnectionCheck = Date()
         Task {
-            let (_, list) = await runCommand(adbBin, ["devices"], timeout: 15)
+            let (_, list) = await gymADB(["devices"], timeout: 15)
             guard connectedDevice.isEmpty, !isBusyADB else { return }
             let open = list.components(separatedBy: .newlines).compactMap { line -> String? in
                 let c = line.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -897,7 +1299,7 @@ final class AppController: ObservableObject {
             isBusyADB = false
         }
     }
-    func stopLooking() { if !isBusyADB { browser.stop() } }
+    func stopLooking() { lookingForPairing = false; if !isBusyADB { browser.stop() } }
 
     private func found(_ list: [DiscoveredDevice]) {
         guard list != discoveredDevices else { return }
@@ -926,7 +1328,7 @@ final class AppController: ObservableObject {
         guard !connectedDevice.isEmpty, !isBusyADB, selectedTab == "pairing", Date().timeIntervalSince(lastConnectionCheck) > 8 else { return }
         lastConnectionCheck = Date()
         let serial = "\(helperHost):\(connectPort)"
-        let (code, list) = await runCommand(adbBin, ["devices"], timeout: 10)
+        let (code, list) = await gymADB(["devices"], timeout: 10)
         guard code == 0, !isBusyADB, !connectedDevice.isEmpty else { return }
         let alive = list.components(separatedBy: .newlines).contains {
             let c = $0.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -941,15 +1343,19 @@ final class AppController: ObservableObject {
     }
 
     private func refreshHelperParts() async {
-        guard !useMockTarget, selectedTab == "pairing", !activeHost.isEmpty, let url = URL(string: "http://\(activeHost):\(activePort)/health") else { return }
+        guard !useMockTarget, selectedTab == "pairing" || helperParts.isEmpty, !activeHost.isEmpty, let url = helperURL("/health") else { return }
         var req = URLRequest(url: url)
         req.timeoutInterval = 1.8
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let c = o["capabilities"] as? [String: Any] else {
+        let target = targetGeneration
+        guard let (data, answer) = try? await helperClient.data(for: req), (answer as? HTTPURLResponse)?.statusCode == 200,
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], o["status"] as? String == "ok",
+              let c = o["capabilities"] as? [String: Any] else {
+            guard target == targetGeneration else { return }
             missedAnswers += 1
             if missedAnswers >= 3, !helperParts.isEmpty { helperParts = [:] }  // one slow answer is not a disconnect
             return
         }
+        guard target == targetGeneration else { return }
         missedAnswers = 0
         let now = c.compactMapValues { $0 as? Bool }
         if now != helperParts { helperParts = now }
@@ -974,13 +1380,14 @@ final class AppController: ObservableObject {
     @Published var scan = Scan()
 
     private func helperRequest(_ method: String, _ path: String, _ body: [String: Any]? = nil) async -> [String: Any]? {
-        guard !useMockTarget, !activeHost.isEmpty, let url = URL(string: "http://\(activeHost):\(activePort)\(path)") else { return nil }
+        guard !useMockTarget, !activeHost.isEmpty, let url = helperURL(path) else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 6
-        req.setValue(helperToken, forHTTPHeaderField: "X-GM-Token")
         if let body { req.setValue("application/json", forHTTPHeaderField: "Content-Type"); req.httpBody = try? JSONSerialization.data(withJSONObject: body) }
-        guard let (data, _) = try? await URLSession.shared.data(for: req) else { return nil }
+        let target = targetGeneration
+        guard let (data, response) = try? await helperClient.data(for: req), target == targetGeneration,
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
@@ -1002,7 +1409,7 @@ final class AppController: ObservableObject {
     }
 
     private func refreshScan() async {
-        guard helperParts["accessibility"] == true, !helperIsOld else { return }
+        guard helperParts["accessibility"] == true, helperCanScan else { return }
         takeScan(await helperRequest("GET", "/scan"))
     }
 
@@ -1017,6 +1424,11 @@ final class AppController: ObservableObject {
     func stopScan() { Task { takeScan(await helperRequest("DELETE", "/scan")) } }
 
     func choose(_ d: DiscoveredDevice) {
+        if d.host != helperHost {
+            connectedDevice = ""
+            connectPort = ""
+            helperInstalled = false
+        }
         helperHost = d.host
         pairPort = pairingScreens.first { $0.host == d.host }?.port ?? ""
         connectPort = debuggableDevices.first { $0.host == d.host }?.port ?? connectPort
@@ -1028,16 +1440,17 @@ final class AppController: ObservableObject {
     func pairAndConnect() {
         let code = pairCode.filter(\.isNumber), host = helperHost.trimmingCharacters(in: .whitespaces), port = pairPort.trimmingCharacters(in: .whitespaces)
         guard code.count == 6 else { return report("The code has 6 digits.", failed: true) }
-        guard !host.isEmpty, !port.isEmpty else {
+        guard let endpoint = HelperInstaller.serial(host: host, port: port) else {
             return report("The Gym Monster is not showing a code yet. Open \"Pair device with pairing code\" and leave it open.", failed: true)
         }
         saveSettings()
         isBusyADB = true
         report("Pairing with \(host)…")
         Task {
-            let (_, out) = await runCommand(adbBin, ["pair", "\(host):\(port)", code], timeout: 30)
+            let (status, response) = await gymADB(["pair", endpoint, code], timeout: 30)
+            let out = response.replacingOccurrences(of: code, with: "******")
             appendLog(&adbLogs, "$ adb pair \(host):\(port) ******\n\(out)")
-            if out.localizedCaseInsensitiveContains("successfully paired") {
+            if status == 0, out.localizedCaseInsensitiveContains("successfully paired") {
                 pairCode = ""
                 await connect(host)
             } else {
@@ -1049,11 +1462,11 @@ final class AppController: ObservableObject {
 
     /// Wireless debugging drops now and then and adb goes on listing the dead connection as "offline", so throw that one away and dial again.
     private func freshConnection(_ serial: String) async {
-        _ = await runCommand(adbBin, ["disconnect", serial], timeout: 10)
+        _ = await gymADB(["disconnect", serial], timeout: 10)
         for _ in 0..<5 {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            _ = await runCommand(adbBin, ["connect", serial], timeout: 15)
-            let (c, state) = await runCommand(adbBin, ["-s", serial, "get-state"], timeout: 10)
+            _ = await gymADB(["connect", serial], timeout: 15)
+            let (c, state) = await gymADB(["-s", serial, "get-state"], timeout: 10)
             if c == 0, state.contains("device") { return }
         }
     }
@@ -1072,21 +1485,29 @@ final class AppController: ObservableObject {
         guard !connectPort.isEmpty else {
             return report("Paired, but the connection port was not announced. Type the port from the Wireless debugging page under Advanced, then press Connect.", failed: true)
         }
-        let serial = "\(host):\(connectPort)"
-        var (_, out) = await runCommand(adbBin, ["connect", serial], timeout: 20)
-        if await runCommand(adbBin, ["-s", serial, "get-state"], timeout: 10).0 != 0 {
-            _ = await runCommand(adbBin, ["disconnect", serial], timeout: 10)
-            (_, out) = await runCommand(adbBin, ["connect", serial], timeout: 20)
+        guard let serial = HelperInstaller.serial(host: host, port: connectPort) else {
+            return report("Check the local address and connection port on your Gym Monster.", failed: true)
+        }
+        var (_, out) = await gymADB(["connect", serial], timeout: 20)
+        if await gymADB(["-s", serial, "get-state"], timeout: 10).0 != 0 {
+            _ = await gymADB(["disconnect", serial], timeout: 10)
+            (_, out) = await gymADB(["connect", serial], timeout: 20)
         }
         appendLog(&adbLogs, "$ adb connect \(serial)\n\(out)")
         // adb also exits with 0 when connecting fails, so ask the device itself.
-        let (c, name) = await runCommand(adbBin, ["-s", serial, "shell", "echo $(getprop ro.product.manufacturer) $(getprop ro.product.model), Android $(getprop ro.build.version.release)"], timeout: 15)
+        let (c, name) = await gymADB(["-s", serial, "shell", "echo $(getprop ro.product.manufacturer) $(getprop ro.product.model), Android $(getprop ro.build.version.release)"], timeout: 15)
         guard c == 0, !name.isEmpty else {
             connectedDevice = ""
             return report("Could not connect. If this Mac has not been paired yet, enter the code first. (\(out))", failed: true)
         }
+        guard host == helperHost.trimmingCharacters(in: .whitespaces), serial == HelperInstaller.serial(host: host, port: connectPort) else {
+            connectedDevice = ""
+            return report("The target changed. Connect to the selected machine again.", failed: true)
+        }
         connectedDevice = name
-        let (_, pkg) = await runCommand(adbBin, ["-s", serial, "shell", "pm", "list", "packages", "com.opengm.helper"], timeout: 15)
+        UserDefaults.standard.set(Date(), forKey: "lastDebugConnection \(host)")
+        if let helper = TrustedHelper(host: host, port: helperPort, token: helperToken) { trustedHelper = helper }
+        let (_, pkg) = await gymADB(["-s", serial, "shell", "pm", "list", "packages", "com.opengm.helper"], timeout: 15)
         helperInstalled = pkg.contains("com.opengm.helper")
         saveSettings()
         report("Connected to \(name).")
@@ -1104,50 +1525,66 @@ final class AppController: ObservableObject {
         + "(CLASSPATH=$p setsid app_process / --nice-name=opengm-touch com.opengm.helper.TouchServer $u </dev/null >/dev/null 2>&1 &)"
 
     private func startTouchControl() async {
-        guard !connectedDevice.isEmpty, !connectPort.isEmpty else { return }
-        let (c, out) = await runCommand(adbBin, ["-s", "\(helperHost):\(connectPort)", "shell", Self.startTouch], timeout: 15)
+        guard !connectedDevice.isEmpty, let serial = HelperInstaller.serial(host: helperHost, port: connectPort) else { return }
+        let (c, out) = await gymADB(["-s", serial, "shell", Self.startTouch], timeout: 15)
         appendLog(&adbLogs, c == 0 ? "touch control started" : "touch control did not start: \(out)")
     }
     private var lastTouchStart = Date.distantPast
 
-    static let helperVersion = "1.3.9"  // the one installHelperAPK() puts on the Gym Monster
-    var helperIsOld: Bool { helperInstalled && !runningHelperVersion.isEmpty && runningHelperVersion.compare(Self.helperVersion, options: .numeric) == .orderedAscending }
+    static let helperVersion = Bundle.main.object(forInfoDictionaryKey: "OpenGMHelperVersion") as? String ?? "1.4.3"
+    /// Too old to be updated from here, so it needs Wireless debugging turned on by hand one last time.
+    var helperIsOld: Bool {
+        helperInstalled && !runningHelperVersion.isEmpty && helperParts["remote_care"] != true
+            && runningHelperVersion.compare(Self.helperVersion, options: .numeric) == .orderedAscending
+    }
+    private var helperCanScan: Bool { runningHelperVersion.compare(helperEncrypted ? "1.4.0" : "1.3.9", options: .numeric) != .orderedAscending }
 
     func installHelperAPK() {
         let host = helperHost.trimmingCharacters(in: .whitespaces)
-        guard !host.isEmpty, !connectPort.isEmpty else { return report("Pair with the Gym Monster first.", failed: true) }
-        let serial = "\(host):\(connectPort)"
+        guard !isBusyADB, !connectedDevice.isEmpty, let serial = HelperInstaller.serial(host: host, port: connectPort) else {
+            return report("Pair with the Gym Monster first.", failed: true)
+        }
         let tok = helperToken.isEmpty ? generateToken() : helperToken
+        guard let helper = TrustedHelper(host: host, port: helperPort, token: tok) else {
+            return report("Check the helper code or select Make a new one.", failed: true)
+        }
         helperToken = tok
-        pairingToken = tok
-        saveSettings()
         isBusyADB = true
         report("Installing Open GM Helper…")
+        let target = targetGeneration
         Task {
-            var (iCode, iOut) = await runCommand(adbBin, ["-s", serial, "install", "-r", helperApkPath], timeout: 180)
+            defer { isBusyADB = false }
+            var (iCode, iOut) = await gymADB(["-s", serial, "install", "-r", helperApkPath], timeout: 180)
             for _ in 0..<2 where iCode != 0 && (iOut.contains("offline") || iOut.contains("not found") || iOut.contains("closed")) {
                 await freshConnection(serial)
-                (iCode, iOut) = await runCommand(adbBin, ["-s", serial, "install", "-r", helperApkPath], timeout: 180)
+                (iCode, iOut) = await gymADB(["-s", serial, "install", "-r", helperApkPath], timeout: 180)
             }
             appendLog(&adbLogs, "$ adb install helper\n\(iOut)")
-            if iCode == 0 {
-                _ = await runCommand(adbBin, ["-s", serial, "shell", "appops", "set", "com.opengm.helper", "SYSTEM_ALERT_WINDOW", "allow"], timeout: 15)
+            guard target == targetGeneration else { return report("The target changed. Check the selected machine before continuing.", failed: true) }
+            if HelperInstaller.installed(iCode, iOut) {
+                helperInstalled = true
+                _ = await gymADB(["-s", serial, "shell", "appops", "set", "com.opengm.helper", "SYSTEM_ALERT_WINDOW", "allow"], timeout: 15)
                 // Lets the helper switch itself on from its own button and keep the accidental on/off shortcut away.
-                let (gCode, gOut) = await runCommand(adbBin, ["-s", serial, "shell", "pm", "grant", "com.opengm.helper", "android.permission.WRITE_SECURE_SETTINGS"], timeout: 15)
+                let (gCode, gOut) = await gymADB(["-s", serial, "shell", "pm", "grant", "com.opengm.helper", "android.permission.WRITE_SECURE_SETTINGS"], timeout: 15)
                 if gCode != 0 { appendLog(&adbLogs, "helper cannot remove the shortcut: \(gOut)") }
-                let (cCode, cOut) = await runCommand(adbBin, ["-s", serial, "shell", Self.turnOnScreenControl], timeout: 15)
+                let (cCode, cOut) = await gymADB(["-s", serial, "shell", Self.turnOnScreenControl], timeout: 15)
                 if cCode != 0 { appendLog(&adbLogs, "screen control was not switched on: \(cOut)") }
-                let (_, sOut) = await runCommand(adbBin, ["-s", serial, "shell", "am", "start", "--activity-clear-top", "-n", "com.opengm.helper/.SetupActivity", "--es", "pairing_token", tok], timeout: 15)
+                guard target == targetGeneration else { return report("The target changed. Check the selected machine before continuing.", failed: true) }
+                let (sCode, sOut) = await gymADB(["-s", serial, "shell", "am", "start", "--activity-clear-top", "-n", "com.opengm.helper/.SetupActivity", "--es", "pairing_token", tok], timeout: 15)
                 appendLog(&adbLogs, "$ launch helper\n\(sOut.replacingOccurrences(of: tok, with: "******"))")
+                guard target == targetGeneration, HelperInstaller.launched(sCode, sOut) else {
+                    return report("The helper installed, but setup did not open. Check the machine and try Install again.", failed: true)
+                }
+                trustedHelper = helper
+                saveSettings()
                 await startTouchControl()
                 lastTouchStart = Date()
                 useMockTarget = false
-                helperInstalled = true
-                report("Installed. Screen control is switched on for you.")
+                report(cCode == 0 ? "Helper installed. Checking screen control on the Gym Monster." :
+                       "Helper installed. Turn on screen control in Open GM Helper on the Gym Monster.", failed: cCode != 0)
             } else {
                 report("Install did not work: \(iOut.components(separatedBy: .newlines).last { !$0.isEmpty } ?? "no answer")", failed: true)
             }
-            isBusyADB = false
         }
     }
 
@@ -1173,7 +1610,7 @@ final class AppController: ObservableObject {
             if phones.count == 1 {
                 let (code, out) = await runCommand(adbBin, ["-s", phones[0], "install", "-r", voiceApkPath], timeout: 180)
                 appendLog(&adbLogs, "$ adb install voice app\n\(out)")
-                if code == 0 { await pairAndroid(phones[0]) } else { tell("Install did not work: \(out)", failed: true) }
+                if HelperInstaller.installed(code, out) { await pairAndroid(phones[0]) } else { tell("Install did not work: \(out)", failed: true) }
             } else {
                 tell(phones.isEmpty ? "No Android phone found. Plug it in and allow USB debugging." : "More than one Android device is connected. Leave only your phone plugged in.", failed: true)
             }
@@ -1240,9 +1677,9 @@ final class AppController: ObservableObject {
             if iCode == 0 {
                 let given = await pairingForInstall(phone.name)
                 let env = given.flatMap { String(data: $0, encoding: .utf8) }.map { ["DEVICECTL_CHILD_OPENGM_PAIRING": $0] } ?? [:]
-                let (lCode, lOut) = await runCommand("/usr/bin/xcrun", ["devicectl", "device", "process", "launch", "--terminate-existing", "--device", phone.id, "com.imobuild.opengmvoice"], timeout: 60, env: env)
+                let (lCode, _) = await runCommand("/usr/bin/xcrun", ["devicectl", "device", "process", "launch", "--terminate-existing", "--device", phone.id, "com.imobuild.opengmvoice"], timeout: 60, env: env)
                 if lCode != 0 {
-                    appendLog(&adbLogs, "$ open on iPhone\n\(lOut.suffix(1500))")
+                    appendLog(&adbLogs, "Could not open Open GM on the selected iPhone.")
                     tell("Open GM is installed but could not open. Unlock the iPhone. If it says Untrusted Developer, allow it in Settings → General → VPN & Device Management. Then press Install again.", failed: true)
                 } else if given == nil {
                     tell("Open GM is installed, but it could not pair by itself. Follow the steps on the phone.", failed: true)
@@ -1262,7 +1699,7 @@ final class AppController: ObservableObject {
         guard !connectPort.isEmpty else { adbStatus = "Enter Connection Port first."; return }
         let serial = "\(helperHost):\(connectPort)"
         Task {
-            let (_, out) = await runCommand(adbBin, ["-s", serial, "shell", "cmd", "statusbar", "expand-settings"])
+            let (_, out) = await gymADB(["-s", serial, "shell", "cmd", "statusbar", "expand-settings"])
             appendLog(&adbLogs, "$ expand-settings\n\(out)")
             adbStatus = "Sent quick-panel command."
         }
@@ -1270,11 +1707,11 @@ final class AppController: ObservableObject {
 
     func dumpUiTree() {
         Task {
-            guard let url = URL(string: "http://\(activeHost):\(activePort)/debug/ui-tree") else { return }
-            var req = URLRequest(url: url)
-            req.setValue(activeToken, forHTTPHeaderField: "X-GM-Token")
+            guard let url = helperURL("/debug/ui-tree") else { return }
+            let req = URLRequest(url: url), target = targetGeneration
             do {
-                let (data, _) = try await URLSession.shared.data(for: req)
+                let (data, response) = try await helperClient.data(for: req)
+                guard targetGeneration == target, (response as? HTTPURLResponse)?.statusCode == 200 else { return }
                 uiTreeDump = String(data: data, encoding: .utf8) ?? "{}"
                 adbStatus = "UI tree dumped (\(data.count) bytes)."
             } catch {
@@ -1299,17 +1736,11 @@ final class AppController: ObservableObject {
     // MARK: - Utilities
 
     func copyMCPConfig() {
-        let env = managerDataPath.map { ",\n              \"env\": {\"OPENGM_DATA_DIR\": \"\($0)\", \"PYTHONDONTWRITEBYTECODE\": \"1\"}" } ?? ""
-        let cfg = """
-        {
-          "mcpServers": {
-            "open-gm-manager": {
-              "command": "\(pythonBin)",
-              "args": ["\(managerPath)/mcp_server.py"]\(env)
-            }
-          }
-        }
-        """
+        var server: [String: Any] = ["command": pythonBin, "args": ["-B", managerPath + "/mcp_server.py"]]
+        if let data = managerDataPath { server["env"] = ["OPENGM_DATA_DIR": data] }
+        let config = ["mcpServers": ["open-gm-manager": server]]
+        guard let data = try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+              let cfg = String(data: data, encoding: .utf8) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(cfg, forType: .string)
         appendLog(&appLogs, "Copied MCP JSON config to clipboard.")
@@ -1340,7 +1771,7 @@ final class AppController: ObservableObject {
                 if let zip = try debugSession.stopAndExportZip(to: downloads, deviceInfo: [
                     "model": gymModel,
                     "firmware": firmwareTrack,
-                    "target": useMockTarget ? "mock" : activeHost
+                    "target": useMockTarget ? "mock" : "machine"
                 ]) {
                     debugExportMessage = "Saved Downloads/\(zip.lastPathComponent)"
                     NSWorkspace.shared.activateFileViewerSelecting([zip])

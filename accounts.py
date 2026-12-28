@@ -142,8 +142,37 @@ class Accounts:
         self._open: dict[str, Account] = {}
         self._local: Account | None = None
         if not hosted():
-            self._local = Account("local", SpeedianceClient(vault=self.vault, base_dir=data_dir()),
-                                  GMStore(os.environ.get("GM_MANAGER_DB_PATH") or os.path.join(data_dir(), "gm_manager.db")))
+            self._primary = Account("local", SpeedianceClient(vault=self.vault, base_dir=data_dir()),
+                                    GMStore(os.environ.get("GM_MANAGER_DB_PATH") or os.path.join(data_dir(), "gm_manager.db"), vault=self.vault))
+            # The first account keeps all existing files and offline work.
+            # Later accounts have separate notes, health records, tokens and history.
+            if self._primary.client.credentials.get("user_id") and not self._primary.store.get_setting("profile_owner"):
+                self._primary.store.set_setting("profile_owner", self._identity(self._primary.client))
+            active = self._primary.store.get_setting("active_profile")
+            self._local = self._local_profile(active) if active and ACCOUNT_ID.fullmatch(active) else self._primary
+
+    def _identity(self, client: SpeedianceClient) -> str:
+        return hmac.new(self.key, f"{client.region}:{client.credentials['user_id']}".encode(), hashlib.sha256).hexdigest()[:24]
+
+    def _local_profile(self, ident: str) -> Account:
+        if self._primary.store.get_setting("profile_owner") == ident:
+            return self._primary
+        folder = self.folder(ident)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        return Account(ident, SpeedianceClient(vault=self.vault, base_dir=folder), GMStore(os.path.join(folder, "gm.db"), vault=self.vault))
+
+    def use_local_login(self, signed_in: SpeedianceClient) -> Account:
+        """Adopt a verified sign-in without crossing local account boundaries."""
+        ident = self._identity(signed_in)
+        with self._lock:
+            if not self._primary.store.get_setting("profile_owner"):
+                self._primary.store.set_setting("profile_owner", ident)
+            account = self._local if self._local and self._local.id == ident else self._local_profile(ident)
+            account.client.adopt_login(signed_in)
+            account.client.session_revision = secrets.token_hex(16)
+            self._primary.store.set_setting("active_profile", ident)
+            self._local = account
+            return account
 
     def folder(self, ident: str) -> str:
         if not ACCOUNT_ID.match(ident or ""):
@@ -161,7 +190,7 @@ class Accounts:
                     self._open.pop(next(iter(self._open)))
                 folder = self.folder(ident)
                 self._open[ident] = Account(ident, SpeedianceClient(vault=self.vault, base_dir=folder),
-                                            GMStore(os.path.join(folder, "gm.db"), token_prefix=f"gm_{ident}."))
+                                            GMStore(os.path.join(folder, "gm.db"), token_prefix=f"gm_{ident}.", vault=self.vault))
             return self._open[ident]
 
     def guest(self) -> Account:
@@ -169,15 +198,15 @@ class Accounts:
 
     def sign_in(self, email: str, password: str, region: str) -> tuple[Account | None, str]:
         """Signs in at Speediance and returns the account it belongs to."""
-        client = self._local.client if self._local else self.guest().client
+        # A rejected login must not change the live client's region or cached data.
+        client = self.guest().client
         client.set_region(region)
         ok, message, _ = client.login(email, password)
         if not ok:
             return None, message
         if self._local:
-            return self._local, message
-        creds = client.credentials
-        ident = hmac.new(self.key, f"{client.region}:{creds['user_id']}".encode(), hashlib.sha256).hexdigest()[:24]
+            return self.use_local_login(client), message
+        ident = self._identity(client)
         os.makedirs(self.folder(ident), mode=0o700, exist_ok=True)
         account = self.get(ident)
         account.client.adopt_login(client)
@@ -238,7 +267,7 @@ def too_many_attempts(addr: str | None, limit: int = 10, window: float = 600) ->
 
 def on_this_computer() -> bool:
     """True for the person at this computer. A request passed on by another web server only looks local."""
-    return is_loopback(request.remote_addr) and not any(h in request.headers for h in ("X-Forwarded-For", "Forwarded", "X-Real-IP"))
+    return not request.environ.get("opengm.lan") and is_loopback(request.remote_addr) and not any(h in request.headers for h in ("X-Forwarded-For", "Forwarded", "X-Real-IP"))
 
 
 def is_loopback(addr: str | None) -> bool:
@@ -283,11 +312,18 @@ def guard_request():
         return "This address is not allowed. Add it to OPENGM_ALLOWED_HOSTS.", 421
 
     auth = request.headers.get("Authorization", "")
+    if request.environ.get("opengm.lan"):
+        if not request.is_secure or not request.path.startswith("/api/v1/"):
+            return jsonify({"error": "Only the secure phone API is available here."}), 404
+        if request.path != "/api/v1/nearby-pairing" and not auth.lower().startswith("bearer "):
+            return jsonify({"error": "Pair the phone with Open Manager first."}), 401
     if auth.lower().startswith("bearer "):
         g.account, g.token = accounts.from_token(auth[7:].strip())
         if not g.account:
             return jsonify({"error": "This token is not valid, or it was revoked."}), 401
-        return None if wants_json() else (jsonify({"error": "Tokens work on /api/v1 and /mcp only."}), 403)
+        if not (request.path.startswith("/api/v1/") or request.path == "/mcp"):
+            return jsonify({"error": "Tokens work on /api/v1 and /mcp only."}), 403
+        return None
 
     link = request.path.startswith("/mcp/t/")  # carries its own secret and is called by other companies' servers
     if request.path == "/api/v1/calendar.ics" and request.args.get("token"):
@@ -311,10 +347,18 @@ def guard_request():
         return (jsonify({"error": "Sign in first."}), 401) if wants_json() else redirect(f"{request.script_root}/settings")
 
     g.account = accounts.get(None)
-    if env_flag("GM_API_REQUIRE_TOKEN") and request.path.startswith("/api/v1/") and not session.get("hub"):
+    local = on_this_computer()
+    if request.path.startswith("/debug") and not local:
+        return "Debugging is available on the local computer only.", 404
+    # Revoke an unlocked browser as soon as its source token is revoked.
+    browser_key = session.get("hub_token")
+    unlocked = bool(browser_key and g.account.store.permits_browser(browser_key))
+    if browser_key and not unlocked:
+        session.pop("hub_token", None)
+    if env_flag("GM_API_REQUIRE_TOKEN") and request.path.startswith("/api/v1/") and not (unlocked or (local and session.get("hub"))):
         return jsonify({"error": "Unauthorized. Send Authorization: Bearer <token>."}), 401
-    if on_this_computer() or env_flag("OPENGM_ALLOW_LAN") or session.get("hub"):
-        if not wants_json():
+    if local or env_flag("OPENGM_ALLOW_LAN") or unlocked:
+        if local and not wants_json():
             session["hub"] = True  # lets the pages opened here use the API without a token
             session.permanent = True
         return None
@@ -354,12 +398,21 @@ def install(app) -> Accounts:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     app.before_request(guard_request)
 
+    @app.before_request
+    def _check_session():
+        if request.method in {"GET", "HEAD", "OPTIONS"} or not getattr(g, "account", None):
+            return None
+        expected = request.headers.get("X-OpenGM-Session") or request.form.get("_session_revision")
+        if expected and expected != g.account.client.session_revision:
+            message = "The account or weight unit changed. Reload before making changes."
+            return jsonify({"error": message, "message": message}), 409
+
     @app.after_request
     def _headers(resp):
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
-        if wants_json():
+        if not request.path.startswith("/static/"):
             resp.headers.setdefault("Cache-Control", "no-store")
         return resp
 

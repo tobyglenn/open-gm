@@ -37,7 +37,7 @@ data class MicInputOption(
  */
 class VoiceEngine(
     private val context: Context,
-    private val onUtterance: (alternatives: List<String>, samples: FloatArray?) -> Unit,
+    private val onUtterance: (alternatives: List<String>, samples: FloatArray?, completedAt: Long) -> Unit,
     private val onError: (String) -> Unit,
     private val onMicChanged: (String) -> Unit = {}
 ) {
@@ -49,7 +49,8 @@ class VoiceEngine(
     /** Phrases the recogniser should favour. */
     @Volatile var hints: List<String> = emptyList()
     @Volatile private var capture: Thread? = null
-    private val queue = ArrayDeque<FloatArray>()
+    private data class Utterance(val samples: FloatArray, val completedAt: Long)
+    private val queue = ArrayDeque<Utterance>()
     private var busy = false
     private var askedForLanguage = false
     /** While set, utterances go here instead of the recogniser (Voice Guard enrollment). */
@@ -57,7 +58,10 @@ class VoiceEngine(
     val noiseFloor: Double get() = segmenter.noiseFloor
     private val segmenter = UtteranceSegmenter()
     private var callbackRegistered = false
-    private var restartPending = false
+    @Volatile private var restartPending = false
+    @Volatile private var session = 0
+    private var cancelRecognition: (() -> Unit)? = null
+    private fun current(id: Int) = listeningLoop && id == session
 
     // "auto" (prefers USB-C RX -> Bluetooth mic -> wired -> built-in) or device id string
     var preferredMicId: String = "auto"
@@ -85,7 +89,7 @@ class VoiceEngine(
     }
 
     private fun handleRouteChange() {
-        applyPreferredRoute()
+        if (listeningLoop) applyPreferredRoute()
         onMicChanged(activeMicLabel())
         if (listeningLoop) {
             scheduleRestart(300L)
@@ -149,7 +153,7 @@ class VoiceEngine(
 
     fun selectPreferredMic(id: String) {
         preferredMicId = id
-        applyPreferredRoute()
+        if (listeningLoop) applyPreferredRoute()
         onMicChanged(activeMicLabel())
         if (listeningLoop) scheduleRestart(250L)
     }
@@ -272,24 +276,28 @@ class VoiceEngine(
         if (listeningLoop) return true
         val problem = if (enrollment != null && canCheckSpeaker) null else unavailableReason()
         if (problem != null) { onError(problem); return false }
+        val id = ++session
         listeningLoop = true
         applyPreferredRoute()
         onMicChanged(activeMicLabel())
-        if (canCheckSpeaker) startCapture() else handler.post { startSelfListening() }
+        if (canCheckSpeaker) startCapture() else handler.post { if (current(id)) startSelfListening() }
         return true
     }
 
     fun stopHotMic() {
+        enrollment = null
         if (!listeningLoop) return
         listeningLoop = false
+        session++
         restartPending = false
         capture = null
-        handler.post {
-            queue.clear()
-            busy = false
-            runCatching { recognizer?.destroy() }
-            recognizer = null
-        }
+        // Called on the main thread. Stop synchronously so the next session cannot inherit old audio.
+        queue.clear()
+        busy = false
+        cancelRecognition?.invoke()
+        cancelRecognition = null
+        runCatching { recognizer?.destroy() }
+        recognizer = null
         clearPreferredRoute()
     }
 
@@ -297,12 +305,14 @@ class VoiceEngine(
 
     @SuppressLint("MissingPermission")
     private fun startCapture() {
+        val id = session
         segmenter.reset()
         val t = Thread({
             while (listeningLoop && capture === Thread.currentThread()) {
                 val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE / 2)
-                val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+                var rec: AudioRecord? = null
                 try {
+                    rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
                     if (rec.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("The microphone is busy.")
                     val mic = resolveActiveOption()
                     mic.device?.let { rec.preferredDevice = it }
@@ -311,18 +321,23 @@ class VoiceEngine(
                     while (listeningLoop && capture === Thread.currentThread() && !restartPending) {
                         val n = rec.read(buf, 0, buf.size)
                         if (n < 0) throw IllegalStateException("The microphone stopped ($n).")
+                        if (!current(id)) break
                         for (u in segmenter.push(FloatArray(n) { buf[it] / 32768f })) {
                             val taken = enrollment
-                            if (taken != null) handler.post { taken(u) } else handler.post { enqueue(u) }
+                            val completedAt = android.os.SystemClock.elapsedRealtime()
+                            handler.post {
+                                if (!current(id) || enrollment !== taken) return@post
+                                if (taken != null) taken(u) else enqueue(Utterance(u, completedAt))
+                            }
                         }
                     }
                 } catch (e: Exception) {
-                    if (listeningLoop) onError(e.message ?: "Microphone error")
-                    Thread.sleep(1000)  // a call or another app may hold the microphone; keep trying
+                    if (current(id)) onError(e.message ?: "Microphone error")
+                    break
                 } finally {
-                    runCatching { rec.stop() }
-                    rec.release()
-                    restartPending = false
+                    runCatching { rec?.stop() }
+                    rec?.release()
+                    if (current(id)) restartPending = false
                 }
             }
         }, "opengm-mic")
@@ -330,7 +345,7 @@ class VoiceEngine(
         t.start()
     }
 
-    private fun enqueue(u: FloatArray) {
+    private fun enqueue(u: Utterance) {
         if (!listeningLoop) return
         if (queue.size >= 4) queue.removeFirst()
         queue.addLast(u)
@@ -341,9 +356,11 @@ class VoiceEngine(
         if (busy) return
         val u = queue.removeFirstOrNull() ?: return
         busy = true
-        recognise(u) { alternatives ->
+        val id = session
+        recognise(u.samples) { alternatives ->
+            if (!current(id) || enrollment != null) return@recognise
             busy = false
-            onUtterance(alternatives, u)
+            onUtterance(alternatives, u.samples, u.completedAt)
             next()
         }
     }
@@ -351,19 +368,36 @@ class VoiceEngine(
     /** Recognises recorded samples on the device. Main thread only. */
     @android.annotation.TargetApi(33)
     fun recognise(samples: FloatArray, done: (List<String>) -> Unit) {
-        val pipe = ParcelFileDescriptor.createPipe()
+        val pipe = try { ParcelFileDescriptor.createPipe() } catch (_: Exception) {
+            onError("The speech service is busy. Try again.")
+            return done(emptyList())
+        }
         var finished = false
         lateinit var timeout: Runnable
         fun finish(r: List<String>) {
             if (finished) return
             finished = true
             handler.removeCallbacks(timeout)
+            cancelRecognition = null
             runCatching { pipe[0].close() }
             done(r)
         }
-        timeout = Runnable { runCatching { recognizer?.cancel() }; finish(emptyList()) }
-        val r = recognizer ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { recognizer = it }
-        r.setRecognitionListener(listener({ finish(it) }) { code ->
+        val r = try {
+            recognizer ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { recognizer = it }
+        } catch (_: RuntimeException) {
+            pipe.forEach { runCatching { it.close() } }
+            onError("On-device speech recognition is unavailable. Check your offline English pack.")
+            return done(emptyList())
+        }
+        timeout = Runnable {
+            if (!finished) {
+                runCatching { r.cancel() }
+                finish(emptyList())
+            }
+        }
+        cancelRecognition = { finish(emptyList()) }
+        r.setRecognitionListener(listener({ finish(it) }) fail@{ code ->
+            if (finished) return@fail
             if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE || code == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) {
                 onError("Your phone needs its offline English speech pack. Accept the download Android shows, then try again.")
                 if (!askedForLanguage) { askedForLanguage = true; runCatching { r.triggerModelDownload(baseIntent()) } }
@@ -372,17 +406,24 @@ class VoiceEngine(
             finish(emptyList())
         })
         handler.postDelayed(timeout, 8000)
-        r.startListening(baseIntent()
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
-            .putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(hints)))
+        try {
+            r.startListening(baseIntent()
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
+                .putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(hints)))
+        } catch (_: RuntimeException) {
+            runCatching { pipe[1].close() }
+            onError("Speech recognition stopped. Check microphone access and your offline English pack.")
+            return finish(emptyList())
+        }
         Thread {
             runCatching {
                 ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
                     out.write(FieldDebugRecorder.wav(samples), 44, samples.size * 2)
-                    out.write(ByteArray(RATE))  // half a second of silence so the last word is finished
+                    // The segment already ends with 400 ms of natural silence.
+                    out.write(ByteArray(RATE / 5))
                 }
             }
         }.start()
@@ -392,19 +433,35 @@ class VoiceEngine(
 
     private fun startSelfListening() {
         if (!listeningLoop) return
-        val r = recognizer ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { recognizer = it }
-        r.setRecognitionListener(listener({ if (it.isNotEmpty()) onUtterance(it, null); scheduleRestart(100) }) { code ->
-            if (code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) onError("Allow the microphone to use voice control.")
-            scheduleRestart(if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 100 else 800)
-        })
-        r.startListening(baseIntent())
+        val id = session
+        try {
+            val r = recognizer ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also { recognizer = it }
+            r.setRecognitionListener(listener({
+                if (current(id)) {
+                    if (it.isNotEmpty()) onUtterance(it, null, android.os.SystemClock.elapsedRealtime())
+                    scheduleRestart(100)
+                }
+            }) { code ->
+                if (current(id)) when (code) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> onError("Allow the microphone to use voice control.")
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
+                        onError("Install the offline English speech pack on this phone.")
+                    else -> scheduleRestart(if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 100 else 800)
+                }
+            })
+            r.startListening(baseIntent())
+        } catch (_: RuntimeException) {
+            onError("On-device speech recognition is unavailable. Check microphone access and your offline English pack.")
+        }
     }
 
     private fun scheduleRestart(delayMs: Long) {
         if (restartPending || !listeningLoop) return
         restartPending = true
         if (canCheckSpeaker) return  // the capture loop reopens the microphone and clears the flag
+        val id = session
         handler.postDelayed({
+            if (!current(id)) return@postDelayed
             restartPending = false
             runCatching { recognizer?.cancel() }
             startSelfListening()

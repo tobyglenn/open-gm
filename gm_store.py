@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import secrets
 import sqlite3
@@ -38,6 +39,36 @@ VALID_HEALTH_METRICS = {
 }
 
 
+def _number(value: Any) -> float:
+    if isinstance(value, bool):
+        raise ValueError("Use a nonnegative number.")
+    try:
+        n = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Use a nonnegative number.") from None
+    if not math.isfinite(n) or not 0 <= n <= 1e12:
+        raise ValueError("Use a finite, nonnegative value in the expected unit.")
+    return n
+
+
+def _text(value: Any, limit: int, required: bool = True) -> str:
+    if not isinstance(value, str) or (required and not value.strip()) or len(value.strip()) > limit:
+        raise ValueError("Check the text and length of the entry.")
+    return value.strip()
+
+
+def _date(value: Any, timestamp: bool = False) -> str:
+    raw = _text(value, 50)
+    try:
+        if timestamp:
+            datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        elif datetime.strptime(raw, "%Y-%m-%d").date().isoformat() != raw:
+            raise ValueError
+    except ValueError:
+        raise ValueError("Use an ISO calendar date or timestamp.") from None
+    return raw
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -56,13 +87,18 @@ def hash_token(raw_token: str) -> str:
 class GMStore:
     """Thread-safe-per-call SQLite repository for Open GM Manager."""
 
-    def __init__(self, db_path: str | None = None, token_prefix: str = "gm_"):
+    def __init__(self, db_path: str | None = None, token_prefix: str = "gm_", *, vault: Any = None):
+        self._vault = vault
         self.token_prefix = token_prefix
         self.db_path = db_path or default_db_path()
         parent = os.path.dirname(os.path.abspath(self.db_path))
         if parent:
             os.makedirs(parent, exist_ok=True)
         self._init_schema()
+        if self._vault is not None:
+            legacy = self.get_setting("helper")
+            if isinstance(legacy, dict) and "token" in legacy:
+                self.save_helper_config(legacy)
 
     @contextmanager
     def _conn(self):
@@ -213,7 +249,8 @@ class GMStore:
             for name in ("external_id", "started_at"):
                 if name not in columns:
                     conn.execute(f"ALTER TABLE activities ADD COLUMN {name} TEXT")
-            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS activities_external ON activities(external_id) WHERE external_id IS NOT NULL")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS activities_source_id ON activities(source,external_id) WHERE external_id IS NOT NULL")
+            conn.execute("DROP INDEX IF EXISTS activities_external")
 
     # --- Archived workouts (unlimited beyond Speediance 50-workout limit) ---
 
@@ -506,15 +543,15 @@ class GMStore:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    str(activity_type),
-                    str(title),
-                    str(activity_date),
-                    float(duration_min),
-                    float(calories),
-                    float(volume),
-                    float(distance_m),
-                    str(source),
-                    json.dumps(payload or {}),
+                    _text(activity_type, 50),
+                    _text(title, 200),
+                    _date(activity_date),
+                    _number(duration_min),
+                    _number(calories),
+                    _number(volume),
+                    _number(distance_m),
+                    _text(source, 40),
+                    json.dumps(payload or {}, allow_nan=False),
                     now,
                 ),
             )
@@ -562,32 +599,38 @@ class GMStore:
         recorded_at: str | None = None,
         source: str = "manual",
     ) -> dict[str, Any]:
-        key = metric_key.strip().lower()
+        key = _text(metric_key, 64).lower()
         if key not in VALID_HEALTH_METRICS:
             raise ValueError(f"Unsupported metric '{metric_key}' (expected {sorted(VALID_HEALTH_METRICS)})")
-        ts = recorded_at or _utc_now_iso()
+        ts = _date(recorded_at, True) if recorded_at is not None else _utc_now_iso()
         with self._conn() as conn:
             cur = conn.execute(
                 "INSERT INTO health_metrics (metric_key, value, unit, recorded_at, source) VALUES (?, ?, ?, ?, ?)",
-                (key, float(value), unit, ts, source),
+                (key, _number(value), _text(unit, 30, False), ts, _text(source, 40)),
             )
             row = conn.execute("SELECT * FROM health_metrics WHERE id = ?", (cur.lastrowid,)).fetchone()
         return dict(row)
 
     def import_health(self, source: str, metrics: list[dict[str, Any]], activities: list[dict[str, Any]]) -> dict[str, int]:
         """Saves a phone's health data. Sending the same data again updates it and adds nothing."""
+        if not isinstance(source, str) or source not in ("apple_health", "health_connect"):
+            raise ValueError("Choose apple_health or health_connect as the source.")
+        if not isinstance(metrics, list) or not isinstance(activities, list):
+            raise ValueError("Send arrays of measurements and activities.")
         now, saved, logged, skipped = _utc_now_iso(), 0, 0, 0
         with self._conn() as conn:
             for m in metrics:
                 try:
-                    key, value = str(m["metric_key"]).strip().lower(), float(m["value"])
-                except (KeyError, TypeError, ValueError):
+                    if not isinstance(m, dict):
+                        raise ValueError
+                    key = _text(m["metric_key"], 64).lower()
+                    value = _number(m["value"])
+                    if key not in VALID_HEALTH_METRICS:
+                        raise ValueError
+                    at, unit = _date(m["recorded_at"], True), _text(m.get("unit", ""), 30, False)
+                except (KeyError, ValueError):
                     skipped += 1
                     continue
-                if key not in VALID_HEALTH_METRICS or value != value:
-                    skipped += 1
-                    continue
-                at, unit = str(m.get("recorded_at") or now), str(m.get("unit") or "")
                 hit = conn.execute("UPDATE health_metrics SET value=?, unit=? WHERE metric_key=? AND recorded_at=? AND source=?",
                                    (value, unit, key, at, source))
                 if not hit.rowcount:
@@ -596,20 +639,24 @@ class GMStore:
                 saved += 1
             for a in activities:
                 try:
-                    row = (str(a.get("activity_type") or "cardio"), str(a.get("title") or "Activity")[:200],
-                           str(a.get("activity_date") or now[:10])[:10], float(a.get("duration_min") or 0), float(a.get("calories") or 0),
-                           float(a.get("volume") or 0), float(a.get("distance_m") or 0), source, json.dumps(a.get("payload") or {}), a.get("started_at"))
-                    datetime.strptime(row[2], "%Y-%m-%d")
-                except (TypeError, ValueError):
+                    if not isinstance(a, dict) or not isinstance(a.get("payload", {}), dict):
+                        raise ValueError
+                    ext = _text(a["external_id"], 300)
+                    row = (_text(a["activity_type"], 50), _text(a["title"], 200), _date(a["activity_date"]),
+                           _number(a["duration_min"]), _number(a.get("calories", 0)), _number(a.get("volume", 0)),
+                           _number(a.get("distance_m", 0)), source, json.dumps(a.get("payload", {}), allow_nan=False),
+                           _date(a["started_at"], True) if a.get("started_at") is not None else None)
+                except (KeyError, TypeError, ValueError):
                     skipped += 1
                     continue
-                ext = str(a["external_id"]) if a.get("external_id") else None
-                hit = ext and conn.execute(
-                    "UPDATE activities SET activity_type=?, title=?, activity_date=?, duration_min=?, calories=?, volume=?, distance_m=?, "
-                    "source=?, payload_json=?, started_at=? WHERE external_id=?", (*row, ext)).rowcount
-                if not hit:
-                    conn.execute("INSERT INTO activities (activity_type, title, activity_date, duration_min, calories, volume, distance_m, "
-                                 "source, payload_json, started_at, external_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (*row, ext, now))
+                conn.execute("""
+                    INSERT INTO activities (activity_type, title, activity_date, duration_min, calories, volume, distance_m,
+                                             source, payload_json, started_at, external_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(source,external_id) WHERE external_id IS NOT NULL DO UPDATE SET
+                        activity_type=excluded.activity_type, title=excluded.title, activity_date=excluded.activity_date,
+                        duration_min=excluded.duration_min, calories=excluded.calories, volume=excluded.volume,
+                        distance_m=excluded.distance_m, payload_json=excluded.payload_json, started_at=excluded.started_at
+                    """, (*row, ext, now))
                 logged += 1
         return {"imported_metrics": saved, "imported_activities": logged, "skipped": skipped}
 
@@ -856,6 +903,13 @@ class GMStore:
             cur = conn.execute("DELETE FROM api_tokens WHERE id = ?", (int(token_id),))
             return cur.rowcount > 0
 
+    def permits_browser(self, reference: str) -> bool:
+        """Signed browser sessions hold only the non-secret ID and displayed prefix."""
+        with self._conn() as conn:
+            row = conn.execute("SELECT scopes_json FROM api_tokens WHERE id || ':' || token_prefix = ?", (reference,)).fetchone()
+        scopes = json.loads(row[0]) if row else []
+        return "write" in scopes and "link" not in scopes
+
     def clear_coach_messages(self) -> None:
         with self._conn() as conn:
             conn.execute("DELETE FROM coach_messages")
@@ -866,6 +920,29 @@ class GMStore:
         return count > 0
 
     # --- Generic settings ---
+
+    def _helper_vault(self):
+        if self._vault is None:
+            # Standalone API and stdio clients share the installation key with the web app.
+            from accounts import Vault, hosted, secret_key
+            self._vault = Vault(secret_key(), require_fernet=hosted())
+        return self._vault
+
+    def helper_config(self) -> dict[str, Any]:
+        """For authenticated helper connections only. HTTP responses must omit the code."""
+        cfg = dict(self.get_setting("helper", {}) or {})
+        sealed = cfg.pop("sealed_token", "")
+        if sealed:
+            cfg["token"] = self._helper_vault().decrypt(sealed) or ""
+        return cfg
+
+    def save_helper_config(self, config: dict[str, Any]) -> None:
+        cfg = dict(config)
+        token = cfg.pop("token", "")
+        cfg.pop("sealed_token", None)
+        if token:
+            cfg["sealed_token"] = self._helper_vault().encrypt(token)
+        self.set_setting("helper", cfg)
 
     def get_setting(self, key: str, default: Any = None) -> Any:
         with self._conn() as conn:

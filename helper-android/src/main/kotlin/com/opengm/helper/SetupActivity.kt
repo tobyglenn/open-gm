@@ -18,7 +18,10 @@ import android.widget.TextView
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
-class SetupActivity : Activity() {
+/** The public launcher can show setup but cannot replace an existing pairing. */
+class HelperLauncherActivity : SetupActivity()
+
+open class SetupActivity : Activity() {
     private lateinit var info: TextView
     private var message = ""
     private val main = Handler(Looper.getMainLooper())
@@ -30,6 +33,14 @@ class SetupActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 48, 48, 48) }
         info = TextView(this).apply { textSize = 18f; setTextIsSelectable(true) }
         root.addView(info)
+        root.addView(android.widget.CheckBox(this).apply {
+            text = "Require encrypted Wi-Fi"
+            isChecked = HelperState.encryptedOnly
+            setOnCheckedChangeListener { _, checked -> HelperState.requireEncryption(checked) }
+        })
+        root.addView(TextView(this).apply {
+            text = "Off allows original Wi-Fi. Use only a trusted network. The pairing code and workout data can be read in transit. Turn on encryption on each device first."
+        })
         root.addView(button("1. Turn on screen control") {
             if (!ScreenControl.turnOn(this)) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
@@ -61,7 +72,9 @@ class SetupActivity : Activity() {
 
     private fun startHelper(from: Intent?) {
         val i = Intent(this, HelperForegroundService::class.java)
-        from?.getStringExtra(HelperForegroundService.EXTRA_TOKEN)?.let { i.putExtra(HelperForegroundService.EXTRA_TOKEN, it) }
+        // Only the permission-protected activity accepts provisioning from the desktop over ADB.
+        if (javaClass == SetupActivity::class.java)
+            from?.getStringExtra(HelperForegroundService.EXTRA_TOKEN)?.let { i.putExtra(HelperForegroundService.EXTRA_TOKEN, it) }
         startForegroundService(i)
     }
 

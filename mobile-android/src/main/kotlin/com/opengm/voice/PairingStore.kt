@@ -13,8 +13,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Hardware-backed AES-256-GCM persistent pairing storage.
- * Ported from the author's AniimoControl PairingStore.java.
+ * AES-GCM storage with a per-install Android Keystore key. Hardware backing depends on the device.
  */
 class PairingStore(context: Context, name: String = "opengm_pairing_secure") {
     private val prefs: SharedPreferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -27,6 +26,7 @@ class PairingStore(context: Context, name: String = "opengm_pairing_secure") {
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         gen.init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(256)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .build()

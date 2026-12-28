@@ -8,6 +8,7 @@ final class WirelessDebugBrowser: NSObject, NetServiceBrowserDelegate, NetServic
     var onProblem: ((String) -> Void)?
     private var browsers: [NetServiceBrowser] = []
     private var services: [NetService] = []
+    var running: Bool { !browsers.isEmpty }
 
     func start() {
         stop()

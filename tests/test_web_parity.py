@@ -1,6 +1,8 @@
 """The web app end to end against a pretend Speediance server: sign-in, coach, history, calendar, sharing, tokens and hosting."""
 
 import json
+import hashlib
+import secrets
 import os
 import subprocess
 import sys
@@ -8,6 +10,7 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
@@ -96,7 +99,7 @@ class HistoryTest(WebCase):
         self.assertGreater(len(series["sessions"]), 5)
         last = self.world.records[-1]
         one = self.api("GET", f"/history/sessions/{last['trainingId']}")
-        self.assertEqual(sum(len(e["sets"]) for e in one["exercises"]), sum(len(x["finishedReps"]) for x in self.world.details[last["trainingId"]]))
+        self.assertEqual(sum(len(e["sets"]) for e in one["exercises"]), sum(1 for x in self.world.details[last["trainingId"]] for s in x["finishedReps"] if s["finishedCount"]))  # a skipped set is not kept
 
     def test_vita_sets_are_timed(self):
         """Issue 1 of the original project: 13 reps in 20 seconds is a finished set, not 13 of 20 reps."""
@@ -111,7 +114,8 @@ class HistoryTest(WebCase):
     def test_history_page_gets_telemetry(self):
         page = self.c.get("/workout_history").get_data(as_text=True) + self.c.get("/history").get_data(as_text=True)
         self.assertIn("static/history-sets.js", page)
-        self.assertEqual(self.c.get("/static/history-sets.js").status_code, 200)
+        with self.c.get("/static/history-sets.js") as script:
+            self.assertEqual(script.status_code, 200)
 
     def test_calendar_compares_planned_and_done(self):
         self.sync()
@@ -150,7 +154,125 @@ class HistoryTest(WebCase):
         self.api("POST", "/calendar", {"date": "tomorrow", "code": code}, 400)
 
 
+    def test_move_protects_original_and_reports_partial_success(self):
+        code = self.api("GET", "/workouts")["workouts"][0]["code"]
+        day = (date.today() + timedelta(days=45)).isoformat()
+        other = (date.today() + timedelta(days=46)).isoformat()
+        self.world.booked[day] = [code]
+        self.world.booked.pop(other, None)
+        move = {"code": code, "date": other, "from_date": day}
+        with patch("api_client.SpeedianceClient.schedule_workout", return_value=False) as call:
+            self.api("POST", "/calendar", move, 502)
+            call.assert_called_once_with(other, code, 1)
+        with patch("api_client.SpeedianceClient.schedule_workout", side_effect=[True, False]) as call:
+            self.assertIn("both dates", self.api("POST", "/calendar", move, 502)["error"])
+            self.assertEqual([c.args for c in call.call_args_list], [(other, code, 1), (day, code, 0)])
+        self.api("POST", "/calendar", move)
+        self.assertIn(code, self.world.booked[other])
+        self.assertNotIn(code, self.world.booked[day])
+        self.api("POST", "/calendar", move, 400)
+        self.api("POST", "/calendar", {"date": other, "code": code, "scheduled": "false"}, 400)
+        self.api("POST", "/calendar", {"date": "2001-03-11", "code": code}, 400)
+
+    def test_finished_training_today_is_not_an_editable_booking(self):
+        today = date.today().isoformat()
+        rows = [{"date": today, "trainingPlanList": [
+            {"title": "Recorded", "isFinish": 1, "isReservation": False, "code": "D"},
+            {"title": "Locked", "isFinish": "0", "isReservation": "false", "code": "P"}]}]
+        with patch("api_client.SpeedianceClient.get_calendar_month", return_value=rows):
+            info = self.api("GET", "/calendar?month=" + today[:7])["days"][today]
+            self.assertIn("Recorded", [x["title"] for x in info["done"]])
+            self.assertEqual([p["title"] for p in info["planned"]], ["Locked"])
+            self.assertFalse(info["planned"][0]["yours"])
+            for code in ("P", "D"):
+                self.api("POST", "/calendar", {"date": today, "code": code, "scheduled": False}, 400)
+
+
+
+class MachineConnectionTest(WebCase):
+    def test_connection_is_private_and_tied_to_one_endpoint(self):
+        store = self.app.extensions["opengm_accounts"].get(None).store
+        key = secrets.token_urlsafe(24)
+        try:
+            self.api("PUT", "/helper/config", {"host": "192.168.7.25", "token": key, "port": 8765})
+            self.assertEqual(self.api("GET", "/helper/config")["token"], "***configured***")
+            self.assertNotIn("sealed_token", self.api("GET", "/helper/config"))
+            self.assertNotIn(key, json.dumps(store.get_setting("helper")))
+            self.assertEqual(store.helper_config()["token"], key)
+            self.api("PUT", "/helper/config", {"host": "192.168.7.26"}, 400)
+            self.api("PUT", "/helper/config", {"port": 8080, "token": "***configured***"}, 400)
+            self.api("PUT", "/helper/config", {"model": "gm2"})
+            self.assertEqual(store.helper_config()["token"], key)
+            for host in ("http://192.168.1.20", "192.168.7.25/path", "example.org", "142.250.5.2", "169.254.169.254"):
+                self.api("PUT", "/helper/config", {"host": host, "token": key}, 400)
+            self.api("PUT", "/helper/config", {"port": "8765/path", "token": key}, 400)
+            self.assertEqual(store.helper_config()["host"], "192.168.7.25")
+        finally:
+            store.save_helper_config({})
+
+    def test_note_push_uses_bound_store_even_after_the_request_ends(self):
+        import threading
+        from gm_features import HelperClient
+        store = self.app.extensions["opengm_accounts"].get(None).store
+        event = threading.Event()
+        sent = []
+        def capture(target, notes, names, replace):
+            sent.append((target.base_url, set(notes), replace))
+            return {"ok": True}
+        def done(target, exercises):
+            event.set()
+            return {"ok": True}
+        try:
+            store.save_helper_config({"host":"127.0.0.1", "port":18765, "token":"test-pairing"})
+            with patch.object(HelperClient, "sync_notes", capture), patch.object(HelperClient, "set_exercise_context", done):
+                self.api("PUT", "/exercises/101/note", {"note": "Set the bench"})
+                self.assertTrue(event.wait(5), "the background sync never reached the intended machine")
+                self.assertEqual(sent[0][0], "http://127.0.0.1:18765")
+                self.assertIn("101", sent[0][1])
+                self.assertTrue(sent[0][2])
+        finally:
+            store.save_helper_config({})
+            store.set_setting("helper_last_push", None)
+
+
 class LibraryTest(WebCase):
+    def test_saved_archive_keeps_real_presets_timed_sets_levels_and_variants(self):
+        exercises = [{"exercise_id": "101", "preset_id": 0, "sets": [{"reps": 6, "weight": 7, "rest": 0, "unit": "sec"}] * 2},
+                     {"exercise_id": "190", "sets": [{"reps": 25, "weight": 8, "rest": 0}]}]
+        made = self.api("POST", "/workouts", {"name": "Keep settings", "exercises": exercises}, 201)
+        self.addCleanup(self.world.templates.pop, made["id"], None)
+        got = self.api("GET", "/workouts/" + made["code"])["exercises"]
+        self.assertEqual((got[0]["preset_id"], got[0]["sets"][1]["rest"], got[0]["sets"][1]["weight"]), (0, 0, 7))
+        self.assertTrue(got[0]["variant_id"])
+        archived = self.api("POST", "/workouts/archive/from-speediance", {"code": made["code"]}, 201)
+        push = self.api("POST", f"/workouts/archive/{archived['id']}/push")
+        self.addCleanup(self.world.templates.pop, push["response"]["id"], None)
+        self.assertEqual(self.api("GET", "/workouts/" + push["response"]["code"])["exercises"], got)
+        self.api("DELETE", f"/workouts/archive/{archived['id']}")
+
+    def test_scalar_completion_field_and_empty_csv_value_keep_positions(self):
+        import services
+        ex = {"groupId": 101, "templatePresetId": 0, "setsAndReps": "20,25,30", "breakTime2": "0,,15",
+              "counterweight2": "10,11,12", "completionMethod": 2, "actionLibraryId": 470000000123456}
+        row = services.portable({"actionLibraryList": [ex]}, "kg")["exercises"][0]
+        self.assertEqual([s["unit"] for s in row["sets"]], ["sec"] * 3)
+        self.assertEqual([s["rest"] for s in row["sets"]], [0, 60, 15])
+        self.assertEqual([s["weight"] for s in row["sets"]], [10, 11, 12])
+        self.assertEqual(row["variant_id"], ex["actionLibraryId"])
+
+    def test_an_uncertain_save_does_not_claim_success_or_bind_an_unrelated_workout(self):
+        client = self.app.extensions["opengm_accounts"].get(None).client
+        body = {"name": "Legs", "exercises": [{"exercise_id": "101", "sets": [{"reps": 6, "weight": 7}]}]}
+        with patch.object(client, "save_workout", return_value={"code": 0, "data": True}) as save:
+            with patch.object(client, "get_user_workouts", side_effect=[[], [{"name": "Other", "id": 2, "code": "Q"}]]):
+                self.assertIn("Check My Workouts", self.api("POST", "/workouts", body, 502)["error"])
+            save.assert_called_once()
+        with patch.object(client, "save_workout") as save:
+            for invalid in (None, {}, {"reps": 2.5}, {"reps": 4, "weight": "NaN"}, {"reps": 1, "mode": 8}):
+                body["exercises"][0]["sets"] = [invalid]
+                self.api("POST", "/workouts", body, 400)
+            save.assert_not_called()
+
     def test_favorites_come_first_and_hidden_are_left_out(self):
         self.api("POST", "/exercises/125/favorite", {"is_favorite": True})
         self.api("POST", "/exercises/101/hidden", {"is_hidden": True})
@@ -168,6 +290,29 @@ class LibraryTest(WebCase):
         self.assertEqual((bench["setsAndReps"], bench["weights"], bench["breakTime2"]), ("5", "60.0", "120"))
         self.api("POST", "/workouts", {"name": "Bad", "exercises": [{"exercise_id": "999", "sets": [{"reps": 5}]}]}, 400)
         self.api("POST", "/workouts", {"name": "Bad", "exercises": [{"exercise_id": "101", "sets": [{"reps": 5, "weight": 9000}]}]}, 400)
+
+
+    def test_edit_keeps_what_was_not_changed(self):
+        sets = [{"reps": 30, "weight": 10, "rest": 0, "mode": 2, "unit": "sec"}] * 2
+        made = self.api("POST", "/workouts", {"name": "To edit", "exercises": [{"exercise_id": "113", "sets": sets, "both_sides_listed": True}, {"exercise_id": "101", "preset_id": 5, "sets": [{"reps": 6, "weight": 7, "rest": 90}]},
+                                                                                {"exercise_id": "190", "sets": [{"reps": 20, "weight": 8}]}]}, 201)
+        got = self.api("GET", f"/workouts/{made['code']}")
+        self.assertEqual(got["exercises"][0]["sets"], sets)
+        self.assertEqual((got["exercises"][1]["preset_id"], got["exercises"][1]["sets"][0]["weight"], got["exercises"][2]["sets"][0]["weight"]), (5, 7, 8))
+        before = json.dumps(self.world.templates[made["id"]]["actionLibraryList"], sort_keys=True)
+        self.api("PUT", f"/workouts/{made['id']}", {"name": "Edited", "exercises": got["exercises"]})
+        self.assertEqual(json.dumps(self.world.templates[made["id"]]["actionLibraryList"], sort_keys=True), before)
+        self.assertEqual(self.api("GET", f"/workouts/{made['code']}")["name"], "Edited")
+        self.api("PUT", "/workouts/424242", {"name": "Gone", "exercises": got["exercises"]}, 400)
+        self.api("DELETE", f"/workouts/{made['id']}")
+        self.assertNotIn(made["id"], self.world.templates)
+        self.api("DELETE", f"/workouts/{made['id']}", status=404)
+
+    def test_facts_for_the_builder(self):
+        row = self.api("GET", "/exercises/113")
+        self.assertEqual((row["one_side_at_a_time"], row["goal"], row["weight"], row["coaches"][0]["name"]), (True, "reps", 18, "Coach"))
+        self.assertEqual((self.api("GET", "/exercises/190")["vita"], self.api("GET", "/exercises/190")["goal"]), (True, "kcal"))
+        self.api("GET", "/exercises/999", status=404)
 
 
 class AppVersionTest(WebCase):
@@ -267,6 +412,24 @@ class CoachTest(WebCase):
         self.assertIn("did not accept", self.api("POST", "/coach/plan/save", status=502)["error"])
         self.assertTrue(self.api("GET", "/coach")["unsaved"])
 
+    def test_new_calendar_rejection_preserves_the_saved_booking(self):
+        import coach
+        account = self.app.extensions["opengm_accounts"].get(None)
+        self.say("Plan next week, 2 days")
+        self.api("POST", "/coach/plan/save")
+        model = coach.Coach(account.client, account.store)
+        original = model.upcoming()[0]
+        code, when = original["template_code"], original["scheduled_on"]
+        original.update(date=(date.fromisoformat(when) + timedelta(days=18)).isoformat(), status="draft")
+        model._save()
+        with patch.object(account.client, "schedule_workout", return_value=False) as request:
+            self.api("POST", "/coach/plan/save", status=502)
+            request.assert_called_once_with(original["date"], code, 1)
+        self.assertIn(code, self.world.booked[when])
+        self.api("POST", "/coach/plan/save")
+        self.assertIn(code, self.world.booked[original["date"]])
+        self.assertNotIn(code, self.world.booked[when])
+
     def test_urgent_symptoms_do_not_get_a_workout(self):
         r = self.say("I have chest pain and feel faint")
         self.assertIn("urgent", [o["op"] for o in r["ops"]])
@@ -309,6 +472,69 @@ class TokenTest(WebCase):
         self.assertEqual(self.get("/api/v1/tokens", t).status_code, 403)
         self.assertEqual(self.get("/hub", t).status_code, 403)
         self.assertEqual(self.c.get("/hub").status_code, 200, "making a token must not lock the owner out")
+
+    def test_revocation_also_locks_the_browser_that_used_that_token(self):
+        remote = self.app.test_client()
+        key = self.make("full")
+        self.assertEqual(remote.post("/unlock", data={"token": key["token"]}, environ_overrides=LAN).status_code, 302)
+        self.assertEqual(remote.get("/hub", environ_overrides=LAN).status_code, 200)
+        self.assertNotIn("mock-token", remote.get("/settings", environ_overrides=LAN).text)
+        self.api("DELETE", f"/tokens/{key['id']}")
+        self.assertEqual(remote.get("/api/v1/dashboard", environ_overrides=LAN).status_code, 401)
+        self.assertEqual(remote.get("/hub", environ_overrides=LAN).status_code, 302)
+
+    def test_api_credentials_do_not_unlock_browser_only_routes(self):
+        key = self.make("read")["token"]
+        self.assertEqual(self.get("/api/history", key).status_code, 403)
+        self.assertEqual(self.get("/debug/last_response", key).status_code, 403)
+        self.assertEqual(self.get("/api/v1/nearby-pairing/pending", key, env=LOCAL).status_code, 403)
+
+    def test_nearby_enrollment_issues_only_on_claim_and_preserves_target(self):
+        pin = "5a" * 32
+        tls = {**LAN, "wsgi.url_scheme": "https", "opengm.lan": True}
+        self.app.extensions["opengm_transport"] = {"port": 5002, "pin": pin}
+        self.addCleanup(self.app.extensions.pop, "opengm_transport")
+        self.api("POST", "/nearby-pairing", {"name": "Phone", "proof": pin}, 403, env=LAN)
+        for host in ("192.168.1.20", ""):
+            proof = secrets.token_urlsafe(32)
+            path = "/nearby-pairing"
+            begun = self.api("POST", path, {"action": "begin", "proof": hashlib.sha256(proof.encode()).hexdigest(), "name": "Phone"}, env=tls)
+            decision = {"id": begun["id"], "allow": True, "helper_host": host, "helper_token": "test-only", "helper_port": 8766}
+            count = len(self.api("GET", "/tokens")["tokens"])
+            self.api("POST", path + "/decide", decision, 403, env=LAN)
+            self.api("POST", path + "/decide", decision, 400)
+            self.assertTrue(self.api("GET", path + "/pending")["requests"][0]["requires_code"])
+            challenge = "opengm-manager-v1:" + pin + ":" + begun["id"] + ":" + hashlib.sha256(proof.encode()).hexdigest()
+            decision["verification_code"] = hashlib.sha256(challenge.encode()).hexdigest()[:8]
+            self.api("POST", path + "/decide", {**decision, "allow": "false"}, 400)
+            self.assertEqual(self.api("POST", path + "/decide", decision)["state"], "approved")
+            self.assertEqual(self.api("POST", path + "/decide", decision)["state"], "expired")
+            self.assertEqual(len(self.api("GET", "/tokens")["tokens"]), count)
+            check = {"action": "check", "id": begun["id"], "proof": proof, "claim": True}
+            self.assertEqual(self.api("POST", path, check)["state"], "expired")
+            claim = self.api("POST", path, check, env=tls)
+            self.assertEqual((claim["state"], claim.get("helper_host", ""), claim["helper_port"]), ("paired", host, 8766))
+            self.assertEqual(self.get("/api/v1/dashboard", claim["manager_token"]).status_code, 200)
+            self.assertEqual(self.api("POST", path, check, env=tls)["state"], "expired")
+            self.assertEqual(len(self.api("GET", "/tokens")["tokens"]), count + 1)
+
+    def test_desktop_stale_edits_and_local_account_switch(self):
+        accounts = self.app.extensions["opengm_accounts"]
+        before = self.api("GET", "/account")["session_revision"]
+        store = accounts.get(None).store
+        store.set_setting("test_owner_marker", "original")
+        login = lambda email, pw, region: self.c.post("/login", data={"email": email, "password": pw, "region": region})
+        login("b@example.test", "rejected", "EU")
+        self.assertEqual(accounts.get(None).client.region, "Global")
+        self.assertEqual(self.api("GET", "/account")["session_revision"], before)
+        try:
+            login("b@example.test", "demo", "Global")
+            self.assertIsNone(accounts.get(None).store.get_setting("test_owner_marker"))
+            self.assertNotEqual(self.api("GET", "/account")["session_revision"], before)
+            self.api("POST", "/activities", {"title": "Stale"}, 409, headers={"X-OpenGM-Session": before})
+        finally:
+            login("a@example.test", "demo", "Global")
+        self.assertEqual(accounts.get(None).store.get_setting("test_owner_marker"), "original")
 
     def test_proxied_requests_do_not_count_as_local(self):
         r = self.app.test_client().get("/api/v1/dashboard", environ_overrides=LOCAL, headers={"X-Forwarded-For": "203.0.113.9"})

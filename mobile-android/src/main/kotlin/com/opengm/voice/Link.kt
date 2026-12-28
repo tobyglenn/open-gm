@@ -3,40 +3,63 @@ package com.opengm.voice
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import java.net.SocketTimeoutException
+import javax.net.ssl.SSLException
 import java.util.UUID
 
 /** One way to reach the helper. [request] throws IOException when the machine did not answer. */
 interface Transport {
     val name: String
     fun available(): Boolean
-    fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int): JSONObject
+    fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int, current: () -> Boolean = { true }): JSONObject
+    fun close() {}
 }
 
-class WifiTransport(private val address: () -> Triple<String, Int, String>) : Transport {
-    override val name = "Wi-Fi"
-    override fun available() = address().first.isNotEmpty()
+internal fun checkCurrent(current: () -> Boolean) {
+    if (!current()) throw IOException("The request was cancelled or expired.")
+}
 
-    override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int): JSONObject {
-        val (host, port, token) = address()
-        val conn = URL("http://$host:$port$path").openConnection() as HttpURLConnection
+/** The server may have received this write. Never replay it on another link. */
+class UncertainDelivery(cause: IOException) : IOException("The command was not confirmed. Check the machine.", cause)
+
+class WifiTransport(target: Pairing) : Transport {
+    override val name = "Wi-Fi"
+    private val available = target.hasHelper && target.helperHost.isNotEmpty()
+    private val helper = SecureTransport.Helper(target.helperHost, target.helperPort, target.helperToken, target.helperEncrypted)
+    override fun available() = available
+    override fun close() = helper.close()
+
+    fun stream(path: String, current: () -> Boolean) = StreamEndpoint(helper, path, current)
+
+    override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int, current: () -> Boolean): JSONObject {
+        val conn = helper.open(path, timeoutMs, current)
+        var sent = false
+        var consumed = false
         try {
+            checkCurrent(current)
             conn.requestMethod = method
-            conn.connectTimeout = 2000
-            conn.readTimeout = timeoutMs
-            conn.setRequestProperty("X-GM-Token", token)
             if (body != null) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(body.toString().toByteArray()) }
+                val bytes = body.toString().toByteArray()
+                conn.setFixedLengthStreamingMode(bytes.size)
+                conn.connect()
+                checkCurrent(current)
+                conn.outputStream.use { checkCurrent(current); sent = true; it.write(bytes) }
             }
             val code = conn.responseCode
+            if (code in 300..399) throw IOException("Unexpected redirect from the Gym Monster. Check its address.")
             val text = (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            consumed = true
             val reply = runCatching { JSONObject(text) }.getOrNull() ?: throw IOException("Unexpected reply ($code)")
             return if (code < 400) reply else reply.put("ok", false).put("http_status", code)
+        } catch (error: IOException) {
+            if (error is SSLException) helper.invalidate()
+            if (sent) throw UncertainDelivery(error)
+            if (error is SSLException) throw IOException("Update Open GM Helper and verify the pairing code.", error)
+            throw error
         } finally {
-            conn.disconnect()
+            helper.release(conn, consumed)
         }
     }
 }
@@ -57,7 +80,13 @@ class DemoTransport : Transport {
 
     fun setMode(m: String) = synchronized(this) { mode = m }
 
-    override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int): JSONObject = synchronized(this) {
+    private val overlays = JSONObject()
+    override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int, current: () -> Boolean): JSONObject = synchronized(this) {
+        checkCurrent(current)
+        if (path == "/overlays") {
+            if (method == "PUT" && body != null) for (k in body.keys()) overlays.put(k, body.get(k))
+            return JSONObject(overlays.toString()).put("ok", true)
+        }
         if ("$method $path" != "POST /command") return if (path == "/state") state() else JSONObject().put("ok", true).put("demo", true)
         val p = body?.optJSONObject("params") ?: JSONObject()
         val list = p.optJSONArray("bands")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
@@ -67,8 +96,18 @@ class DemoTransport : Transport {
         if (body?.optString("type") == "tap") {
             action = "tap"
             val x = body.optDouble("nx")
-            if (body.optDouble("ny") > 0.7) on = !on else if (x < 0.33) weight = (weight - 5).coerceAtLeast(5.0) else if (x > 0.67) weight = (weight + 5).coerceAtMost(220.0)
+            val y = body.optDouble("ny")
+            if (x in 0.31..0.69 && y in 0.74..0.93) on = !on
+            else if (!on && y in 0.28..0.66) {
+                val sign = if (x < 0.33) -1 else if (x > 0.67) 1 else 0
+                if (mode == "rowing") level = (level + sign).coerceIn(1, 20)
+                else if (mode != "pilates") weight = (weight + 5 * sign).coerceIn(5.0, 220.0)
+            }
         }
+        if (on && action in setOf("add_weight", "remove_weight", "set_weight", "change_weight", "set_extra_weight",
+                "set_mode", "set_assistance", "set_barbell", "set_dumbbell", "add_band", "remove_band", "set_bands",
+                "remove_all_bands", "add_levels", "remove_levels"))
+            return reply(action, false, "weight_is_on", "Turn the weight off before changing this setting.")
         when (action) {
             "turn_on" -> on = true
             "turn_off" -> on = false
@@ -100,22 +139,31 @@ class DemoTransport : Transport {
         val lifting = mode == "free_lift" || mode == "guided"
         val hasExtra = lifting && (resistance == "chain" || resistance == "eccentric")
         fun n(v: Any?) = v ?: JSONObject.NULL
-        return JSONObject().put("mode", mode).put("weight_on", on).put("weight_value", n(if (lifting) weight else null))
+        return JSONObject().put("page", if (mode == "guided") "workout" else "lift").put("mode", mode).put("weight_on", on).put("weight_value", n(if (lifting) weight else null))
             .put("extra_weight_value", n(if (hasExtra) extra else null)).put("unit", "lbs").put("implement", implement)
             .put("resistance_mode", resistance).put("assistance", assistance).put("rowing_level", n(if (mode == "rowing") level else null))
             .put("pilates_bands", JSONArray(bands)).put("exercise_name", if (lifting) "Barbell Bench Press" else JSONObject.NULL)
-            .put("active_note", if (lifting) "Demo note: elbows in, slow on the way down" else "").put("controller_ready", true)
+            .put("active_note", if (lifting) "Keep elbows in and lower slowly." else "").put("controller_ready", true)
     }
 }
 
 /**
- * Sends each request over the first link that works. With a backup allowed, a dropped link costs one
- * short retry; the command id lets the helper ignore the copy if the first try did arrive.
+ * Use an available backup only when a write could not have reached the machine.
+ * An ambiguous write or timeout ends the request, even with a command id.
  */
 class LinkRouter(private val wifi: Transport, private val bluetooth: Transport, private val demo: Transport) {
     /** "wifi", "bluetooth" or "hybrid". Bluetooth mode still falls back to Wi-Fi when it is set up. */
     @Volatile var mode = "hybrid"
     @Volatile var demoMode = false
+    @Volatile private var closed = false
+
+    fun close() {
+        closed = true
+        active = null
+        preferred = null
+        bluetooth.close()
+        wifi.close()
+    }
     /** Name of the link that answered last, or null when nothing does. */
     @Volatile var active: String? = null
         private set
@@ -133,29 +181,50 @@ class LinkRouter(private val wifi: Transport, private val bluetooth: Transport, 
         return if (mode == "hybrid" && p != null && p in base) listOf(p) + (base - p) else base
     }
 
-    fun request(method: String, path: String, body: JSONObject? = null, timeoutMs: Int = 6000): JSONObject {
+    fun request(method: String, path: String, body: JSONObject? = null, timeoutMs: Int = 6000, current: () -> Boolean = { true }): JSONObject {
         var last: IOException? = null
+        var setupIssue: IOException? = null
+        val wasDemo = demoMode
+        val valid = { !closed && wasDemo == demoMode && current() }
+        checkCurrent(valid)
         val links = order()
         for (t in links) {
+            checkCurrent(valid)
             try {
-                return t.request(method, path, body, timeoutMs).also { active = t.name; preferred = t }
+                return t.request(method, path, body, timeoutMs, valid).also {
+                    checkCurrent(valid)
+                    active = t.name
+                    preferred = t
+                }
             } catch (e: IOException) {
+                if (e is UncertainDelivery || e is SocketTimeoutException && method != "GET") throw e
+                if (e.message?.startsWith("Update Open GM Helper") == true || e.message?.startsWith("Pair the Gym Monster") == true)
+                    setupIssue = e
                 last = e
+            } catch (e: SecurityException) {
+                last = IOException("Allow nearby devices or choose Wi-Fi.", e)
             }
         }
         active = null
+        setupIssue?.let { throw it }
         if (links.size > 1) throw IOException("The Gym Monster did not answer over ${links.joinToString(" or ") { it.name }}.")
         throw last ?: IOException("Not connected to a Gym Monster.")
     }
 
-    fun command(action: String, params: Map<String, Any> = emptyMap()): JSONObject = request("POST", "/command",
+    fun command(action: String, params: Map<String, Any> = emptyMap(), current: () -> Boolean = { true }): JSONObject = request("POST", "/command",
         JSONObject().put("action", action).put("params", JSONObject(params.mapValues { (_, v) -> if (v is List<*>) JSONArray(v) else v }))
-            .put("command_id", UUID.randomUUID().toString()), 45_000)
+            .put("command_id", UUID.randomUUID().toString()), 45_000, current)
 
-    fun tap(nx: Double, ny: Double): JSONObject = request("POST", "/command",
-        JSONObject().put("type", "tap").put("nx", nx).put("ny", ny).put("command_id", UUID.randomUUID().toString()))
+    fun tap(nx: Double, ny: Double, current: () -> Boolean = { true }): JSONObject = request("POST", "/command",
+        JSONObject().put("type", "tap").put("nx", nx).put("ny", ny).put("command_id", UUID.randomUUID().toString()), current = current)
 
     fun state(): JSONObject = request("GET", "/state", null, 3000)
+
+    fun stream(path: String): StreamEndpoint? {
+        if (wifi !is WifiTransport || !wifi.available() || closed || demoMode) return null
+        return wifi.stream(path) { !closed && !demoMode }
+    }
+
 }
 
 /** Turns a helper reply into one short line. */
@@ -172,26 +241,40 @@ fun describeReply(action: String, r: JSONObject): String {
         "nearest" -> "$name: closest is $detail"
         "already" -> "$name: already set" + if (detail.isEmpty()) "" else " ($detail)"
         "counting_down" -> "$name: releasing…"
-        else -> if (r.isNull("confirmed") && detail.isEmpty()) "$name sent" else name + if (detail.isEmpty()) " done" else ": $detail"
+        else -> if (!r.optBoolean("confirmed") && detail.isEmpty()) "$name sent. Check the machine." else name + if (detail.isEmpty()) " done" else ": $detail"
     }
 }
 
 /** One request to Open Manager. Never on the main thread. */
-fun managerCall(method: String, url: String, body: JSONObject?, token: String): JSONObject {
-    val conn = URL(url).openConnection() as HttpURLConnection
+fun managerCall(method: String, url: String, body: JSONObject?, token: String, pin: String, current: () -> Boolean = { true }): JSONObject {
+    if (!AddressPolicy.request(url)) throw IOException("Use the HTTPS address from Open Manager.")
+    if (token.isNotEmpty() && !AddressPolicy.secret(token)) throw IOException("Check your Open Manager token.")
+    checkCurrent(current)
+    val conn = SecureTransport.https(url, pin)
+    // The subscribed provider can take up to a minute to produce a draft.
+    if (url.endsWith("/api/v1/workout-builder/draft")) conn.readTimeout = 75_000
+    var consumed = false
     try {
+        checkCurrent(current)
         conn.requestMethod = method
-        conn.connectTimeout = 4000
-        conn.readTimeout = 60_000
         if (token.isNotEmpty()) conn.setRequestProperty("Authorization", "Bearer $token")
         if (body != null) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
-            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val bytes = body.toString().toByteArray()
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.connect()
+            checkCurrent(current)
+            conn.outputStream.use { checkCurrent(current); it.write(bytes) }
         }
         val ok = conn.responseCode in 200..299
+        if (conn.responseCode in 300..399) throw IOException("Open Manager redirected this request. Enter the final address in Connection.")
+        if (conn.responseCode in listOf(401, 403)) throw IOException("Check the Open Manager token and its permissions in Access.")
         val text = (if (ok) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-        val o = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+        consumed = true
+        val o = runCatching { JSONObject(text) }.getOrNull() ?: throw IOException("Open Manager did not return data. Check the address.")
         return if (ok || o.has("error")) o else o.put("error", "Open Manager answered ${conn.responseCode}.")
-    } finally { conn.disconnect() }
+    } catch (_: javax.net.ssl.SSLException) {
+        throw IOException("Could not verify Open Manager. Check the HTTPS address or pair again to trust the new certificate.")
+    } finally { if (!consumed) conn.disconnect() }
 }

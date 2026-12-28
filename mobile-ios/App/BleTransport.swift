@@ -5,7 +5,8 @@ import OpenGMVoiceCore
 #endif
 
 /// Talks to the helper's Bluetooth service, with no Wi-Fi and no dongle. See LinkProtocol for the format.
-final class BleTransport: NSObject, Transport, CBCentralManagerDelegate, CBPeripheralDelegate {
+// Mutable connection state and all Core Bluetooth callbacks are confined to the serial queue.
+final class BleTransport: NSObject, Transport, CBCentralManagerDelegate, CBPeripheralDelegate, @unchecked Sendable {
     let name = "Bluetooth"
     private let token: () -> String
     private let enabled: () -> Bool
@@ -18,6 +19,8 @@ final class BleTransport: NSObject, Transport, CBCentralManagerDelegate, CBPerip
     private var nextId = 0
     private var inbox = LinkProtocol.Assembler()
     private var waits: [String: (Result<Void, Error>) -> Void] = [:]
+    private var stepIDs: [String: UUID] = [:]
+    private var retired = false
     private var replies: [Int: (Result<[String: Any], Error>) -> Void] = [:]
     private var outgoing: [Data] = []
     private var retryAt = Date.distantPast
@@ -31,14 +34,29 @@ final class BleTransport: NSObject, Transport, CBCentralManagerDelegate, CBPerip
         return CBCentralManager.authorization != .denied && CBCentralManager.authorization != .restricted
     }
 
-    func close() { queue.async { self.drop(LinkError("Bluetooth closed")) } }
+    func close() {
+        queue.async {
+            self.retired = true
+            self.central?.stopScan()
+            self.connecting?.cancel()
+            self.drop(LinkError("Bluetooth closed"))
+            self.central?.delegate = nil
+        }
+    }
 
     func request(_ method: String, _ path: String, body: [String: Any]?, timeout: TimeInterval) async throws -> [String: Any] {
+        let began = ContinuousClock.now
         try await connected()
+        try Task.checkCancellation()
+        let action = body?["action"] as? String
+        if method == "POST", path == "/command", action != "turn_off", action != "cancel_command",
+           began.duration(to: .now) >= .seconds(5) {
+            throw LinkError("Command expired while connecting. Check the machine first.")
+        }
         let text = try body.map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) } ?? ""
         return try await withCheckedThrowingContinuation { (c: CheckedContinuation<[String: Any], Error>) in
             queue.async {
-                guard let p = self.peripheral, !self.nonce.isEmpty else { return c.resume(throwing: LinkError("Bluetooth dropped")) }
+                guard !self.retired, let p = self.peripheral, !self.nonce.isEmpty else { return c.resume(throwing: LinkError("Bluetooth dropped")) }
                 self.nextId += 1
                 let id = self.nextId
                 self.replies[id] = { c.resume(with: $0) }
@@ -61,10 +79,11 @@ final class BleTransport: NSObject, Transport, CBCentralManagerDelegate, CBPerip
     }
 
     private func drop(_ error: Error) {
-        if let p = peripheral { central?.cancelPeripheralConnection(p) }
-        peripheral = nil; nonce = ""; nextId = 0; outgoing = []; characteristics = [:]; inbox = LinkProtocol.Assembler()
+        if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
+        // Ids are never reused. An old reply deadline cannot cancel a new command after reconnect.
+        peripheral = nil; nonce = ""; outgoing = []; characteristics = [:]; inbox = LinkProtocol.Assembler()
         let w = waits, r = replies
-        waits = [:]; replies = [:]
+        waits = [:]; stepIDs = [:]; replies = [:]
         w.values.forEach { $0(.failure(error)) }
         r.values.forEach { $0(.failure(error)) }
     }
@@ -73,6 +92,7 @@ final class BleTransport: NSObject, Transport, CBCentralManagerDelegate, CBPerip
 
     private func connected() async throws {
         let task: Task<Void, Error> = queue.sync {
+            if retired { return Task { throw CancellationError() } }
             if let t = connecting { return t }
             if peripheral != nil, !nonce.isEmpty { return Task {} }
             let t = Task { try await self.connect() }
@@ -86,14 +106,20 @@ final class BleTransport: NSObject, Transport, CBCentralManagerDelegate, CBPerip
     private func step(_ key: String, _ seconds: Double, _ what: String, _ start: @escaping () -> Void) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             queue.async {
+                guard !self.retired else { return c.resume(throwing: CancellationError()) }
+                let id = UUID()
+                self.stepIDs[key] = id
                 self.waits[key] = { c.resume(with: $0) }
-                self.queue.asyncAfter(deadline: .now() + seconds) { self.done(key, LinkError(what)) }
+                self.queue.asyncAfter(deadline: .now() + seconds) {
+                    if self.stepIDs[key] == id { self.done(key, LinkError(what)) }
+                }
                 start()
             }
         }
     }
 
     private func done(_ key: String, _ error: Error? = nil) {
+        stepIDs[key] = nil
         waits.removeValue(forKey: key)?(error.map { .failure($0) } ?? .success(()))
     }
 
@@ -111,13 +137,15 @@ final class BleTransport: NSObject, Transport, CBCentralManagerDelegate, CBPerip
             try await step("connected", 8, "Bluetooth connection failed") { if let p = self.peripheral { self.central?.connect(p) } }
             try await step("services", 8, "Bluetooth: no answer") { self.peripheral?.discoverServices([service]) }
             try await step("characteristics", 8, "Bluetooth: no answer") {
-                guard let s = self.peripheral?.services?.first else { return self.done("characteristics", LinkError("Open GM Helper not found")) }
+                guard let s = self.peripheral?.services?.first(where: { $0.uuid == service }) else {
+                    return self.done("characteristics", LinkError("Update Open GM Helper for secure Bluetooth."))
+                }
                 self.peripheral?.discoverCharacteristics(nil, for: s)
             }
-            try await step("subscribed", 4, "Bluetooth: could not subscribe") {
+            try await step("subscribed", 30, "Check the Bluetooth pairing prompts and update Open GM Helper.") {
                 if let c = self.characteristics[CBUUID(string: LinkProtocol.response)] { self.peripheral?.setNotifyValue(true, for: c) }
             }
-            try await step("nonce", 4, "Bluetooth: handshake failed") {
+            try await step("nonce", 20, "Check the Bluetooth pairing prompts on both devices.") {
                 if let c = self.characteristics[CBUUID(string: LinkProtocol.nonce)] { self.peripheral?.readValue(for: c) }
             }
         } catch {
@@ -138,21 +166,25 @@ final class BleTransport: NSObject, Transport, CBCentralManagerDelegate, CBPerip
         p.delegate = self
         done("found")
     }
-    func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) { done("connected") }
-    func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) { done("connected", LinkError("Bluetooth connection failed")) }
+    func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) { if p === peripheral { done("connected") } }
+    func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) { if p === peripheral { done("connected", LinkError("Bluetooth connection failed")) } }
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) { if p === peripheral { peripheral = nil; drop(LinkError("Bluetooth dropped")) } }
-    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) { done("services", error) }
+    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) { if p === peripheral { done("services", error) } }
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
+        guard p === peripheral, s.uuid == CBUUID(string: LinkProtocol.service) else { return }
         for c in s.characteristics ?? [] { characteristics[c.uuid] = c }
         done("characteristics", error)
     }
-    func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) { done("subscribed", error) }
+    func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) { if p === peripheral { done("subscribed", error) } }
     func peripheral(_ p: CBPeripheral, didWriteValueFor c: CBCharacteristic, error: Error?) {
+        guard p === peripheral else { return }
         if let error { return drop(error) }
         if !outgoing.isEmpty { outgoing.removeFirst() }
         writeNext()
     }
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        guard p === peripheral else { return }
+        if let error { drop(error); return }
         guard let v = c.value else { return }
         if c.uuid == CBUUID(string: LinkProtocol.nonce) {
             nonce = String(decoding: v, as: UTF8.self)

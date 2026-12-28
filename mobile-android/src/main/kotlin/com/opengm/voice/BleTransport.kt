@@ -34,6 +34,7 @@ class BleTransport(private val context: Context, private val token: () -> String
     private val writeLock = Any()
     @Volatile private var link: Link? = null
     @Volatile private var retryAt = 0L
+    @Volatile private var closed = false
 
     private inner class Link(val gatt: BluetoothGatt) {
         lateinit var request: BluetoothGattCharacteristic
@@ -47,19 +48,34 @@ class BleTransport(private val context: Context, private val token: () -> String
     private val waiting = ConcurrentHashMap<Long, LinkedBlockingQueue<JSONObject>>()
     private val inbox = LinkProtocol.Assembler()
 
-    override fun available() = adapter?.isEnabled == true && permitted(context) && token().isNotEmpty()
+    override fun available() = !closed && token().isNotEmpty() && permitted(context) &&
+        runCatching { adapter?.isEnabled == true }.getOrDefault(false)
 
-    fun close() { link?.gatt?.close(); link = null }
+    override fun close() {
+        closed = true
+        runCatching { link?.gatt?.close() }
+        link = null
+        events.offer(Event("lost", false))
+        waiting.values.forEach { it.offer(JSONObject().put("status", 499)) }
+    }
 
-    override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int): JSONObject {
-        val l = synchronized(connectLock) { link ?: connect() }
+    override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int, current: () -> Boolean): JSONObject {
+        val l = synchronized(connectLock) {
+            if (closed || !current()) throw IOException("Bluetooth request cancelled.")
+            link ?: connect()
+        }
+        if (l.gatt.device.bondState != BluetoothDevice.BOND_BONDED) throw drop(l, PAIR)
         val id = l.ids.incrementAndGet()
         val box = LinkedBlockingQueue<JSONObject>()
         waiting[id] = box
+        var sent = false
         try {
             synchronized(writeLock) {
                 val message = LinkProtocol.request(token(), l.nonce, id, method, path, body?.toString().orEmpty())
                 for (packet in LinkProtocol.split(message, l.mtu - 3)) {
+                    if (closed || !current() || l !== link) throw drop(l, "Bluetooth request cancelled.")
+                    if (l.gatt.device.bondState != BluetoothDevice.BOND_BONDED) throw drop(l, PAIR)
+                    sent = true
                     write(l, packet)
                     if (!await("write", 3000).ok) throw drop(l, "Bluetooth write failed")
                 }
@@ -68,6 +84,9 @@ class BleTransport(private val context: Context, private val token: () -> String
             val out = reply.optJSONObject("body") ?: JSONObject()
             val status = reply.optInt("status")
             return if (status < 400) out else out.put("ok", false).put("http_status", status)
+        } catch (error: IOException) {
+            if (sent && method != "GET") throw UncertainDelivery(error)
+            throw error
         } finally {
             waiting.remove(id)
         }
@@ -91,6 +110,8 @@ class BleTransport(private val context: Context, private val token: () -> String
     private fun connect(): Link {
         if (System.currentTimeMillis() < retryAt) throw IOException("Gym Monster not in Bluetooth range")
         val device = scan() ?: run { retryAt = System.currentTimeMillis() + 5000; throw IOException("Gym Monster not found over Bluetooth") }
+        if (closed) throw IOException("Bluetooth request cancelled.")
+        if (device.bondState != BluetoothDevice.BOND_BONDED) throw IOException(PAIR)
         events.clear()
         val gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE) ?: throw IOException("Bluetooth connection failed")
         val l = Link(gatt)
@@ -101,17 +122,21 @@ class BleTransport(private val context: Context, private val token: () -> String
         need(gatt.discoverServices() && await("services", 8000).ok, "reading services")
         val service = gatt.getService(LinkProtocol.SERVICE)
         need(service != null, "finding the helper")
-        l.request = service!!.getCharacteristic(LinkProtocol.REQUEST)
-        val response = service.getCharacteristic(LinkProtocol.RESPONSE)
-        gatt.setCharacteristicNotification(response, true)
-        val config = response.getDescriptor(LinkProtocol.CLIENT_CONFIG)
+        l.request = service!!.getCharacteristic(LinkProtocol.REQUEST) ?: throw drop(l, "Missing request channel")
+        val response = service.getCharacteristic(LinkProtocol.RESPONSE) ?: throw drop(l, "Missing response channel")
+        if (gatt.device.bondState != BluetoothDevice.BOND_BONDED) throw drop(l, PAIR)
+        need(gatt.setCharacteristicNotification(response, true), "enabling notifications")
+        val config = response.getDescriptor(LinkProtocol.CLIENT_CONFIG) ?: throw drop(l, "Missing notifications")
         if (Build.VERSION.SDK_INT >= 33) gatt.writeDescriptor(config, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
         else @Suppress("DEPRECATION") { config.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE; gatt.writeDescriptor(config) }
         need(await("descriptor", 4000).ok, "subscribing")
-        need(gatt.readCharacteristic(service.getCharacteristic(LinkProtocol.NONCE)), "handshake")
+        val nonce = service.getCharacteristic(LinkProtocol.NONCE) ?: throw drop(l, "Missing pairing channel")
+        if (gatt.device.bondState != BluetoothDevice.BOND_BONDED) throw drop(l, PAIR)
+        need(gatt.readCharacteristic(nonce), "handshake")
         l.nonce = await("read", 4000).value?.let { String(it) }.orEmpty()
         need(l.nonce.isNotEmpty(), "handshake")
         link = l
+        if (closed) throw drop(l, "Bluetooth request cancelled.")
         return l
     }
 
@@ -123,10 +148,20 @@ class BleTransport(private val context: Context, private val token: () -> String
     private fun scan(): BluetoothDevice? {
         val scanner = adapter?.bluetoothLeScanner ?: return null
         val found = LinkedBlockingQueue<BluetoothDevice>()
-        val cb = object : ScanCallback() { override fun onScanResult(type: Int, r: ScanResult) { found.offer(r.device) } }
+        val unpaired = java.util.concurrent.atomic.AtomicBoolean()
+        val cb = object : ScanCallback() {
+            override fun onScanResult(type: Int, r: ScanResult) {
+                if (runCatching { r.device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)) found.offer(r.device)
+                else unpaired.set(true)
+            }
+        }
         scanner.startScan(listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(LinkProtocol.SERVICE)).build()),
             ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
-        try { return found.poll(6, TimeUnit.SECONDS) } finally { runCatching { scanner.stopScan(cb) } }
+        try {
+            val match = found.poll(6, TimeUnit.SECONDS)
+            if (match == null && unpaired.get()) throw IOException(PAIR)
+            return match
+        } finally { runCatching { scanner.stopScan(cb) } }
     }
 
     private val callback = object : BluetoothGattCallback() {
@@ -135,7 +170,7 @@ class BleTransport(private val context: Context, private val token: () -> String
             else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                 events.offer(Event("lost", false))
                 if (link?.gatt === g) link = null
-                g.close()
+                runCatching { g.close() }
             }
         }
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { events.offer(Event("mtu", status == 0, if (status == 0) "$mtu".toByteArray() else null)) }
@@ -161,6 +196,7 @@ class BleTransport(private val context: Context, private val token: () -> String
     }
 
     companion object {
+        const val PAIR = "Pair the Gym Monster in Android Bluetooth settings first, then return here."
         val PERMISSIONS = if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         fun permitted(c: Context) = PERMISSIONS.all { c.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }

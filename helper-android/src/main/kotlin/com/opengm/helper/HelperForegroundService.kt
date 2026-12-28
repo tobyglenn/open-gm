@@ -31,10 +31,12 @@ class HelperForegroundService : Service() {
         HelperState.addListener(stateListener)
         overlays.render(HelperState.toJson())
         server = LocalHttpServer(api)
+        activeServer = server
         server.start { serverProblem = it }
         ble = BleLink(this, api)
         ble.start()
         shortcutWatch = ScreenControl.watchShortcut(this)
+        WirelessDebugging.resume(this)
         running = true
     }
 
@@ -64,6 +66,7 @@ class HelperForegroundService : Service() {
         running = false
         HelperState.removeListener(stateListener)
         shortcutWatch?.let { contentResolver.unregisterContentObserver(it) }
+        activeServer = null
         server.stop()
         ble.stop()
         overlays.detach()
@@ -85,6 +88,8 @@ class HelperForegroundService : Service() {
     }
 
     companion object {
+        @Volatile private var activeServer: LocalHttpServer? = null
+        fun closeOriginalConnections() { activeServer?.closeOriginalConnections() }
         const val EXTRA_TOKEN = "pairing_token"
         const val EXTRA_GRANT = "capture_grant"
         private const val CHANNEL = "opengm_helper"

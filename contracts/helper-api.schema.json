@@ -1,8 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Open GM Helper API Wire Protocol",
-  "version": "1.1.0",
+  "version": "1.4.3",
+  "encrypted_default": false,
   "default_port": 8765,
+  "discovery": "Unauthenticated HTTP GET /opengm-tls on the configured port. Verify the signed TLS port and certificate pin as specified in docs/PROTOCOL.md.",
+  "tls_port": 8766,
+  "bluetooth_service": "8f0e6a20-6d1c-4c1b-9b1e-0f6a4f50474d",
   "auth_header": "X-GM-Token",
   "endpoints": {
     "GET /health": "Unauthenticated liveness probe returning app version, Android SDK, Speediance package version, and capability flags.",
@@ -18,6 +22,8 @@
     "PUT /exercise-context": "What the cards show per exercise: {exercises: {name: {accessories, cable_position, bench_angle, last_sets, best, weight_trend, volume_trend, unit}}}.",
     "GET /overlays": "Current overlay settings.",
     "GET /auto-extra-weight": "Current Auto Extra Weight settings.",
+    "GET /debugging": "Whether the helper may switch Android's Wireless debugging on, and whether it is on: {available, on}. Helper 1.4.2 and later; /health then also reports the capability remote_care.",
+    "POST /debugging": "{enabled: true or false}. Opens Wireless debugging for the paired computer, so it can update the helper or start touch control. Closes again on false or after 3 minutes, unless it was already on.",
     "GET /selectors": "Where the helper looks for each control on the Speediance screen.",
     "PUT /selectors": "Change them.",
     "DELETE /selectors": "Back to the built-in ones.",
@@ -169,11 +175,15 @@
       "controller_ready": {
         "type": "boolean",
         "description": "False until screen control is turned on in Open GM Helper."
+      },
+      "touch_ready": {
+        "type": "boolean",
+        "description": "False while touch control is off, as after every restart of the Gym Monster. The weight can still be read and turned on or off; other settings cannot be changed. Older helpers leave it out."
       }
     },
     "description": "A field the helper cannot read from the screen is null, never a made-up value."
   },
-  "auth_note": "The token goes in the header. Only the three streams (/ws, /mirror.mjpeg, /audio.pcm) also accept ?token=.",
+  "auth_note": "Original mode uses HTTP on the configured private network port. Encrypted mode uses pinned HTTPS on the next port, including streams, with no fallback. Use X-GM-Token except for GET /health. No credentials in URLs. Bluetooth requires encrypted GATT.",
   "command_reply": {
     "type": "object",
     "required": [

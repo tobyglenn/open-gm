@@ -14,6 +14,7 @@ let package = Package(
                 .product(name: "OpenGMVoiceCore", package: "mobile-ios")
             ],
             path: "Sources/OpenGMApp"
-        )
+        ),
+        .testTarget(name: "OpenGMAppTests", dependencies: ["OpenGMApp"], path: "Tests/OpenGMAppTests")
     ]
 )

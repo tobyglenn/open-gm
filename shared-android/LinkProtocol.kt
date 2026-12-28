@@ -16,7 +16,8 @@ import javax.crypto.spec.SecretKeySpec
  * never sent over the air and a captured request cannot be replayed.
  */
 object LinkProtocol {
-    val SERVICE: UUID = UUID.fromString("8f0e6a10-6d1c-4c1b-9b1e-0f6a4f50474d")
+    // The v2 service requires OS-level encrypted GATT. Never select the original plaintext service.
+    val SERVICE: UUID = UUID.fromString("8f0e6a20-6d1c-4c1b-9b1e-0f6a4f50474d")
     val NONCE: UUID = UUID.fromString("8f0e6a11-6d1c-4c1b-9b1e-0f6a4f50474d")
     val REQUEST: UUID = UUID.fromString("8f0e6a12-6d1c-4c1b-9b1e-0f6a4f50474d")
     val RESPONSE: UUID = UUID.fromString("8f0e6a13-6d1c-4c1b-9b1e-0f6a4f50474d")

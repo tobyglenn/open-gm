@@ -14,17 +14,29 @@
 		E90E6AA4D34CAD70FDA0B70A /* OpenGMVoiceApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCE47A4CB6FA0F7E98C6955E /* OpenGMVoiceApp.swift */; };
 		1C9E7F0C938CEC19A1EFCD33 /* PairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCFA5C68F6024412828BD7A4 /* PairingStore.swift */; };
 		B0237D7D59FFBF8341F9B9A6 /* Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4CD3F24723272371558AE55 /* Remote.swift */; };
+		EE263A0894DB504B0EF96B83 /* RemoteTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = D197D0FAA0D1069CED866F99 /* RemoteTab.swift */; };
 		5341F57D8ECEC6C48E866737 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2D254976853BD1CB38ED21 /* Shortcuts.swift */; };
+		7DA3112AFB0E697E1E716232 /* TrainingCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 487950217D96C8859C0831F1 /* TrainingCalendar.swift */; };
+		95E58AE6DE9ECFDB06E365D3 /* TrainingTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1240DF5AF48FF388F9351CBC /* TrainingTabs.swift */; };
+		8923B390A15C4AFA6053C39C /* WorkoutBuilderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB296710E9206F55F40DBA97 /* WorkoutBuilderView.swift */; };
+		D980C38983D7C81BDE53F905 /* WorkoutDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5ADF5313EB8C8CA2BAE46DD /* WorkoutDictation.swift */; };
 		38A95D8755EF9B87F25CF739 /* CommandParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47CC65E10321DF9B45896645 /* CommandParser.swift */; };
+		D9C22082866063E6431849B9 /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96CBE3A8D1BDC3C0CA6011A4 /* Connection.swift */; };
 		DA73493ACA7ECDA1C4EAB0B7 /* FieldDebug.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D4FA9763016F5D9721E6367 /* FieldDebug.swift */; };
 		77BDE2A406E621AC584ECA0E /* HelperClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EBB51134C8090E3C8AA13F /* HelperClient.swift */; };
 		6A0EEB975900BAF02D1B423C /* Link.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDAAA6BD3F6BDC92FB0F18B5 /* Link.swift */; };
 		8D5A0ED1859415DDC642C774 /* LinkProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B0DCE4ED1FFCA59646DD103 /* LinkProtocol.swift */; };
+		6AB52521A00CBCB077772731 /* PinnedHTTPS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2448EF173E0F41DC8B190BAD /* PinnedHTTPS.swift */; };
+		5557C59374459F4A387D686E /* SampleTraining.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB2FE66CBB999C8EC5B05C8A /* SampleTraining.swift */; };
+		99723EB9CD07608509ABA7F2 /* TrainingMonth.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF9DA7128DBF2A2BFA1B64B6 /* TrainingMonth.swift */; };
 		5145EC5BE641B9E5FD5D392E /* VoiceGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF04EF65763525D5BDCBF173 /* VoiceGuard.swift */; };
+		0637A68B4A26835C34D6C7AA /* WorkoutBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55AD41C3864CE850258EE2F /* WorkoutBuilder.swift */; };
+		EF5FAF2BC39FF3D646B3EC5B /* WorkoutCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3E66AC9E1B9A99092BA4B92 /* WorkoutCommands.swift */; };
 		2036EDEFFA0095C4F675D052 /* voice-commands.json in Resources */ = {isa = PBXBuildFile; fileRef = 249DD5A68F774B2AB16D4172 /* voice-commands.json */; };
 		DB2D8A914D2DD55507F4E6B6 /* voiceprint-model.json in Resources */ = {isa = PBXBuildFile; fileRef = 053F667721D2AD7108DC75C4 /* voiceprint-model.json */; };
 		B70D2F1FAED795B3B7353E70 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4AF57FD163046E7C1831E244 /* Assets.xcassets */; };
 		5171A6DAC37C8806FA38B971 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FCFC02B1A0920740FF96F79C /* PrivacyInfo.xcprivacy */; };
+		3DB1CC1688982F23EE1E9451 /* AppUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3D0EC575BBFA7AE9F17C3B6; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,13 +49,24 @@
 		FCE47A4CB6FA0F7E98C6955E /* OpenGMVoiceApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/OpenGMVoiceApp.swift"; sourceTree = "<group>"; };
 		FCFA5C68F6024412828BD7A4 /* PairingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/PairingStore.swift"; sourceTree = "<group>"; };
 		F4CD3F24723272371558AE55 /* Remote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Remote.swift"; sourceTree = "<group>"; };
+		D197D0FAA0D1069CED866F99 /* RemoteTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/RemoteTab.swift"; sourceTree = "<group>"; };
 		1A2D254976853BD1CB38ED21 /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Shortcuts.swift"; sourceTree = "<group>"; };
+		487950217D96C8859C0831F1 /* TrainingCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/TrainingCalendar.swift"; sourceTree = "<group>"; };
+		1240DF5AF48FF388F9351CBC /* TrainingTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/TrainingTabs.swift"; sourceTree = "<group>"; };
+		FB296710E9206F55F40DBA97 /* WorkoutBuilderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/WorkoutBuilderView.swift"; sourceTree = "<group>"; };
+		C5ADF5313EB8C8CA2BAE46DD /* WorkoutDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/WorkoutDictation.swift"; sourceTree = "<group>"; };
 		47CC65E10321DF9B45896645 /* CommandParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/CommandParser.swift"; sourceTree = "<group>"; };
+		96CBE3A8D1BDC3C0CA6011A4 /* Connection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/Connection.swift"; sourceTree = "<group>"; };
 		6D4FA9763016F5D9721E6367 /* FieldDebug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/FieldDebug.swift"; sourceTree = "<group>"; };
 		D5EBB51134C8090E3C8AA13F /* HelperClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/HelperClient.swift"; sourceTree = "<group>"; };
 		EDAAA6BD3F6BDC92FB0F18B5 /* Link.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/Link.swift"; sourceTree = "<group>"; };
 		9B0DCE4ED1FFCA59646DD103 /* LinkProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/LinkProtocol.swift"; sourceTree = "<group>"; };
+		2448EF173E0F41DC8B190BAD /* PinnedHTTPS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/PinnedHTTPS.swift"; sourceTree = "<group>"; };
+		AB2FE66CBB999C8EC5B05C8A /* SampleTraining.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/SampleTraining.swift"; sourceTree = "<group>"; };
+		FF9DA7128DBF2A2BFA1B64B6 /* TrainingMonth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/TrainingMonth.swift"; sourceTree = "<group>"; };
 		BF04EF65763525D5BDCBF173 /* VoiceGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/VoiceGuard.swift"; sourceTree = "<group>"; };
+		A55AD41C3864CE850258EE2F /* WorkoutBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/WorkoutBuilder.swift"; sourceTree = "<group>"; };
+		C3E66AC9E1B9A99092BA4B92 /* WorkoutCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/OpenGMVoiceCore/WorkoutCommands.swift"; sourceTree = "<group>"; };
 		249DD5A68F774B2AB16D4172 /* voice-commands.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "App/voice-commands.json"; sourceTree = "<group>"; };
 		053F667721D2AD7108DC75C4 /* voiceprint-model.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "App/voiceprint-model.json"; sourceTree = "<group>"; };
 		4AF57FD163046E7C1831E244 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "App/Assets.xcassets"; sourceTree = "<group>"; };
@@ -51,6 +74,8 @@
 		D0F98F4159EFDA9A0679BAF3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "App/Info.plist"; sourceTree = "<group>"; };
 		66A8A885C037D0B8ECF30216 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Signing.xcconfig"; sourceTree = "<group>"; };
 		845F65209D19F1E91A3C573D /* OpenGMVoice.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenGMVoice.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D3D0EC575BBFA7AE9F17C3B6 /* AppUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UITests/AppUITests.swift"; sourceTree = "<group>"; };
+		FA2956E23010D38E64EEA357 /* OpenGMVoiceUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenGMVoiceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -75,19 +100,31 @@
 				FCE47A4CB6FA0F7E98C6955E /* OpenGMVoiceApp.swift */,
 				FCFA5C68F6024412828BD7A4 /* PairingStore.swift */,
 				F4CD3F24723272371558AE55 /* Remote.swift */,
+				D197D0FAA0D1069CED866F99 /* RemoteTab.swift */,
 				1A2D254976853BD1CB38ED21 /* Shortcuts.swift */,
+				487950217D96C8859C0831F1 /* TrainingCalendar.swift */,
+				1240DF5AF48FF388F9351CBC /* TrainingTabs.swift */,
+				FB296710E9206F55F40DBA97 /* WorkoutBuilderView.swift */,
+				C5ADF5313EB8C8CA2BAE46DD /* WorkoutDictation.swift */,
 				47CC65E10321DF9B45896645 /* CommandParser.swift */,
+				96CBE3A8D1BDC3C0CA6011A4 /* Connection.swift */,
 				6D4FA9763016F5D9721E6367 /* FieldDebug.swift */,
 				D5EBB51134C8090E3C8AA13F /* HelperClient.swift */,
 				EDAAA6BD3F6BDC92FB0F18B5 /* Link.swift */,
 				9B0DCE4ED1FFCA59646DD103 /* LinkProtocol.swift */,
+				2448EF173E0F41DC8B190BAD /* PinnedHTTPS.swift */,
+				AB2FE66CBB999C8EC5B05C8A /* SampleTraining.swift */,
+				FF9DA7128DBF2A2BFA1B64B6 /* TrainingMonth.swift */,
 				BF04EF65763525D5BDCBF173 /* VoiceGuard.swift */,
+				A55AD41C3864CE850258EE2F /* WorkoutBuilder.swift */,
+				C3E66AC9E1B9A99092BA4B92 /* WorkoutCommands.swift */,
 				249DD5A68F774B2AB16D4172 /* voice-commands.json */,
 				053F667721D2AD7108DC75C4 /* voiceprint-model.json */,
 				4AF57FD163046E7C1831E244 /* Assets.xcassets */,
 				FCFC02B1A0920740FF96F79C /* PrivacyInfo.xcprivacy */,
 				D0F98F4159EFDA9A0679BAF3 /* Info.plist */,
 				66A8A885C037D0B8ECF30216 /* Signing.xcconfig */,
+				D3D0EC575BBFA7AE9F17C3B6 /* AppUITests.swift */,
 				692092DE1C1C8624E142B71D /* Products */,
 			);
 			sourceTree = "<group>";
@@ -96,13 +133,33 @@
 			isa = PBXGroup;
 			children = (
 				845F65209D19F1E91A3C573D /* OpenGMVoice.app */,
+				FA2956E23010D38E64EEA357 /* OpenGMVoiceUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
+/* Begin PBXContainerItemProxy section */
+		3C8C83C24ADB5AB2E86D6647 = {isa = PBXContainerItemProxy; containerPortal = 98F54143AB4E86B28C3AFEE0; proxyType = 1; remoteGlobalIDString = 0E8A3AD980EC179856012B7E; remoteInfo = OpenGMVoice; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		5ED45B1DFECCAAA4DB003486 = {isa = PBXTargetDependency; target = 0E8A3AD980EC179856012B7E; targetProxy = 3C8C83C24ADB5AB2E86D6647; };
+/* End PBXTargetDependency section */
+
 /* Begin PBXNativeTarget section */
+		9CB84D0FD35593E620BC0C5F /* OpenGMVoiceUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EDEBE9D21B93B180BC32E3E3;
+			buildPhases = ( 7F006803FF9D993B95A62B4B, );
+			buildRules = ();
+			dependencies = ( 5ED45B1DFECCAAA4DB003486, );
+			name = OpenGMVoiceUITests;
+			productName = OpenGMVoiceUITests;
+			productReference = FA2956E23010D38E64EEA357;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		0E8A3AD980EC179856012B7E /* OpenGMVoice */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 3CC201F9AC800BDE2716E489;
@@ -123,7 +180,7 @@
 /* Begin PBXProject section */
 		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
 			isa = PBXProject;
-			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; };
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; TargetAttributes = { 9CB84D0FD35593E620BC0C5F = { TestTargetID = 0E8A3AD980EC179856012B7E; }; }; };
 			buildConfigurationList = 6351CA98AB1CD103101D32B1;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
@@ -133,7 +190,7 @@
 			productRefGroup = 692092DE1C1C8624E142B71D /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = ( 0E8A3AD980EC179856012B7E /* OpenGMVoice */, );
+			targets = ( 0E8A3AD980EC179856012B7E /* OpenGMVoice */, 9CB84D0FD35593E620BC0C5F /* OpenGMVoiceUITests */, );
 		};
 /* End PBXProject section */
 
@@ -152,6 +209,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		7F006803FF9D993B95A62B4B /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( 3DB1CC1688982F23EE1E9451, ); runOnlyForDeploymentPostprocessing = 0; };
 		9E199EDCB17B4C967EDEA5CE /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -165,19 +223,40 @@
 				E90E6AA4D34CAD70FDA0B70A /* OpenGMVoiceApp.swift in Sources */,
 				1C9E7F0C938CEC19A1EFCD33 /* PairingStore.swift in Sources */,
 				B0237D7D59FFBF8341F9B9A6 /* Remote.swift in Sources */,
+				EE263A0894DB504B0EF96B83 /* RemoteTab.swift in Sources */,
 				5341F57D8ECEC6C48E866737 /* Shortcuts.swift in Sources */,
+				7DA3112AFB0E697E1E716232 /* TrainingCalendar.swift in Sources */,
+				95E58AE6DE9ECFDB06E365D3 /* TrainingTabs.swift in Sources */,
+				8923B390A15C4AFA6053C39C /* WorkoutBuilderView.swift in Sources */,
+				D980C38983D7C81BDE53F905 /* WorkoutDictation.swift in Sources */,
 				38A95D8755EF9B87F25CF739 /* CommandParser.swift in Sources */,
+				D9C22082866063E6431849B9 /* Connection.swift in Sources */,
 				DA73493ACA7ECDA1C4EAB0B7 /* FieldDebug.swift in Sources */,
 				77BDE2A406E621AC584ECA0E /* HelperClient.swift in Sources */,
 				6A0EEB975900BAF02D1B423C /* Link.swift in Sources */,
 				8D5A0ED1859415DDC642C774 /* LinkProtocol.swift in Sources */,
+				6AB52521A00CBCB077772731 /* PinnedHTTPS.swift in Sources */,
+				5557C59374459F4A387D686E /* SampleTraining.swift in Sources */,
+				99723EB9CD07608509ABA7F2 /* TrainingMonth.swift in Sources */,
 				5145EC5BE641B9E5FD5D392E /* VoiceGuard.swift in Sources */,
+				0637A68B4A26835C34D6C7AA /* WorkoutBuilder.swift in Sources */,
+				EF5FAF2BC39FF3D646B3EC5B /* WorkoutCommands.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
+		5B83D9B47C1F34720D0BCD5E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.imobuild.opengmvoice.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = OpenGMVoice; };
+			name = Debug;
+		};
+		87232364D7FBD05680189961 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.imobuild.opengmvoice.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = OpenGMVoice; };
+			name = Release;
+		};
 		D43131BD72BF79AC522D27C7 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -237,6 +316,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		EDEBE9D21B93B180BC32E3E3 = { isa = XCConfigurationList; buildConfigurations = (5B83D9B47C1F34720D0BCD5E, 87232364D7FBD05680189961); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		6351CA98AB1CD103101D32B1 = { isa = XCConfigurationList; buildConfigurations = (D43131BD72BF79AC522D27C7, 5A2B4B5EAC7203B9C9353AF4); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		3CC201F9AC800BDE2716E489 = { isa = XCConfigurationList; buildConfigurations = (FDE08A6CBD13D03867AF19CA, BBF83C47F8ECB90E0265C975); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */

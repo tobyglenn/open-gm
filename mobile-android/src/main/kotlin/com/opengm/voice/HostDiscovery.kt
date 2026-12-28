@@ -9,24 +9,21 @@ import java.nio.charset.StandardCharsets
 data class DiscoveredHost(
     val id: String,
     val name: String,
-    val kind: String, // "opengm_mac" | "gm_adb_connect" | "gm_adb_pair"
+    val kind: String, // "opengm_mac"
     val address: String,
-    val helperPort: Int,
     val managerPort: Int,
-    val fingerprint: String
+    val managerPin: String
 )
 
 /**
- * Automatic mDNS/DNS-SD discovery for OpenGM Mac companions and Gym Monsters.
+ * On-demand mDNS/DNS-SD discovery for OpenGM Mac companions.
  * Ported from AniimoControl HostDiscovery.java with retry backoff.
  */
 @Suppress("DEPRECATION")
 class HostDiscovery(context: Context, private val main: Handler, private val onChanged: (List<DiscoveredHost>) -> Unit) {
     private val manager = context.getSystemService(NsdManager::class.java)
     private val services = listOf(
-        "_opengm._tcp." to "opengm_mac",
-        "_adb-tls-connect._tcp." to "gm_adb_connect",
-        "_adb-tls-pairing._tcp." to "gm_adb_pair"
+        "_opengm._tcp." to "opengm_mac"
     )
     private val listeners = mutableListOf<NsdManager.DiscoveryListener>()
     private val found = linkedMapOf<String, DiscoveredHost>()
@@ -76,6 +73,8 @@ class HostDiscovery(context: Context, private val main: Handler, private val onC
 
     fun stop() {
         active = false
+        found.clear()
+        onChanged(emptyList())
         pending.clear()
         available.clear()
         retries.clear()
@@ -109,18 +108,17 @@ class HostDiscovery(context: Context, private val main: Handler, private val onC
                                     }
                                 }, 600L shl attempts)
                             }
-                        } else if (active) {
+                        } else if (active && available[key] === info) {
                             retries.remove(key)
-                            val ipv4Attr = txt(resolved, "ipv4")
-                            val ip = ipv4Attr.ifEmpty { resolved.host?.hostAddress.orEmpty() }
-                            if (ip.matches(Regex("[0-9.]+")) && !ip.startsWith("127.")) {
+                            val ip = txt(resolved, "ipv4").ifEmpty { resolved.host?.hostAddress.orEmpty() }
+                            val port = txt(resolved, "manager_port").toIntOrNull()
+                            val pin = txt(resolved, "manager_pin")
+                            if (trustedAdvertisement(txt(resolved, "pairing"), ip, port, pin)) {
                                 val label = txt(resolved, "name").ifEmpty { resolved.serviceName }
-                                val mockPort = txt(resolved, "mock_port").toIntOrNull() ?: resolved.port.coerceAtLeast(1)
-                                val mgrPort = txt(resolved, "manager_port").toIntOrNull() ?: 5001
-                                val fp = txt(resolved, "fingerprint")
-                                found[key] = DiscoveredHost(key, label, kind, ip, mockPort, mgrPort, fp)
+                                    .filter { it.code >= 32 && it !in '\u202a'..'\u202e' }.take(64)
+                                found[key] = DiscoveredHost(key, label, kind, ip, port!!, pin)
                                 onChanged(hosts())
-                            }
+                            } else if (found.remove(key) != null) onChanged(hosts())
                         }
                         resolveNext()
                     }

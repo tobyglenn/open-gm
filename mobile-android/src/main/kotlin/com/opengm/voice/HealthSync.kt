@@ -40,22 +40,38 @@ object HealthSync {
 
     @TargetApi(34)
     private fun <T : Record> read(c: Context, type: Class<T>, from: Instant): List<T> {
-        val manager = c.getSystemService(HealthConnectManager::class.java) ?: return emptyList()
+        val permission = when (type) {
+            RestingHeartRateRecord::class.java -> "RESTING_HEART_RATE"
+            HeartRateVariabilityRmssdRecord::class.java -> "HEART_RATE_VARIABILITY"
+            WeightRecord::class.java -> "WEIGHT"
+            BodyFatRecord::class.java -> "BODY_FAT"
+            Vo2MaxRecord::class.java -> "VO2_MAX"
+            SleepSessionRecord::class.java -> "SLEEP"
+            StepsRecord::class.java -> "STEPS"
+            DistanceRecord::class.java -> "DISTANCE"
+            ActiveCaloriesBurnedRecord::class.java -> "ACTIVE_CALORIES_BURNED"
+            ExerciseSessionRecord::class.java -> "EXERCISE"
+            else -> return emptyList()
+        }
+        if (c.checkSelfPermission("android.permission.health.READ_$permission") != PackageManager.PERMISSION_GRANTED) return emptyList()
+        val manager = checkNotNull(c.getSystemService(HealthConnectManager::class.java))
         val out = ArrayList<T>()
         var page = -1L
+        val end = Instant.now()
         do {
             val request = ReadRecordsRequestUsingFilters.Builder(type)
-                .setTimeRangeFilter(TimeInstantRangeFilter.Builder().setStartTime(from).setEndTime(Instant.now()).build()).setPageSize(1000)
+                .setTimeRangeFilter(TimeInstantRangeFilter.Builder().setStartTime(from).setEndTime(end).build()).setPageSize(1000)
                 .apply { if (page != -1L) setPageToken(page) }.build()
             val f = CompletableFuture<ReadRecordsResponse<T>>()
             manager.readRecords(request, Runnable::run, object : OutcomeReceiver<ReadRecordsResponse<T>, android.health.connect.HealthConnectException> {
                 override fun onResult(r: ReadRecordsResponse<T>) { f.complete(r) }
                 override fun onError(e: android.health.connect.HealthConnectException) { f.completeExceptionally(e) }
             })
-            val r = try { f.get(20, TimeUnit.SECONDS) } catch (_: Exception) { return out }  // this type was not allowed; the others still sync
+            val r = f.get(20, TimeUnit.SECONDS)  // Aborted or incomplete reads must not look like successful imports.
             out += r.records
             page = r.nextPageToken
-        } while (page != -1L && out.size < 20_000)
+            check(page == -1L || out.size < 100_000) { "Health Connect returned too many records." }
+        } while (page != -1L)
         return out
     }
 

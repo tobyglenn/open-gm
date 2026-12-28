@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.0</string>
+	<string>1.4.1</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>4</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>
@@ -38,9 +38,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Open GM Voice uses your microphone for offline hands-free Gym Monster voice commands.</string>
+	<string>Open GM uses the microphone for hands-free commands and, when you choose, to dictate a workout request on this device.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Open GM only uses speech recognition that runs on your iPhone. Your voice is not sent to Apple or anyone else, and commands work without internet.</string>
+	<string>Open GM recognizes English commands and workout requests on this device. Audio stays here. You can review and approve sharing the workout request text.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Open GM Voice discovers and connects directly to your Gym Monster or OpenGM Mac app over Wi-Fi.</string>
 	<key>NSBonjourServices</key>
@@ -62,9 +62,9 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Open GM Voice controls your Gym Monster over Bluetooth when Wi-Fi is missing or drops.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Open GM Voice reads workouts, sleep, heart and body measurements to show your readiness and progress in Open Manager. It never writes to Apple Health.</string>
+	<string>Open GM reads the past 30 days of workouts, sleep, steps, distance, active calories, heart and body measurements to share with your selected Open Manager for readiness and progress. It never writes to Health.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Open GM Voice does not write to Apple Health.</string>
+	<string>Open GM uses read-only access and never writes to Apple Health.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

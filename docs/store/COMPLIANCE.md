@@ -1,71 +1,54 @@
-# Can each app go in a store?
+# Release and store review checklist
 
-Checked on 25 December 2026 against [Apple's review guidelines](https://developer.apple.com/app-store/review/guidelines/),
-[Apple's upload requirements](https://developer.apple.com/support/upcoming-requirements/) and
-[Google Play's target rules](https://support.google.com/googleplay/android-developer/answer/11926878). Only Apple and Google can approve an app.
+Reviewed December 26, 2026 for the 1.4.1 release work. These are local engineering findings. Store approval, the right to integrate with Speediance and production behavior remain unverified. Recheck the actual signed builds and both consoles at submission time.
 
-| App | Store | Answer |
-| --- | --- | --- |
-| iPhone and iPad | App Store | Packaged and signed, ready to upload |
-| Android phone | Google Play | To be signed again, then uploaded |
-| Mac | Mac App Store | No. The notarized download is ready and keeps every feature |
-| Gym Monster helper | None | Stays a download. It presses buttons in another app, which stores restrict, and is installed over Wi-Fi |
+## Distribution status
 
-## Speediance's permission
+| Product | Evidence and remaining work |
+|---|---|
+| Open GM Voice for iPhone and iPad | Release archive with development signing. The current App Store export requires restored Xcode account access or valid distribution signing. The prior 1.1.0 IPA is obsolete. No current IPA upload or TestFlight release. |
+| Open GM Voice for Android | Target API 36, minimum API 26. The development APK and unsigned Android App Bundle have been checked locally. Confirm an unused version code and sign the final bundle with the registered Play upload key. A sideload certificate cannot establish Play signing. |
+| Open GM Helper | Separate machine-side Android component. Local sideload build for controlled testing only. It uses screen control, overlays and optional capture. Do not include its permissions in the phone-store declaration. Review signing continuity and the right to distribute the helper. |
+| Mac | Direct Apple silicon distribution with Developer ID signing, timestamp and hardened runtime. The current build still needs notarization, stapling and Gatekeeper verification. The previous version's notarization does not apply. A Mac App Store submission would need a separate sandbox and installer review. |
+| Windows | Self-contained .NET 10 x64 package, unsigned. Run it natively on clean supported Windows systems, verify setup and upgrade behavior, and decide on signing and distribution. No Microsoft Store submission. |
 
-Apple's rule 5.2.2 says an app that uses another company's service must be allowed to, and must show proof if asked. Rule 5.2.1 covers using its
-names. Have Speediance's permission in writing, ready to attach to the review notes.
+Before distributing desktop bundles, verify redistribution rights and required notices for all included runtimes, Android Platform Tools, APKs and other dependencies. Confirm embedded Manager and helper versions match the tested source.
 
-Rule 4.2.3 says an app should work without another app installed. Real use needs the helper on the Gym Monster. Demo Mode helps, but
-rule 2.1 wants Apple to agree to a demo mode first, and wants it to show every feature.
+## Release gates for both phone apps
 
-## iPhone and iPad
+1. **Verify authorization.** This is an unofficial integration. Review Speediance's terms for the account service, machine control, screen content, names and assets. Obtain any required permission and keep evidence available. A disclaimer alone does not grant rights.
+2. **Test the real system safely.** Simulator and emulator results cover sample data and selected connection failures. A physical Android demo launch does not establish voice quality or hardware safety. Check hands-free speech, Voice Guard, contacts with the intended helper only, Bluetooth bonding, reconnects, background behavior, physical stops, failed or delayed responses, and voluntary Health imports with a controlled test account. Start with resistance off and the handles clear. Verify the machine's own stop first. Keep Health and Coach separate from live load control.
+3. **Recheck secure connections on hardware.** Manager access requires HTTPS. Machine Wi-Fi defaults to unencrypted HTTP. Do not claim encryption for all transfers. Resolve the handling of pairing codes, private notes, screen contents and audio under Apple and Google privacy, safety and secure-transmission rules before release. In encrypted mode the phone verifies the certificate descriptor before connecting over pinned HTTPS. The Swift and Kotlin tests cover certificate and pairing validation against local fixtures. Verify the packaged builds on the target network with fresh and previously saved pairings. Check machine commands, screens, audio, tokens, notes, Coach and voluntary Health transfer. Confirm legacy endpoints and redirects fail closed. Check Bluetooth bonding and encrypted characteristics on the machine, including pairing refusal and reconnection.
+4. **Review optional Claude processing.** The current Manager uses its built-in Coach unless a client explicitly requests Claude. The phone apps check that the Manager supports per-message consent and ask on each Claude send. Verify the disclosure, approval, cancellation and offline paths with the deployed Manager. Review the latest message, up to six earlier chat entries, saved preferences, injuries, notes and plan details for sensitive content. Exclude health-store records and derived health information from external AI requests. Check what a previous chat reply may disclose.
+5. **Publish accurate disclosures.** Replace any outdated public policy and guide with the versions matching the binaries before submission. Verify the policy is publicly accessible without sign-in, readable without editing, available in every intended region and reachable from the apps. Confirm a working private support or privacy contact and retention/deletion procedure. Do not use public issues for personal records.
+6. **Arrange review access.** Explain the separate machine helper, installation, possible reconnection after reboot and hardware limits. Offer sample screens and arrange whatever equipment, approved test account, support material or demo approval the reviewer requires. Do not claim Demo Mode reproduces live capture, voice accuracy, Bluetooth pairing, actual Apple Health or Health Connect imports, or external Coach processing.
 
-| Check | Result |
-| --- | --- |
-| Public APIs only | Pass. Only Apple frameworks, no private calls |
-| Built with a current Xcode and SDK | Pass. Xcode 27.3; Apple asks for 26 or later |
-| Privacy manifest | Fixed. `PrivacyInfo.xcprivacy` added |
-| Web address rule | Fixed. "Allow all addresses" removed; only the home network is exempt from HTTPS |
-| Icon without transparency | Fixed |
-| iPad can turn every way | Fixed |
-| Says which health data it reads and where it goes, before asking | Fixed |
-| Privacy policy inside the app | Fixed |
-| Background microphone | Runs only while Hot Mic is on. Explain it in the review notes |
-| Signed for the store | Pass. Version 1.1.0 signed with the App Store certificate, not uploaded |
-| Encryption question | Asked at upload. The app uses only Apple's built-in encryption; the account holder answers |
+## Privacy answers depend on the deployment
 
-## Android phone
+Determine who controls the receiving Manager and any services it calls. Document access, purposes, retention, deletion, backups and whether information is linked to an account. Include user-enabled paths. A collection exception on one store does not determine the other store's answers.
 
-| Check | Result |
-| --- | --- |
-| Target Android 16 (36) | Fixed, was 34. Checked in Demo Mode on Android 14 and 16 emulators and on a real phone with Android 17. Real speech is still to check |
-| App icon | Fixed. There was none |
-| Health Connect "why" page and privacy policy in the app | Fixed |
-| Microphone service type | Pass. "Voice commands" is an allowed use. Play asks for a short video |
-| No location use | Pass. Asked only on Android 11 and older, where Bluetooth needs it |
-| Release package | Ready. `mobile-android/build_bundle.sh` makes the `.aab`, checked with Google's bundletool |
-| Release key | Signing works with the account holder's upload key. 1.3.0 must be built and signed again after the latest changes |
-| Store pictures | Ready, in [google-play](google-play) |
-| New personal accounts | Play asks for 12 testers for 14 days before release, if the account was made after 13 November 2023 |
+| Flow | What to evaluate |
+|---|---|
+| In-app speech, Voice Guard and ordinary preferences | Ordinary recognition and enrolled speaker profiles remain on the device. Evaluate only transfers that actually leave the device, including optional sharing. Siri and external assistants have separate system behavior. |
+| Pairing and machine | Device label, network and authorization information, actions, exercise notes, recent sets, performance trends, mirror input, screen and audio. Check what the machine retains and what the operator can see. |
+| Manager and Health | Account linkage, Health and Fitness data, workout IDs, titles, activity records, timestamps, heart and body measurements, sleep and steps. Imports persist in the Manager. The 30-day read window does not limit retention. |
+| Voice workout builder | Check consent, edited transcript transfer to the selected subscription provider, retention, third-party terms, limits and reviewer access. Verify that history stays local to Manager when making the model request. |
+| Coach | User content, messages, preferences, injuries, exercise notes and plan details. Check stored replies, optional processor access, metadata and retention. Check user-facing reporting and safety requirements if the final app produces AI-generated content. |
+| Field Debug and support | Voice clips, typed commands, transcripts, device and performance details. The owner chooses whether to share. Evaluate what support recipients retain if diagnostic files are accepted. |
 
-## Mac
+**Apple.** [App Privacy details](https://developer.apple.com/app-store/app-privacy-details/) define collection by developer or partner access beyond servicing the real-time request. A genuinely user-operated instance with no developer or partner access may qualify for a different answer from a hosted service. Do not select **Data Not Collected** until each actual recipient and opt-in path has been reviewed. If in scope, declare the applicable health, fitness, identifiers, user content, audio or diagnostics categories, their purposes and linkage. The [privacy manifest](../../mobile-ios/App/PrivacyInfo.xcprivacy) declares no tracking, no collected categories and UserDefaults reason `CA92.1`. Reconcile this with the final code and answers. A valid manifest alone does not establish compliance.
 
-Rule 2.4.5 needs a sandboxed app. OpenGM runs `adb`, Python and Xcode's tools, and the sandbox blocks using Xcode to build and install apps even
-when the person installed Xcode themselves. Notarized downloads have no such rule, so that is the way to share it with everything kept.
+**Google Play.** [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) generally counts sending user data off-device as collection, including to a server selected by the user. Evaluate optional Health and Fitness records, messages, other user-generated content, identifiers and diagnostic data. Treat a user-initiated sharing exception separately from collection. Assess whether any service-provider exception applies to each recipient. Do not assume HTTPS alone is an end-to-end encryption exemption. Verify all in-scope paths before answering the encryption-in-transit question. Follow [User Data](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en) for secure handling and prominent in-app consent. If offering account creation, provide the required in-app and external deletion routes.
 
-| Check | Result |
-| --- | --- |
-| Works without the project folder | Fixed. `adb`, Python, Open Manager, the helper and the Android app are packed inside. Apple silicon only |
-| Works as before with the project folder beside it | Pass. It then uses the folder, its data, and the buttons that build from source |
-| Hardened runtime, every part signed | Fixed |
-| No folder names or email address from the build Mac inside | Fixed |
-| Developer ID signature and notarization | Pass. Apple accepted version 1.2.0 on 25 December 2026. `macos-app/notarize.sh` does it for later versions |
+## App Store Connect
 
-`adb` is Google's build, with its notices. Its source is Apache 2.0, but the Android SDK terms cover Google's ready-made copy, so read them before
-sharing the download.
+- [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) cover physical safety (1.4), review access (2.1), accurate metadata (2.3), background services (2.5.4), independent functionality (4.2.3), privacy and third-party AI (5.1), health (5.1.3) and third-party rights (5.2). Review the separate helper dependency explicitly. If relying on a demo instead of required account access, check Apple's prior-approval condition.
+- The archive was built with Xcode 27.3 and iOS SDK 27.3. Confirm [submission requirements](https://developer.apple.com/support/upcoming-requirements/) and [screenshot sizes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) at upload. Test the iOS 17 minimum separately.
+- Verify the distribution identity, bundle ID, build number, HealthKit entitlement, permission text, offline speech requirements, background audio and Bluetooth explanation. Review the signed executable for test fixtures and all required-reason APIs. Confirm age rating, category, privacy answers, support, rights, export compliance and review notes.
+- Answer [encryption questions](https://developer.apple.com/help/app-store-connect/manage-app-information/determine-and-upload-app-encryption-documentation/) for the precise build. Review the networking and Bluetooth protocol as well as platform libraries. Do not assume a blanket exemption.
 
-## If Open Manager is hosted for other people
+## Google Play Console
 
-The answers "no data collected" are true only while people run their own copy. If you host it, you hold their health data and Speediance sign-ins, so
-the privacy answers and policy for both stores must say so.
+- Confirm [target API](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en), signing, content rating, target audience, app access, ads declaration, public support email and developer verification. For personal accounts created after November 13, 2023, check [closed testing and production access](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en). The quoted threshold is 12 testers continuously opted in for at least 14 days.
+- Complete the [Health apps declaration](https://support.google.com/googleplay/android-developer/answer/14738291?hl=en) and justify each [Health Connect permission](https://developer.android.com/health-and-fitness/health-connect/publish). The [Android listing draft](google-play.md) maps each read to a fitness feature. Verify the permission rationale, grant and revoke screens, minimum access, and [health disclaimer](https://support.google.com/googleplay/android-developer/answer/12261419?hl=en). Follow [Android health permission restrictions](https://support.google.com/googleplay/android-developer/answer/12991134?hl=en) for sensitive data.
+- Submit the [microphone foreground service declaration](https://support.google.com/googleplay/android-developer/answer/13392821?hl=en) and a working review video link. The local recording shows how a user starts and stops voice commands. Verify the final version still matches the recording and [listing assets](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en).

@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import muscles
+from api_client import SpeedianceProtocolError
 
 KIND_NAMES = {1: "Free Lift", 2: "Program", 5: "Custom", 7: "Quick"}
 DETAIL_KINDS = {2: "course", 5: "custom"}  # the only kinds Speediance keeps set-by-set data for
@@ -38,6 +39,8 @@ def read_sets(detail: Any, labels: dict[str, str]) -> list[dict[str, Any]]:
         gid = str(ex.get("actionLibraryGroupId") or "")
         # When a set ends: 1 after a number of reps, 0 and 2 (row, ski) after a time, 5 (Vita) after a time in which reps are counted.
         method = ex.get("completionMethod")
+        if isinstance(method, str) and method.isdigit():
+            method = int(method)
         vita, timed = method == 5, method in (0, 2, 5)
         for n, s in enumerate(ex.get("finishedReps") or [], 1):
             info = s.get("trainingInfoDetail") or {}
@@ -46,7 +49,9 @@ def read_sets(detail: Any, labels: dict[str, str]) -> list[dict[str, Any]]:
                     info = json.loads(info)
                 except ValueError:
                     info = {}
-            side = {1: "L", 2: "R"}.get(s.get("leftRight"), "") if ex.get("isLeftRight") == 1 else ""
+            if not isinstance(info, dict):
+                info = {}
+            side = {"1": "L", "2": "R"}.get(str(s.get("leftRight")), "") if str(ex.get("isLeftRight")) == "1" else ""
             weights = (info.get("leftWeights") if side == "L" else info.get("rightWeights") if side == "R" else None) or info.get("weights") or []
             if vita:  # "weights" is the pull on the cables here; the two sides hold the resistance
                 weights = [*(info.get("leftWeights") or []), *(info.get("rightWeights") or [])]
@@ -72,15 +77,21 @@ def sync(client: Any, store: Any, *, today: date | None = None, max_details: int
     unit = unit_of(client)
     last = store.get_setting("history_synced_to")
     # Go back a few days each time, because a session can reach Speediance late.
-    start = date.fromisoformat(last) - timedelta(days=5) if last else today - timedelta(days=FIRST_SYNC_DAYS)
+    start = min(date.fromisoformat(last), today) - timedelta(days=5) if last else today - timedelta(days=FIRST_SYNC_DAYS)
+    max_details = max(1, min(100, int(max_details)))
     found = 0
     while start <= today:
         end = min(start + timedelta(days=89), today)
         rows = []
-        for r in client.get_training_records(start.isoformat(), end.isoformat()) or []:
+        records = client.get_training_records(start.isoformat(), end.isoformat())
+        if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+            raise SpeedianceProtocolError("Training history is incomplete. Please sync again.")
+        for r in records:
             if not r.get("trainingId"):
                 continue
             ts = int(r.get("startTimestamp") or 0)
+            if ts > 100_000_000_000:
+                ts //= 1000
             kind = int(r.get("type") or 0)
             rows.append({"training_id": str(r["trainingId"]), "kind": kind, "title": r.get("title") or KIND_NAMES.get(kind, "Workout"),
                          "session_date": datetime.fromtimestamp(ts).date().isoformat() if ts else end.isoformat(), "started_at": ts,
@@ -89,25 +100,40 @@ def sync(client: Any, store: Any, *, today: date | None = None, max_details: int
         store.save_sessions(rows)
         found += len(rows)
         start = end + timedelta(days=1)
-    store.set_setting("history_synced_to", today.isoformat())
-
+    # This cursor covers summaries only. A failed detail request stays pending.
+    # Recent sessions may have no sets yet. Remember these separately so they
+    # cannot keep older entries from being processed or cause an endless loop.
     pending = store.list_sessions(pending=True)
-    failed = 0
-    if pending:
+    delayed = set(store.get_setting("history_waiting", []) or []) & {s["training_id"] for s in pending}
+    todo = [s for s in pending if s["training_id"] not in delayed]
+    later = [s for s in pending if s["training_id"] in delayed]
+    batch = (todo + later)[:max_details]
+    read = 0
+    if batch:
         labels = {str(e.get("id")): e.get("mainMuscleGroupName") or "" for e in client.get_library() or []}
-        for s in pending[:max_details]:
-            detail = client.get_training_detail(s["training_id"], DETAIL_KINDS[s["kind"]])
+        for s in batch:
+            ident = s["training_id"]
+            detail = client.get_training_detail(ident, DETAIL_KINDS[s["kind"]])
+            if not isinstance(detail, list) or any(not isinstance(ex, dict) or not isinstance(ex.get("finishedReps", []), list) for ex in detail):
+                raise SpeedianceProtocolError("The set details could not be read. Please sync again.")
             if not detail:
-                # Give a brand-new session time to appear; stop asking about old ones Speediance has nothing for.
-                failed += 1
                 if s["session_date"] < (today - timedelta(days=3)).isoformat():
-                    store.save_session_sets(s["training_id"], [], "none")
+                    store.save_session_sets(ident, [], "none")
+                    delayed.discard(ident)
+                else:
+                    delayed.add(ident)
                 continue
+            sets = read_sets(detail, labels)
             if s["unit"] != unit:
                 store.save_sessions([{**s, "volume": convert(s["volume"], s["unit"], unit), "unit": unit}])
-            store.save_session_sets(s["training_id"], read_sets(detail, labels))
-    left = len(store.list_sessions(pending=True))
-    return {"found": found, "read": min(len(pending), max_details) - failed, "remaining": left if left < len(pending) else 0,
+            store.save_session_sets(ident, sets)
+            delayed.discard(ident)
+            read += 1
+    left = {s["training_id"] for s in store.list_sessions(pending=True)}
+    delayed.intersection_update(left)
+    store.set_setting("history_waiting", sorted(delayed))
+    store.set_setting("history_synced_to", today.isoformat())
+    return {"found": found, "read": read, "remaining": len(left - delayed), "waiting": len(delayed),
             "sessions": len(store.list_sessions()), "synced_at": datetime.now().isoformat(timespec="seconds")}
 
 

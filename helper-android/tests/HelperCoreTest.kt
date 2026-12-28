@@ -125,6 +125,57 @@ fun main(args: Array<String>) {
         check(m.reader.teach("exercise_name", true, .5, .1, m.nodes()!!) != null && m.reader.read(m.nodes()!!, emptySet()).exerciseName == "Bench Press", "teach the title")
     }
 
+    machine().let { (m, x) ->
+        for ((a, args) in listOf(
+            "remove_weight" to p("delta" to -5), "add_weight" to p("delta" to "Infinity"),
+            "set_weight" to p("weight" to -1), "add_levels" to p("delta" to 0.5),
+            "set_weight" to p("weight" to 25, "unit" to "stones"), "weight_plus" to p(),
+            "set_bands" to p("bands" to JSONArray(listOf("yellow", "unknown"))))) {
+            check(!x.run(a, args).ok && m.presses == 0, "invalid $a stops before a touch")
+        }
+        check(!x.tap(-1.0, .5).ok && !x.tap(Double.NaN, .2).ok && !x.tap(.3, 1.01).ok, "invalid taps never clamp to an edge")
+        check(x.beginScan() && !x.beginScan() && x.run("turn_on", p()).reason == "busy" && !x.cancel().ok && !m.on, "scan excludes controls")
+        x.endScan()
+        check(!AutoExtraWeightConfig(barbellMin = 25.0, barbellMax = 10.0).valid() &&
+            !AutoExtraWeightConfig(targetPct = Double.NaN).valid() && !AutoExtraWeightConfig(unit = "lb").valid(), "extra weight rejects invalid limits")
+        val unknown = object : MachineUi by m { override fun observe(nodes: List<UiNode>) = m.observe(nodes).copy(weightOn = null) }
+        val skip = CommandExecutor({ m.reader }, unknown) { auto }
+        check(skip.run("turn_on", p()).reason == "state_unknown" && !m.on && m.presses == 0, "visible button with ambiguous state does not load")
+        check(skip.run("turn_off", p()).reason == "state_unknown" && !m.on && m.presses == 0, "unknown position is never toggled to unload")
+        val lost = object : MachineUi by m { override fun observe(nodes: List<UiNode>) = m.observe(nodes).let { if (m.on) it.copy(weightOn = null) else it } }
+        check(CommandExecutor({ m.reader }, lost) { auto }.run("turn_on", p()).reason == "unconfirmed" && m.on, "lost confirmation never reports success")
+    }
+    machine().let { (m, _) ->
+        // Deliberately hold one gesture while an independent controller attempts to load.
+        val started = java.util.concurrent.CountDownLatch(1)
+        val proceed = java.util.concurrent.CountDownLatch(1)
+        val slow = object : MachineUi by m {
+            override fun press(target: Target): Boolean {
+                started.countDown()
+                proceed.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                return m.press(target)
+            }
+        }
+        val controller = CommandExecutor({ m.reader }, slow) { auto }
+        val task = java.util.concurrent.FutureTask { controller.run("set_weight", p("weight" to 50)) }
+        Thread(task).start()
+        check(started.await(2, java.util.concurrent.TimeUnit.SECONDS), "started first gesture")
+        check(controller.run("turn_on", p()).reason == "busy" && controller.tap(.5, .5).reason == "busy" &&
+            !controller.beginScan(), "second control never queues behind an adjustment")
+        check(controller.cancel().ok, "cancellation is immediate")
+        proceed.countDown()
+        check(task.get(3, java.util.concurrent.TimeUnit.SECONDS).reason == "cancelled" && !m.on && m.presses == 1, "nothing queued after cancel")
+        m.on = true
+        m.stuck = true
+        val asleep = java.util.concurrent.CountDownLatch(1)
+        m.onSleep = { asleep.countDown(); Thread.sleep(50) }
+        val adjustment = java.util.concurrent.FutureTask { controller.run("set_weight", p("weight" to 60)) }
+        Thread(adjustment).start()
+        check(asleep.await(2, java.util.concurrent.TimeUnit.SECONDS), "wait for unresponsive machine")
+        m.stuck = false
+        check(controller.run("turn_off", p()).ok && !m.on && adjustment.get().reason == "cancelled", "off preempts a slow adjustment")
+    }
+
     scanChecks(repo) { ok, what -> check(ok, what) }
 
     // Bluetooth link: framing, signature, replay

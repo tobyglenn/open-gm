@@ -20,6 +20,8 @@ from typing import Any
 
 import history
 import muscles
+import services
+from api_client import SpeedianceAPIError
 
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 GOALS = {
@@ -315,7 +317,7 @@ def build_session(picker: Picker, focus: str, day: date, minutes: int, goal: str
         taken.add(int(ex["id"]))
         chosen.append(picker.prescribe(ex, goal, easy=easy))
     chosen = top_up(picker, fit(chosen, minutes), focus, goal, minutes, easy=easy, seed=seed)
-    return {"id": uuid.uuid4().hex[:8], "date": day.isoformat(), "focus": focus, "title": f"Coach {focus} {day.strftime('%b %-d')}", "limit": minutes,
+    return {"id": uuid.uuid4().hex[:8], "date": day.isoformat(), "focus": focus, "title": f"Coach {focus} {day:%b} {day.day}", "limit": minutes,
             "minutes": session_minutes(chosen) if chosen else 0, "easy": easy, "exercises": chosen, "status": "draft", "template_id": None, "template_code": None, "scheduled_on": None}
 
 
@@ -666,35 +668,43 @@ class Coach:
         new = sum(1 for s in drafts if s["template_id"] not in known)
         if len(existing) + new > 50:
             raise ValueError(f"Speediance allows 50 workouts and you have {len(existing)}. Delete {len(existing) + new - 50} (or move them to the archive) and try again.")
-        for r in list(self.plan.get("removed", [])):
-            self.client.schedule_workout(r["date"], r["code"], 0)
-            self.plan["removed"].remove(r)
-        for s in self.plan["sessions"]:
-            if s["status"] == "skipped" and s["scheduled_on"]:
-                self.client.schedule_workout(s["scheduled_on"], s["template_code"], 0)
-                s["scheduled_on"] = None
+        # Preserve existing bookings until all replacements are on the calendar.
+        # Each successful write is remembered even if the next network call fails.
+        removed = self.plan.setdefault("removed", [])
         saved = 0
         try:
             for s in drafts:
-                s["title"] = f"Coach {s['focus']} {date.fromisoformat(s['date']).strftime('%b %-d')}"
-                res = self.client.save_workout(s["title"], payload(s), s["template_id"] if s["template_id"] in known else None)
-                if not res or res.get("code") not in (0, None):
-                    raise ValueError(f"Speediance did not accept {s['title']}: {(res or {}).get('message') or 'no reason given'}")
-                match = [w for w in self.client.get_user_workouts() or [] if w.get("name") == s["title"] and (w.get("id") not in known or w.get("id") == s["template_id"])]
-                if not match:
-                    raise ValueError(f"Speediance accepted {s['title']} but it is not in your workout list.")
-                w = max(match, key=lambda w: w.get("id") or 0)
+                day = date.fromisoformat(s["date"])
+                s["title"] = f"Coach {s['focus']} {day:%b} {day.day}"
+                unit = history.unit_of(self.client)
+                exercises = services.in_unit({"unit": self.plan["unit"], "exercises": s["exercises"]}, unit)
+                w = services.create_workout(self.client, s["title"], exercises, s["template_id"] if s["template_id"] in known else None)
                 known.add(w["id"])
                 if s["scheduled_on"] and (s["scheduled_on"] != s["date"] or s["template_code"] != w["code"]):
-                    self.client.schedule_workout(s["scheduled_on"], s["template_code"], 0)
+                    removed.append({"date": s["scheduled_on"], "code": s["template_code"], "title": s["title"]})
                     s["scheduled_on"] = None
                 s["template_id"], s["template_code"] = w["id"], w["code"]
-                if s["scheduled_on"] != s["date"]:
-                    if not self.client.schedule_workout(s["date"], w["code"], 1):
-                        raise ValueError(f"{s['title']} is saved, but Speediance did not put it on the calendar.")
+                self._save()
+                if not s["scheduled_on"]:
+                    services.schedule(self.client, s["date"], w["code"])
                     s["scheduled_on"] = s["date"]
                 s["status"] = "saved"
                 saved += 1
+                self._save()
+            for s in self.plan["sessions"]:
+                if s["status"] == "skipped" and s["scheduled_on"]:
+                    removed.append({"date": s["scheduled_on"], "code": s["template_code"], "title": s["title"]})
+                    s["scheduled_on"] = None
+            active = {(s["scheduled_on"], s["template_code"]) for s in self.plan["sessions"] if s["status"] == "saved"}
+            for r in list(removed):
+                if r["date"] >= self.today.isoformat() and (r["date"], r["code"]) not in active:
+                    # A retry after a lost response must not remove a completed session.
+                    booked = any(str(d.get("date"))[:10] == r["date"] and
+                                 any(services.is_booking(p, r["code"], r["date"]) for p in d.get("trainingPlanList") or [])
+                                 for d in self.client.get_calendar_month(r["date"][:7]))
+                    if booked and not self.client.schedule_workout(r["date"], r["code"], 0):
+                        raise SpeedianceAPIError(f"The previous booking on {r['date']} is still pending. Check the calendar and save the plan again.")
+                removed.remove(r)
         finally:
             self._save()  # what did work is remembered even when a later step fails
         return {"saved": saved, "plan": self.plan}

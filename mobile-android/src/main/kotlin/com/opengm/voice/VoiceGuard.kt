@@ -153,13 +153,19 @@ class VoiceGuard(private val model: VoiceprintModel?) {
 
     /** Needs at least two clear recordings of the same person. Returns false if they don't match each other. */
     fun enroll(micId: String, recordings: List<FloatArray>, noiseFloor: Double): Boolean {
-        val m = model ?: return false
-        val e = recordings.mapNotNull { m.embed(it) }
-        if (e.size < 2 || e.size != recordings.size) return false
-        val worst = e.indices.minOf { i -> cosine(e[i], centroid(e.filterIndexed { j, _ -> j != i })) }
-        if (worst < 0.5) return false
-        profiles[micId] = Profile(centroid(e), min(m.threshold, max(0.55, worst - 0.1)), max(noiseFloor, 1e-5))
+        store(micId, analyze(recordings, noiseFloor) ?: return false)
         return true
+    }
+
+    fun store(micId: String, profile: Profile) { profiles[micId] = profile }
+
+    fun analyze(recordings: List<FloatArray>, noiseFloor: Double): Profile? {
+        val m = model ?: return null
+        val e = recordings.mapNotNull { m.embed(it) }
+        if (e.size < 2 || e.size != recordings.size) return null
+        val worst = e.indices.minOf { i -> cosine(e[i], centroid(e.filterIndexed { j, _ -> j != i })) }
+        if (worst < 0.5) return null
+        return Profile(centroid(e), min(m.threshold, max(0.55, worst - 0.1)), max(noiseFloor, 1e-5))
     }
 
     fun hasProfile(micId: String) = profiles.containsKey(micId)
@@ -221,7 +227,9 @@ class VoiceGuard(private val model: VoiceprintModel?) {
 class UtteranceSegmenter {
     private val frame = 320
     private val preRoll = 15
-    private val hangover = 35
+    // Wait for 400 ms of quiet before submitting a complete utterance.
+    // Never act on partial recognizer results.
+    private val hangover = 20
     private val maxFrames = 400
     private var pending = FloatArray(0)
     private val history = ArrayDeque<FloatArray>()

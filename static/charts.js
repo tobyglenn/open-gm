@@ -38,7 +38,7 @@ const Charts = (() => {
     function frame(host, height, lo, hi) {
         host.innerHTML = '';
         const W = Math.max(280, host.clientWidth), pad = { l: 44, r: 12, t: 16, b: 24 }, t = ticks(lo, hi);
-        const svg = el('svg', { width: W, height, viewBox: `0 0 ${W} ${height}`, role: 'group' }, host);
+        const svg = el('svg', { width: W, height, class: 'responsive-chart', viewBox: `0 0 ${W} ${height}`, role: 'group' }, host);
         const y = v => height - pad.b - (v - t[0]) / (t[t.length - 1] - t[0] || 1) * (height - pad.t - pad.b);
         t.forEach(v => {
             el('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: 'grid' }, svg);

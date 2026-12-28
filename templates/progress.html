@@ -146,9 +146,16 @@ async function load() {
 async function sync() {
   const btn = $('syncBtn'); btn.disabled = true;
   try {
-    let r, read = 0;
-    do { r = await api('/history/sync', { method: 'POST' }); read += r.read; $('syncNote').textContent = `Syncing… ${read} read, ${r.remaining} to go.`; } while (r.remaining && r.read);
+    let r, read = 0, last = Infinity;
+    do {
+      r = await api('/history/sync', { method: 'POST' });
+      if (r.remaining >= last) throw new Error('Sync paused. Retry when Speediance has finished processing your sessions.');
+      last = r.remaining;
+      read += r.read;
+      $('syncNote').textContent = `Syncing… ${read} read, ${r.remaining} to go.`;
+    } while (r.remaining);
     await load();
+    if (r.waiting) $('syncNote').textContent += ` Waiting for set details for ${r.waiting} recent ${r.waiting === 1 ? 'session' : 'sessions'}. Sync again later.`;
   } catch (e) { $('syncNote').textContent = e.message; }
   btn.disabled = false;
 }

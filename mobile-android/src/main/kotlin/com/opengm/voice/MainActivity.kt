@@ -16,11 +16,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 import java.security.SecureRandom
 
 class MainActivity : UiActivity() {
@@ -30,12 +26,19 @@ class MainActivity : UiActivity() {
 
     private var activeTab = "remote"
     private var discoveredHosts: List<DiscoveredHost> = emptyList()
-    private var dashboardData: JSONObject? = null
-    private var healthData: JSONObject? = null
-    private var managerError = ""
-    private val coachMessages = mutableListOf<Pair<String, String>>()
-    private var pairPolling = false
-    private var listenWhenAllowed = false
+    private lateinit var training: TrainingPages
+    private lateinit var scroll: ScrollView
+    private lateinit var route: LinkRouter
+    private var listenWhenAllowed: LinkRouter? = null
+    private var micAction: (() -> Unit)? = null
+    private var shortcutDialog: AlertDialog? = null
+    private var guardDialog: AlertDialog? = null
+    @Volatile private var pairingRequest = 0
+    private var discoveryList: LinearLayout? = null
+    private var pairingPending = false
+    private var approval: AlertDialog? = null
+    private var debugExporting = false
+    private var enrollmentCheck = false
 
     private lateinit var connPill: TextView
     private lateinit var recBanner: LinearLayout
@@ -48,15 +51,39 @@ class MainActivity : UiActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         remote = Remote.get(this)
-        discovery = HostDiscovery(this, handler) { hosts -> discoveredHosts = hosts; updateConnPill(); if (activeTab == "remote" && !remote.isSetUp) renderCurrentTab() }
+        route = remote.link
+        activeTab = savedInstanceState?.getString("tab") ?: "remote"
+        discovery = HostDiscovery(this, handler) { hosts ->
+            discoveredHosts = hosts
+            updateDevices()
+        }
         buildShell()
         if (savedInstanceState == null) handleLink(intent)
     }
 
+    override fun onSaveInstanceState(state: Bundle) {
+        state.putString("tab", activeTab)
+        super.onSaveInstanceState(state)
+    }
+
     override fun onStart() {
         super.onStart()
-        remote.onChange = { updateConnPill(); recBanner.visibility = if (remote.debug.isRecording) View.VISIBLE else View.GONE; if (activeTab == "remote") renderCurrentTab() }
-        discovery.start()
+        remote.onChange = {
+            val changed = route !== remote.link
+            if (changed) {
+                route = remote.link
+                micAction = null
+                training.reset()
+                cancelPairing()
+                listenWhenAllowed = null
+                shortcutDialog?.dismiss()
+                guardDialog?.dismiss()
+            }
+            updateConnPill()
+            recBanner.visibility = if (remote.debug.isRecording) View.VISIBLE else View.GONE
+            if (changed || activeTab == "remote") renderCurrentTab()
+        }
+        if (pairDialog?.isShowing == true && !remote.demoMode) discovery.start()
         remote.engine.registerDeviceCallback()
         handler.post(poll)
         remote.onChange?.invoke()
@@ -64,35 +91,69 @@ class MainActivity : UiActivity() {
 
     override fun onStop() {
         handler.removeCallbacks(poll)
+        training.stopBuilderSpeech()
         discovery.stop()
+        if (pairingPending) {
+            cancelPairing()
+            remote.say("Pairing cancelled.")
+        }
+        shortcutDialog?.dismiss()
+        guardDialog?.dismiss()
+        if (!remote.engine.isListening) remote.engine.unregisterDeviceCallback()
         remote.onChange = null
-        super.onStop()  // the microphone, link and audio carry on in Remote
+        super.onStop()
     }
 
     override fun onDestroy() {
-        pairPolling = false
+        training.closeBuilder()
+        cancelPairing()
         if (isFinishing && !remote.engine.isListening) remote.audio.stop()
         super.onDestroy()
     }
 
-    override fun onNewIntent(intent: Intent?) { super.onNewIntent(intent); handleLink(intent) }
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent?.action == Intent.ACTION_VIEW) training.closeBuilder()
+        handleLink(intent)
+    }
 
-    /** opengm://action/<name> from home-screen shortcuts, opengm://say?command=... from Google Assistant. */
+    /** Never treat an exported intent, even one that looks like a shortcut, as a trusted button press. */
     private fun handleLink(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW_PERMISSION_USAGE) return openPrivacy()  // Health Connect asks why the app wants health data
-        val uri = intent?.data ?: return
-        val spoken = uri.getQueryParameter("command") ?: intent.getStringExtra("command")
-        when {
-            uri.host == "say" && !spoken.isNullOrBlank() -> remote.type(spoken)
-            uri.host == "action" -> when (uri.lastPathSegment) {
-                "barbell_on", "turn_on" -> remote.send("turn_on")
-                "turn_off" -> remote.send("turn_off")
-                "add_5" -> remote.send("add_weight", mapOf("delta" to 5))
-                "remove_5" -> remote.send("remove_weight", mapOf("delta" to 5))
-                "listen" -> toggleListening(true)
-            }
+        if (intent?.action == Intent.ACTION_VIEW_PERMISSION_USAGE) return openPrivacy()
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val request = runCatching {
+            Shortcut.parse(intent.dataString, intent.getStringExtra("command"), intent.getStringExtra("feature"))
+        }.getOrNull() ?: return
+        shortcutDialog?.dismiss()
+        val destination = remote.link
+        val actions = when (request) {
+            is Shortcut.Actions -> request.list
+            is Shortcut.Speech -> remote.parse(request.text, spoken = false).actions
+            Shortcut.Listen -> emptyList()
         }
-        intent.data = null
+        val listening = request is Shortcut.Listen
+        val paired = remote.isSetUp
+        val valid = paired && (listening || actions.isNotEmpty())
+        val info = when {
+            !paired -> "Connect to a Gym Monster or try Demo Mode first."
+            !valid -> "This command is unavailable in the selected mode."
+            listening -> "Listen for commands with the screen off? Stop at any time in the app or from the notification."
+            else -> actions.joinToString("\nThen ") { it.summary() }
+        }
+        val detail = when {
+            !valid -> ""
+            remote.demoMode -> "\n\nDemo Mode is active. The machine will stay unchanged."
+            else -> "\n\nThis controls real resistance. Keep the machine’s own off control within reach."
+        }
+        val expires = android.os.SystemClock.elapsedRealtime() + 30_000
+        val builder = AlertDialog.Builder(this).setTitle("Review shortcut").setMessage(info + detail)
+            .setNegativeButton(if (valid) "Cancel" else "Close", null)
+        if (valid) builder.setPositiveButton(if (listening) "Start listening" else "Run command") { _, _ ->
+            if (destination !== remote.link || android.os.SystemClock.elapsedRealtime() > expires) {
+                remote.say("Shortcut expired. Try again.", false)
+            } else if (listening) toggleListening(true) else remote.perform(actions)
+        }
+        shortcutDialog = builder.show().apply { getButton(AlertDialog.BUTTON_POSITIVE)?.filterTouchesWhenObscured = true }
     }
 
     private fun buildShell() {
@@ -112,13 +173,13 @@ class MainActivity : UiActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleWrap.addView(TextView(this).apply {
-            text = "Open GM"
+            text = "Open GM Voice"
             textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(textPrimary)
         })
         titleWrap.addView(TextView(this).apply {
-            text = "Hands-free Speediance remote"
+            text = "Gym Monster remote"
             textSize = 12f
             setTextColor(textMuted)
         })
@@ -126,7 +187,9 @@ class MainActivity : UiActivity() {
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(12), dp(7), dp(12), dp(7))
-            setOnClickListener { openConnectionSheet() }
+            minHeight = dp(48)
+            gravity = Gravity.CENTER
+            setOnClickListener { if (remote.demoMode) leaveDemo() else openConnectionSheet() }
         }
         topBar.addView(titleWrap)
         topBar.addView(connPill)
@@ -150,7 +213,7 @@ class MainActivity : UiActivity() {
                 remote.debug.addMarker()
                 remote.say("Marked. Keep going, or stop to send the recording.")
             }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
-            addView(chip("Stop and send", Color.argb(70, 0, 0, 0), Color.WHITE) { toggleFieldDebug() })
+            addView(chip("Stop", Color.argb(70, 0, 0, 0), Color.WHITE) { toggleFieldDebug() })
         }
         outer.addView(recBanner)
 
@@ -159,12 +222,13 @@ class MainActivity : UiActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(16))
         }
-        val scroll = ScrollView(this).apply {
+        scroll = ScrollView(this).apply {
             isFillViewport = true
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(pageContainer)
         }
         outer.addView(scroll)
+        training = TrainingPages(this, remote, pageContainer, scroll, ::openConnectionSheet, ::openPrivacy, ::withMic)
 
         // Fixed bottom navigation bar
         bottomBar = LinearLayout(this).apply {
@@ -183,12 +247,11 @@ class MainActivity : UiActivity() {
 
     private fun updateConnPill() {
         val s = remote.state
-        val found = discoveredHosts.size
         val (label, color) = when {
-            remote.demoMode -> "● Demo" to amber
-            s != null -> "● ${remote.link.active ?: remote.hostName}" to green
+            remote.demoMode -> "Demo · Exit" to amber
+            s != null -> "● ${connectionLabel()}" to green
             remote.isSetUp -> "○ Reconnecting" to textMuted
-            found > 0 -> "● $found found" to amber
+            remote.target.hasManager -> "Manager" to green
             else -> "○ Connect" to textMuted
         }
         connPill.text = label
@@ -210,14 +273,14 @@ class MainActivity : UiActivity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                minimumHeight = dp(48)
                 setPadding(dp(4), dp(6), dp(4), dp(6))
                 if (active) background = rounded(Color.argb(32, 34, 197, 94), Color.TRANSPARENT, 12)
                 setOnClickListener {
                     activeTab = id
                     renderBottomBar()
                     renderCurrentTab()
-                    if (id == "dashboard") refreshDashboard()
-                    if (id == "health") refreshHealth()
+                    scroll.scrollTo(0, 0)
                 }
             }
             item.addView(TextView(this).apply {
@@ -238,12 +301,8 @@ class MainActivity : UiActivity() {
 
     private fun renderCurrentTab() {
         pageContainer.removeAllViews()
-        when (activeTab) {
-            "remote" -> renderRemote()
-            "dashboard" -> renderDashboard()
-            "coach" -> renderCoach()
-            "health" -> renderHealth()
-        }
+        training.show(activeTab)
+        if (activeTab == "remote") renderRemote()
     }
 
     // Remote
@@ -253,17 +312,61 @@ class MainActivity : UiActivity() {
     private fun pretty(v: String) = v.replace('_', ' ').replaceFirstChar { it.uppercase() }
     private fun send(action: String, vararg params: Pair<String, Any>) { if (remote.isSetUp) remote.send(action, params.toMap()) else openConnectionSheet() }
 
-    /** Shown until the phone is paired, for people who got the app from Google Play. */
-    private fun pairingSteps(): LinearLayout = card().apply {
-        val macs = discoveredHosts.filter { it.kind == "opengm_mac" }
-        fun step(n: Int, text: String) = addView(label("$n.  $text", 15f).apply { setPadding(0, dp(6), 0, dp(6)) })
-        addView(label("Pair this phone", 18f, textPrimary, true))
-        step(1, "On your Mac, open OpenGM. Keep the Mac and this phone on the same Wi-Fi.")
-        step(2, if (macs.isEmpty()) "Your Mac's name will appear here. Tap it. (Looking…)" else "Tap your Mac:")
-        for (m in macs) addView(fullButton(m.name, green, Color.WHITE) { requestNearbyPair(m) })
-        step(3, "On the Mac, press Allow next to this phone's name.")
-        if (remote.feedback.isNotEmpty()) addView(label(remote.feedback, 13f, if (remote.feedbackOk) green else amber))
-        addView(fullButton("No Mac? Enter the details by hand", surfaceAlt, textPrimary) { openManualEntryDialog() })
+    private fun showDemo() {
+        cancelPairing()
+        pairDialog?.dismiss()
+        remote.setDemo(true)
+        activeTab = "remote"
+        renderBottomBar()
+        renderCurrentTab()
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun leaveDemo() {
+        if (!remote.demoMode) return
+        fun leave() {
+            remote.setDemo(false)
+            activeTab = "remote"
+            renderBottomBar()
+            renderCurrentTab()
+            scroll.scrollTo(0, 0)
+        }
+        if (!remote.target.hasHelper && !remote.target.hasManager) return leave()
+        AlertDialog.Builder(this).setTitle("Leave Demo Mode?")
+            .setMessage("Listening will stop. Your saved connections will become active again. Keep the machine’s own off control within reach.")
+            .setNegativeButton("Stay in demo", null)
+            .setPositiveButton("Leave demo") { _, _ -> leave() }.show()
+    }
+
+    private fun welcome() {
+        pageContainer.addView(card().apply {
+            addView(label("Try the remote", 24f, textPrimary, true))
+            addView(label("Explore the controls, type a command and review sample workouts. No equipment, account or permissions needed.", 15f, textMuted)
+                .apply { setPadding(0, dp(6), 0, dp(16)) })
+            addView(fullButton("Try Demo Mode", green, bg) { showDemo() })
+        })
+        pageContainer.addView(card().apply {
+            addView(label("Pair your Gym Monster", 18f, textPrimary, true))
+            addView(label("Install Open GM Helper on the machine. Connect on trusted Wi-Fi or enter the code for Bluetooth.", 15f, textMuted)
+                .apply { setPadding(0, dp(6), 0, dp(14)) })
+            if (pairingPending) {
+                addView(label(remote.feedback, 14f, amber))
+                addView(fullButton("Cancel pairing", surfaceAlt, textPrimary) { cancelPairing(); remote.say("Pairing cancelled.") })
+            } else {
+                if (remote.feedback.isNotBlank()) addView(label(remote.feedback, 14f, if (remote.feedbackOk) green else amber))
+                addView(fullButton("Find my Mac", blue, Color.WHITE) { openConnectionSheet() })
+                addView(fullButton("Enter pairing details", surfaceAlt, textPrimary) { openManualEntryDialog() })
+                addView(chipRow(chip("Setup guide", surfaceAlt, textPrimary) { setupGuide() },
+                    chip("Privacy", surfaceAlt, textPrimary) { openPrivacy() }))
+            }
+        })
+        pageContainer.addView(label("Real commands change resistance. Keep the machine’s off control within reach.", 14f, amber))
+        pageContainer.addView(label("Independent app. Unaffiliated with Speediance.", 13f, textMuted).apply { setPadding(0, dp(10), 0, dp(4)) })
+    }
+
+    private fun setupGuide() {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/tobyglenn/open-gm/blob/main/docs/SETUP_WIFI_PAIRING.md"))) }
+            .onFailure { remote.say("Open the setup guide in the Open GM GitHub repository.", false) }
     }
 
     private fun renderRemote() {
@@ -272,7 +375,15 @@ class MainActivity : UiActivity() {
         val home = s.str("page") == "home"
         val mode = remote.mode
         val lifting = mode == "free_lift" || mode == "guided"
-        if (!remote.isSetUp) pageContainer.addView(pairingSteps())
+        if (!remote.isSetUp) return welcome()
+        if (remote.demoMode) pageContainer.addView(label("Demo Mode · No commands reach your machine.", 13f, amber, true).apply { setPadding(0, dp(4), 0, dp(10)) })
+        else if (remote.target.helperHost.isBlank() && !BleTransport.permitted(this)) {
+            pageContainer.addView(fullButton("Allow Bluetooth to connect", blue, Color.WHITE) { requestPermissions(BleTransport.PERMISSIONS, 2002) })
+        }
+        if (!remote.demoMode && remote.connection != "wifi" && BleTransport.permitted(this) && s == null &&
+            (remote.target.helperHost.isBlank() || remote.feedback == BleTransport.PAIR)) {
+            pageContainer.addView(fullButton("Pair in Android Bluetooth settings", surfaceAlt, textPrimary) { openBluetoothSettings() })
+        }
         pageContainer.addView(card().apply {
             val (badge, color) = when { s == null -> "Offline" to textMuted; on == true -> "Weight on" to green; on == false -> "Weight off" to amber; home -> "On the home page" to textMuted; else -> "Weight state not readable" to textMuted }
             addView(LinearLayout(this@MainActivity).apply {
@@ -292,13 +403,22 @@ class MainActivity : UiActivity() {
             s.str("active_note")?.let { addView(label("Note: $it", 13f, Color.rgb(253, 224, 71)).apply {
                 setPadding(dp(10), dp(8), dp(10), dp(8)); background = rounded(Color.argb(40, 245, 158, 11), Color.argb(90, 245, 158, 11), 10) }) }
             if (s != null && !s.optBoolean("controller_ready", true)) addView(label("Turn on screen control in Open GM Helper on the Gym Monster.", 13f, amber))
-            if (home) addView(fullButton("Open " + when (mode) { "pilates" -> "Pilates"; "rowing" -> "Rowing"; else -> "Free Lift" }, green, Color.WHITE) { remote.open(if (mode == "guided") "free_lift" else mode) })
+            else if (s != null && !s.optBoolean("touch_ready", true)) addView(label("Touch control is off. It stops when the Gym Monster restarts. Open OpenGM on your Mac and it comes back by itself. Until then, only turning the weight on or off can work.", 13f, amber))
+            if (!remote.demoMode) addView(label("Keep the machine’s off control within reach.", 13f, amber)
+                .apply { setPadding(0, dp(6), 0, dp(4)) })
+            val canStart = !remote.activating && !remote.checkResistance && canActivate(s)
+            if (remote.checkResistance) addView(label("Resistance unconfirmed. Check the machine and use its own off control.", 14f, amber, true))
+            fun power() {
+                if (canStart && (remote.activating || remote.checkResistance || !canActivate(remote.state))) remote.say("Check the weight on the machine first.", false)
+                else send(if (canStart) "turn_on" else "turn_off")
+            }
+            if (home && !remote.activating && !remote.checkResistance) addView(fullButton("Open " + when (mode) { "pilates" -> "Pilates"; "rowing" -> "Rowing"; else -> "Free Lift" }, green, Color.WHITE) { remote.open(if (mode == "guided") "free_lift" else mode) })
             else if (lifting) addView(LinearLayout(this@MainActivity).apply {
                 setPadding(0, dp(12), 0, 0)
                 addView(bigButton("−5", surfaceAlt, textPrimary, 1f) { send("remove_weight", "delta" to 5) }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
-                addView(bigButton(if (on == true) "Turn off" else "Turn on", if (on == true) red else green, Color.WHITE, 2f) { send(if (on == true) "turn_off" else "turn_on") }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
+                addView(bigButton(if (canStart) "Turn on" else "Turn off", if (canStart) green else red, Color.WHITE, 2f) { power() }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
                 addView(bigButton("+5", surfaceAlt, textPrimary, 1f) { send("add_weight", "delta" to 5) })
-            }) else addView(fullButton(if (on == true) "Turn off" else "Turn on", if (on == true) red else green, Color.WHITE) { send(if (on == true) "turn_off" else "turn_on") })
+            }) else addView(fullButton(if (canStart) "Turn on" else "Turn off", if (canStart) green else red, Color.WHITE) { power() })
         })
 
         val listening = remote.engine.isListening
@@ -357,44 +477,138 @@ class MainActivity : UiActivity() {
         pageContainer.addView(chipRow(
             chip("Field Debug", if (remote.debug.isRecording) red else surface, textPrimary) { toggleFieldDebug() },
             chip("Connection", surface, textPrimary) { openConnectionSettings() },
-            chip(if (remote.demoMode) "Leave demo" else "Demo Mode", if (remote.demoMode) greenDark else surface, textPrimary) { remote.demoMode = !remote.demoMode; remote.poll() }))
+            chip(if (remote.demoMode) "Leave demo" else "Demo Mode", if (remote.demoMode) greenDark else surface, textPrimary) { if (remote.demoMode) leaveDemo() else showDemo() }))
     }
 
     private fun toggleListening(on: Boolean) {
         if (!on) return remote.stopListening()
-        val need = mutableListOf(Manifest.permission.RECORD_AUDIO).apply { if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS) }
-            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (Manifest.permission.RECORD_AUDIO in need) { listenWhenAllowed = true; requestPermissions(need.toTypedArray(), 2001) } else remote.startListening()
+        if (!remote.isSetUp) return
+        if (Build.VERSION.SDK_INT < 31) return remote.say("On-device voice control needs Android 12 or later. Type commands or use the buttons.", false)
+        val need = mutableListOf(Manifest.permission.RECORD_AUDIO).apply {
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (need.isEmpty()) return startWithPermissions()
+        val current = remote.link
+        AlertDialog.Builder(this).setTitle("Hands-free listening")
+            .setMessage("The microphone stays active while the screen is off. Speech is recognized on this phone. Allow the notification for a visible Stop button. You can also stop listening inside the app.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ ->
+                if (current === remote.link) {
+                    listenWhenAllowed = current
+                    requestPermissions(need.toTypedArray(), 2001)
+                }
+            }.show()
+    }
+
+    private fun startWithPermissions() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            showPermissionHelp("Allow microphone access for hands-free commands.")
+            return
+        }
+        val notifications = getSystemService(android.app.NotificationManager::class.java)
+        if (!notifications.areNotificationsEnabled() ||
+            notifications.getNotificationChannel("hot_mic")?.importance == android.app.NotificationManager.IMPORTANCE_NONE) {
+            showPermissionHelp("Enable voice control notifications so you can stop the microphone while the app is in the background.")
+            return
+        }
+        remote.startListening()
+    }
+
+    private fun showPermissionHelp(text: String) {
+        AlertDialog.Builder(this).setTitle("Permission needed").setMessage(text)
+            .setNegativeButton("Close", null)
+            .setPositiveButton("App settings") { _, _ ->
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))) }
+            }.show()
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
-        if (code == 2001 && listenWhenAllowed) { listenWhenAllowed = false; remote.startListening() }
-        if (code == 2002) remote.savePairing()
-        if (code == 2003) syncHealth()
+        super.onRequestPermissionsResult(code, permissions, results)
+        when (code) {
+            2001 -> {
+                val requested = listenWhenAllowed
+                listenWhenAllowed = null
+                if (requested === remote.link) startWithPermissions()
+            }
+            2002 -> {
+                if (!BleTransport.permitted(this)) remote.say("Bluetooth is unavailable. Allow nearby devices or use Wi-Fi.", false)
+                remote.poll()
+            }
+            2003 -> training.onHealthPermission()
+            2004 -> {
+                val action = micAction
+                micAction = null
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action?.invoke()
+                else showPermissionHelp("Allow microphone access to record or test this microphone.")
+            }
+        }
+    }
+
+    private fun withMic(action: () -> Unit) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return action()
+        micAction = action
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2004)
     }
 
     private fun toggleAudio() {
         if (remote.audio.isActive) { remote.audio.stop(); remote.say("Audio off") }
-        else remote.audio.start({ remote.streamUrl("/audio.pcm") }) { remote.say(it) }
+        else {
+            val endpoint = remote.stream("/audio.pcm")
+                ?: return remote.say(if (remote.demoMode) "Audio streaming needs a paired Gym Monster." else "Audio streaming needs Wi-Fi.", false)
+            val current = remote.link
+            remote.audio.start(endpoint) { if (current === remote.link) remote.say(it) }
+        }
         renderCurrentTab()
     }
 
     private fun toggleFieldDebug() {
-        if (!remote.debug.isRecording) { remote.debug.start(); remote.say("Recording. Say your commands, and tap \"It missed me\" after one that fails.") }
-        else {
-            val zip = remote.exportDebug()
-            remote.say("Recording stopped")
-            zip?.let { ShareProvider.share(this, it) }
+        if (debugExporting) return
+        if (!remote.debug.isRecording) {
+            AlertDialog.Builder(this).setTitle("Record a diagnostic session?")
+                .setMessage("Field Debug saves commands, transcripts and up to 200 speech clips on this phone. Start listening separately to capture speech. Only record with everyone’s consent. You can discard the session or choose an app to share it with.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Start recording") { _, _ ->
+                    remote.stopListening()
+                    remote.debug.start()
+                    remote.say("Recording commands. Start hands-free listening to capture audio.")
+                }.show()
+        } else {
+            AlertDialog.Builder(this).setTitle("Stop recording?")
+                .setMessage("Stop listening and choose whether to discard the session or share a ZIP. Exports can be removed under Privacy.")
+                .setNegativeButton("Keep recording", null)
+                .setNeutralButton("Discard") { _, _ ->
+                    remote.stopListening()
+                    remote.debug.discard()
+                    remote.say("Recording discarded.")
+                }
+                .setPositiveButton("Stop and share") { _, _ ->
+                    remote.stopListening()
+                    debugExporting = true
+                    remote.say("Preparing recording…")
+                    Thread {
+                        val zip = runCatching { remote.exportDebug() }.getOrNull()
+                        runOnUiThread {
+                            debugExporting = false
+                            if (zip == null) remote.say("Export failed. Try again or discard the session.", false)
+                            else {
+                                remote.say("Recording stopped.")
+                                if (!isFinishing && !isDestroyed) runCatching { ShareProvider.share(this, zip) }
+                                    .onFailure { remote.say("Could not open the share sheet.", false) }
+                            }
+                        }
+                    }.start()
+                }.show()
         }
     }
 
     // Dialogs
 
-    private fun dialog(title: String, build: LinearLayout.(close: () -> Unit) -> Unit) {
+    private fun dialog(title: String, opened: (AlertDialog) -> Unit = {}, onClose: () -> Unit = {}, build: LinearLayout.(close: () -> Unit) -> Unit) {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(8)) }
         val d = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setView(ScrollView(this).apply { addView(body) }).setPositiveButton("Done", null).create()
         body.build { d.dismiss() }
-        d.setOnDismissListener { remote.onChange?.invoke() }
+        d.setOnDismissListener { onClose(); remote.onChange?.invoke() }
+        opened(d)
         d.show()
     }
 
@@ -429,33 +643,49 @@ class MainActivity : UiActivity() {
             val a = say.text.toString().trim().lowercase()
             val b = does.text.toString().trim().lowercase()
             val works = Remote.MODES.any { m -> remote.parser.parse(b, mode = m, ringMode = true).matched }
+            if (Remote.MODES.any { m -> remote.parser.parse(a, mode = m).actions.any { it.action in VoiceGuard.ALWAYS_ALLOWED } }) {
+                problem.text = "Stop, pause and cancel phrases are reserved for safety."
+                return@fullButton
+            }
             if (a.isEmpty() || !works) problem.text = if (a.isEmpty()) "Enter the words you want to say." else "\"$b\" is not a command. Write it the way you would say it."
             else { save(); remote.customPhrases = remote.customPhrases + (a to b); close(); openVoiceSettings() }
         })
         addView(fullButton("Save", greenDark, Color.WHITE) { save(); close() })
     }
 
-    private fun openVoiceGuard(): Unit = dialog("Voice Guard") { close ->
+    private fun openVoiceGuard(): Unit = dialog("Voice Guard", opened = { guardDialog = it }, onClose = {
+        if (remote.engine.enrollment != null) remote.stopListening()
+        guardDialog = null
+    }) { close ->
         val mic = remote.engine.micProfile()
         val enrolled = remote.guard.hasProfile(mic)
-        addView(label("Checks that it is you before any command runs, except stop, pause and cancel, which work for everyone. It keeps other people nearby from changing your weight. It is not a lock: a recording or a similar voice can get through.", 13f, textMuted))
+        addView(label("Checks your voice before spoken commands. Stop, pause and cancel work for everyone. A recording or similar voice can pass. Keep the machine’s own off control within reach.", 13f, textMuted))
         if (!remote.engine.canCheckSpeaker) { addView(label("Needs Android 13 or later.", 14f, amber)); return@dialog }
         if (enrolled) addView(toggle("Only my voice", "", remote.guardOn) { remote.guardOn = it })
         addView(label(if (enrolled) "Your voice is saved for this microphone." else "Record three sentences with the microphone you train with (${remote.engine.activeMicLabel()}).", 14f).apply { setPadding(0, dp(10), 0, dp(10)) })
         val prompt = label("", 18f, textPrimary, true)
         addView(prompt)
         addView(fullButton(if (enrolled) "Record again" else "Record my voice", blue, Color.WHITE) {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 0); return@fullButton }
-            enroll(prompt, mic) { ok -> if (ok) { remote.guardOn = true; close(); openVoiceGuard() } }
+            withMic {
+                if (prompt.isAttachedToWindow && !enrollmentCheck && remote.engine.enrollment == null)
+                    enroll(prompt, mic) { ok -> if (ok) { remote.guardOn = true; close(); openVoiceGuard() } }
+            }
         })
-        if (enrolled) addView(fullButton("Delete my voiceprint", surfaceAlt, textPrimary) { remote.guard.removeProfile(mic); remote.saveVoiceprint(); remote.guardOn = false; close() })
+        if (remote.guard.exportProfiles() != "{}") addView(fullButton("Delete voiceprints", surfaceAlt, textPrimary) {
+            AlertDialog.Builder(this@MainActivity).setTitle("Delete all saved voiceprints?")
+                .setMessage("This turns off Voice Guard for all microphones on this phone.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                    remote.clearVoiceprints()
+                    close()
+                }.show()
+        })
     }
 
     private fun enroll(prompt: TextView, mic: String, done: (Boolean) -> Unit) {
         val engine = remote.engine
         val clips = ArrayList<FloatArray>()
-        val wasOn = engine.isListening
-        if (wasOn) engine.stopHotMic()
+        remote.stopListening()
+        val destination = remote.link
         fun ask() { prompt.text = "Say (${clips.size + 1} of ${VoiceGuard.PHRASES.size}):\n${VoiceGuard.PHRASES[clips.size]}" }
         ask()
         engine.enrollment = { u ->
@@ -467,10 +697,24 @@ class MainActivity : UiActivity() {
                     engine.enrollment = null
                     engine.stopHotMic()
                     prompt.text = "Checking…"
+                    enrollmentCheck = true
+                    val previous = remote.guard.exportProfiles()
                     Thread {
-                        val ok = remote.guard.enroll(mic, clips, floor)
-                        if (ok) remote.saveVoiceprint()
-                        runOnUiThread { prompt.text = if (ok) "Saved." else "The recordings did not match each other. Try again somewhere quieter."; done(ok); if (wasOn) remote.startListening() }
+                        val candidate = remote.guard.analyze(clips, floor)
+                        runOnUiThread {
+                            enrollmentCheck = false
+                            if (!prompt.isAttachedToWindow || destination !== remote.link || isDestroyed) return@runOnUiThread
+                            val matched = candidate != null
+                            if (candidate != null) remote.guard.store(mic, candidate)
+                            val saved = matched && remote.saveVoiceprint()
+                            if (!saved) remote.guard.importProfiles(previous)
+                            prompt.text = when {
+                                saved -> "Saved."
+                                !matched -> "The recordings did not match. Try again somewhere quieter."
+                                else -> "Could not save securely. Unlock the phone and try again."
+                            }
+                            done(saved)
+                        }
                     }.start()
                 }
             }
@@ -480,14 +724,15 @@ class MainActivity : UiActivity() {
 
     private fun openOverlays(): Unit = dialog("Gym Monster overlays") {
         addView(label("Cards shown over Speediance on the Gym Monster itself.", 13f, textMuted))
+        val request = remote.link
         val status = label("Loading…", 13f, textMuted)
         addView(status)
         Thread {
-            val cfg = runCatching { remote.link.request("GET", "/overlays") }.getOrNull()
+            val cfg = runCatching { request.request("GET", "/overlays") }.getOrNull()
             runOnUiThread {
                 if (cfg == null) { status.text = "Not connected to the Gym Monster."; return@runOnUiThread }
                 status.text = ""
-                fun put(o: JSONObject) = Thread { val r = runCatching { remote.link.request("PUT", "/overlays", o) }.getOrNull(); runOnUiThread { status.text = if (r?.optBoolean("ok") == true) "Saved" else "Could not save" } }.start()
+                fun put(o: JSONObject) = Thread { val r = runCatching { request.request("PUT", "/overlays", o) }.getOrNull(); runOnUiThread { status.text = if (r?.optBoolean("ok") == true) "Saved" else "Could not save" } }.start()
                 for ((k, t) in listOf("stats_bar" to "Stats bar", "exercise_card" to "Current exercise", "progress_panel" to "Progress trends", "custom_note_banner" to "My exercise notes"))
                     addView(toggle(t, "", cfg.optBoolean(k, true)) { put(JSONObject().put(k, it)) })
                 addView(toggle("Exercise card at the bottom", "If it covers something you need.", cfg.optString("exercise_corner").startsWith("bottom")) { put(JSONObject().put("exercise_corner", if (it) "bottom_left" else "top_left")) })
@@ -496,156 +741,253 @@ class MainActivity : UiActivity() {
         }.start()
     }
 
+    private fun openBluetoothSettings() {
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+            .onFailure { remote.say(BleTransport.PAIR, false) }
+    }
+
+    private fun connectionLabel() = when (remote.link.active) {
+        "Wi-Fi" -> if (remote.target.helperEncrypted) "Encrypted Wi-Fi" else "Original Wi-Fi"
+        else -> remote.link.active ?: "Connecting"
+    }
+
+    private fun wifiSelector(encrypted: Boolean, select: (Boolean) -> Unit): LinearLayout {
+        val status = label("", 14f, textPrimary, true)
+        fun update(on: Boolean) {
+            status.text = if (on) "Encrypted Wi-Fi · HTTPS only" else "Original Wi-Fi · HTTP"
+            status.setTextColor(if (on) green else amber)
+        }
+        update(encrypted)
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(status)
+            addView(toggle("Encrypted Wi-Fi", "", encrypted) { on -> update(on); select(on) })
+            addView(label("Use Original Wi-Fi only on a trusted network. The helper code, commands, notes, video and audio travel unencrypted. Encrypted Wi-Fi requires an updated helper and never switches to HTTP.", 13f, textMuted)
+                .apply { setPadding(0, 0, 0, dp(12)) })
+        }
+    }
+
     private fun openConnectionSettings(): Unit = dialog("Connection") { close ->
+        if (remote.demoMode) {
+            addView(label("Demo Mode is isolated from your Gym Monster and Open Manager. Leave the demo before connecting.", 15f))
+            addView(fullButton("Leave demo", surfaceAlt, textPrimary) { close(); leaveDemo() })
+            return@dialog
+        }
+        val old = remote.target
+        addView(wifiSelector(old.helperEncrypted) { on ->
+            if (remote.target === old && !remote.demoMode) remote.savePairing(old.withEncryption(on))
+            close()
+        })
         for ((id, title, detail) in listOf(
-            Triple("hybrid", "Wi-Fi with Bluetooth backup", "Uses whichever answers, and switches if one drops."),
-            Triple("bluetooth", "Bluetooth with Wi-Fi backup", "For a gym with no shared Wi-Fi. Mirror and audio still need Wi-Fi."),
+            Triple("hybrid", "Wi-Fi with Bluetooth backup", "Stays on the working connection if one drops."),
+            Triple("bluetooth", "Bluetooth with Wi-Fi backup", "Mirror and audio still need Wi-Fi."),
             Triple("wifi", "Wi-Fi only", ""))) {
             val chosen = remote.connection == id
             addView(fullButton(title, if (chosen) greenDark else surfaceAlt, if (chosen) green else textPrimary) {
-                remote.connection = id
+                if (id != remote.connection) remote.connection = id
                 if (id != "wifi" && !BleTransport.permitted(this@MainActivity)) requestPermissions(BleTransport.PERMISSIONS, 2002)
-                close(); openConnectionSettings()
+                close()
             })
-            if (detail.isNotEmpty()) addView(label(detail, 12f, textMuted).apply { setPadding(0, 0, 0, dp(8)) })
+            if (detail.isNotEmpty()) addView(label(detail, 13f, textMuted).apply { setPadding(0, 0, 0, dp(8)) })
         }
-        addView(label("Now: " + (remote.link.active ?: "not connected"), 14f).apply { setPadding(0, dp(8), 0, dp(8)) })
+        addView(label("Now · " + connectionLabel(), 14f).apply { setPadding(0, dp(8), 0, dp(8)) })
+        addView(label("For Bluetooth, pair the Gym Monster in Android settings and confirm pairing on the machine. Return here when paired.", 14f, textMuted)
+            .apply { setPadding(0, dp(4), 0, dp(8)) })
+        addView(fullButton("Open Bluetooth settings", surfaceAlt, textPrimary) { close(); openBluetoothSettings() })
         addView(fullButton("Find devices", surfaceAlt, textPrimary) { close(); openConnectionSheet() })
-        addView(fullButton("Enter by hand", surfaceAlt, textPrimary) { close(); openManualEntryDialog() })
+        addView(fullButton("Edit pairing", surfaceAlt, textPrimary) { close(); openManualEntryDialog() })
+        addView(fullButton("Forget pairing", surfaceAlt, textPrimary) { close(); forgetPairing() })
+    }
+
+    private fun forgetPairing() {
+        if (remote.demoMode) return
+        AlertDialog.Builder(this).setTitle("Forget pairing on this phone?")
+            .setMessage("This stops listening and audio, then removes the saved machine and manager addresses, codes and tokens. You can also revoke this phone’s token in Open Manager under Access.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Forget pairing") { _, _ ->
+                cancelPairing()
+                remote.forget()
+                scroll.scrollTo(0, 0)
+            }.show()
     }
 
     private fun openConnectionSheet() {
+        if (remote.demoMode) return leaveDemo()
+        if (pairDialog?.isShowing == true) return
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(10))
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+            addView(label("Open the latest Open GM on your Mac on this Wi-Fi. Choose your Mac, then enter this phone’s verification code there.", 14f, textMuted))
         }
-        body.addView(TextView(this).apply {
-            text = "Discovered on Wi-Fi"
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(textMuted)
-            setPadding(0, 0, 0, dp(8))
-        })
-
-        if (discoveredHosts.isEmpty()) {
-            body.addView(TextView(this).apply {
-                text = "Nothing found yet. Open OpenGM on your Mac on the same Wi-Fi, or enter the address and pairing code shown by Open GM Helper on the Gym Monster."
-                textSize = 13f; setTextColor(textMuted); setPadding(0, 0, 0, dp(10))
-            })
-        } else {
-            for (d in discoveredHosts) {
-                val badge = when (d.kind) {
-                    "opengm_mac" -> "Mac Host · Auto-Pair"
-                    "gm_adb_connect" -> "Gym Monster (ADB)"
-                    else -> "Gym Monster (Pairing)"
+        discoveryList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(discoveryList)
+        if (remote.target.hasHelper || remote.target.hasManager) {
+            body.addView(fullButton("Connection settings", surfaceAlt, textPrimary) { pairDialog?.dismiss(); openConnectionSettings() })
+        }
+        body.addView(fullButton("Enter pairing details", surfaceAlt, textPrimary) { pairDialog?.dismiss(); openManualEntryDialog() })
+        body.addView(fullButton("Setup guide", surfaceAlt, textPrimary) { setupGuide() })
+        pairDialog = AlertDialog.Builder(this).setTitle("Connect")
+            .setView(ScrollView(this).apply { addView(body) }).setNegativeButton("Close", null).create().apply {
+                setOnDismissListener {
+                    discovery.stop()
+                    discoveryList = null
+                    pairDialog = null
+                    discoveredHosts = emptyList()
                 }
-                body.addView(LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = rounded(surfaceAlt, green, 12)
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = dp(8)
-                    }
-                    setOnClickListener {
-                        pairDialog?.dismiss()
-                        if (d.kind == "opengm_mac") {
-                            requestNearbyPair(d)
-                        } else {
-                            remote.helperHost = d.address
-                            remote.helperPort = 8765
-                            remote.hostName = d.name
-                            openManualEntryDialog()
-                        }
-                    }
-                    addView(TextView(this@MainActivity).apply { text = d.name; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(textPrimary) })
-                    addView(TextView(this@MainActivity).apply { text = "$badge · ${d.address}"; textSize = 12f; setTextColor(green) })
-                })
+                show()
             }
-        }
+        updateDevices()
+        discovery.start()
+    }
 
-        body.addView(TextView(this).apply {
-            text = "GM1 v3.16 (31600): Logo 5× → APP Version 6× → Setting → USB debugging ON → Wireless debugging ON.\nGM1 v3.17+ and GM2/2S: USB keyboard WIN+N → Settings → Build number 7× → Wireless debugging ON."
-            textSize = 11f; setTextColor(textMuted); setPadding(0, dp(8), 0, dp(4))
+    private fun updateDevices() {
+        val list = discoveryList ?: return
+        list.removeAllViews()
+        val macs = discoveredHosts.filter { it.kind == "opengm_mac" && AddressPolicy.local(it.address) }
+        list.addView(label(if (macs.isEmpty()) "Looking for your Mac…" else "Available Macs", 14f, green, true)
+            .apply { setPadding(0, dp(12), 0, dp(12)) })
+        for (d in macs) list.addView(fullButton("${d.name} · ${d.address}", green, bg) {
+            pairDialog?.dismiss()
+            requestNearbyPair(d)
         })
+    }
 
-        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("Connect")
-            .setView(body)
-            .setNeutralButton("Enter by hand") { _, _ -> openManualEntryDialog() }
-            .setNegativeButton("Close", null)
-            .create()
-        pairDialog = dialog
-        dialog.show()
+    private fun cancelPairing() {
+        pairingRequest++
+        pairingPending = false
+        approval?.dismiss()
+        approval = null
     }
 
     private fun requestNearbyPair(target: DiscoveredHost) {
+        if (remote.demoMode || !trustedAdvertisement("2", target.address, target.managerPort, target.managerPin)) return
         val raw = Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-        val hash = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.US_ASCII)).joinToString("") { "%02x".format(it) }
-        val base = "http://${target.address}:${target.managerPort}"
-        remote.say("Press Allow on ${target.name}…")
-        pairPolling = true
+        val hash = SecureTransport.digest(raw.toByteArray(Charsets.US_ASCII))
+        val base = "https://${target.address}:${target.managerPort}"
+        val nonce = ++pairingRequest
+        val current = remote.link
+        fun active() = nonce == pairingRequest && current === remote.link && !remote.demoMode && !isDestroyed
+        pairingPending = true
+        remote.say("Connecting to ${target.name}…")
+        val prompt = AlertDialog.Builder(this).setTitle("Pair with your Mac")
+            .setMessage("Verifying ${target.name}…")
+            .setNegativeButton("Cancel") { _, _ -> cancelPairing(); remote.say("Pairing cancelled.") }
+            .setOnCancelListener { cancelPairing(); remote.say("Pairing cancelled.") }
+            .create()
+        approval = prompt
+        prompt.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        prompt.show()
         Thread {
-            val end: String = try {
-                val id = managerCall("POST", "$base/api/v1/nearby-pairing", JSONObject().put("action", "begin").put("name", "${Build.MANUFACTURER} ${Build.MODEL}".trim()).put("proof", hash), "").optString("id")
-                if (id.isEmpty()) "Open Manager is not running on ${target.name}."
-                else {
-                    var result = "Nobody pressed Allow in time."
+            var result = "The pairing request timed out. Try again."
+            var pairing: Pairing? = null
+            try {
+                val first = managerCall("POST", "$base/api/v1/nearby-pairing", JSONObject().put("action", "begin")
+                    .put("name", "Android phone").put("proof", hash), "", target.managerPin, ::active)
+                val id = (first.opt("id") as? String).orEmpty()
+                if (id.isEmpty() || first.optString("state") != "pending") {
+                    result = if (first.optString("state") == "busy") "There are too many pairing requests. Try again shortly."
+                        else "Update Open Manager on your Mac and try pairing again."
+                } else {
+                    val verify = SecureTransport.approvalCode(target.managerPin, id, hash)
+                    runOnUiThread {
+                        if (active()) prompt.setMessage("Enter this code in Open GM on your Mac.\n\n$verify\n\nOnly enter it on the Mac you selected. Do not share it with anyone else.")
+                    }
                     for (i in 0 until 60) {
-                        if (!pairPolling) return@Thread
                         Thread.sleep(1500)
-                        val r = managerCall("POST", "$base/api/v1/nearby-pairing", JSONObject().put("action", "check").put("id", id).put("proof", raw).put("claim", true), "")
+                        if (!active()) return@Thread
+                        val r = managerCall("POST", "$base/api/v1/nearby-pairing", JSONObject().put("action", "check").put("id", id)
+                            .put("proof", raw).put("claim", true), "", target.managerPin, ::active)
                         when (r.optString("state")) {
                             "paired" -> {
-                                remote.host = target.address
-                                remote.managerPort = target.managerPort
-                                remote.managerUrl = ""
-                                remote.managerToken = r.optString("manager_token")
-                                remote.helperHost = r.optString("helper_host").ifEmpty { target.address }
-                                remote.helperPort = r.optInt("helper_port", 8765)
-                                remote.helperToken = r.optString("helper_token")
-                                remote.hostName = target.name
-                                remote.savePairing()
-                                result = "Paired with ${target.name}."
+                                pairing = Pairing.nearby(r, target.address, target.managerPort, target.managerPin, target.name)
                                 break
                             }
-                            "denied" -> { result = "${target.name} said no."; break }
-                            "expired" -> { result = "The request ran out. Try again."; break }
+                            "denied" -> { result = "${target.name} declined the request."; break }
+                            "expired" -> { result = "The request expired. Try again."; break }
                         }
                     }
-                    result
                 }
-            } catch (e: Exception) { "Could not pair: ${e.message}" }
-            pairPolling = false
-            remote.say(end)
+            } catch (_: Exception) { result = "Could not verify the Mac. Check that the latest Open Manager is running on your Wi-Fi." }
+            runOnUiThread {
+                if (!active()) return@runOnUiThread
+                pairingPending = false
+                approval = null
+                prompt.dismiss()
+                val next = pairing
+                if (next == null) {
+                    remote.say(result, false)
+                    AlertDialog.Builder(this).setTitle("Pairing stopped").setMessage(result).setPositiveButton("OK", null).show()
+                } else if (remote.savePairing(next)) {
+                    remote.say("Paired with ${target.name}.")
+                    if (next.hasHelper && remote.connection != "wifi" && !BleTransport.permitted(this))
+                        requestPermissions(BleTransport.PERMISSIONS, 2002)
+                }
+            }
         }.start()
     }
 
-    private fun openManualEntryDialog(): Unit = dialog("Enter by hand") { close ->
-        addView(label("Gym Monster (shown in Open GM Helper on the machine)", 12f, textMuted))
-        val ip = makeInput("Address, or empty for Bluetooth only", remote.helperHost); addView(ip)
-        val port = makeInput("Port", remote.helperPort.toString()); addView(port)
-        val code = makeInput("Pairing code", remote.helperToken); addView(code)
-        addView(label("Open Manager (optional: dashboard, coach, health)", 12f, textMuted))
-        val url = makeInput("https://example.com/opengm or http://192.168.1.10:5001", remote.managerBase().orEmpty()); addView(url)
-        val token = makeInput("API token", remote.managerToken); addView(token)
-        addView(fullButton("Save", green, Color.WHITE) {
-            remote.helperHost = ip.text.toString().trim()
-            remote.helperPort = port.text.toString().trim().toIntOrNull() ?: 8765
-            remote.helperToken = code.text.toString().trim()
-            remote.managerUrl = url.text.toString().trim().trimEnd('/')
-            remote.managerToken = token.text.toString().trim()
-            remote.hostName = remote.helperHost.ifEmpty { "Gym Monster" }
-            remote.savePairing()
-            if (remote.connection != "wifi" && !BleTransport.permitted(this@MainActivity)) requestPermissions(BleTransport.PERMISSIONS, 2002)
-            close()
+    private fun openManualEntryDialog() {
+        if (remote.demoMode) return
+        cancelPairing()
+        val old = remote.target
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(8)) }
+        val sheet = AlertDialog.Builder(this).setTitle("Pairing details").setView(ScrollView(this).apply { addView(body) })
+            .setNegativeButton("Cancel", null).create()
+        fun field(hint: String, value: String = "", secret: Boolean = false) = makeInput(hint, value).apply {
+            if (secret) {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            }
+            body.addView(this)
+        }
+        body.addView(label("Gym Monster", 16f, textPrimary, true))
+        body.addView(label("Use the address and code from Open GM Helper. Leave the address blank for Bluetooth only.", 13f, textMuted).apply { setPadding(0, dp(4), 0, dp(8)) })
+        val ip = field("Local address", old.helperHost)
+        val port = field("Port", old.helperPort.toString()).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        val code = field(if (old.hasHelper) "Pairing code saved" else "Pairing code", secret = true)
+        var encrypted = old.helperEncrypted
+        body.addView(wifiSelector(encrypted) { encrypted = it })
+        body.addView(label("Open Manager", 16f, textPrimary, true))
+        body.addView(label("Optional for Dashboard, Coach and Health. Use the HTTPS address and pairing token from Access.", 13f, textMuted)
+            .apply { setPadding(0, dp(4), 0, dp(8)) })
+        val url = field("https://example.com/opengm", old.managerUrl).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val token = field(if (old.hasManager) "API token saved" else "API token from Access", secret = true)
+        if (old.hasHelper || old.hasManager) body.addView(label("If an address or port changes, enter its code or token again.", 13f, amber))
+        body.addView(label("For Bluetooth, pair the Gym Monster in Android settings first.", 13f, textMuted)
+            .apply { setPadding(0, dp(6), 0, dp(8)) })
+        val problem = label("", 14f, amber)
+        body.addView(problem)
+        body.addView(fullButton("Save pairing", green, bg) {
+            if (old !== remote.target || remote.demoMode) { sheet.dismiss(); return@fullButton }
+            val host = ip.text.toString().trim()
+            val hp = port.text.toString().trim().toIntOrNull() ?: 0
+            val p = Pairing.manual(old, host, hp, code.text.toString().trim(), url.text.toString().trim(), token.text.toString().trim())
+                .withEncryption(encrypted)
+            p.problem()?.let { problem.text = it; return@fullButton }
+            if (!remote.savePairing(p)) { problem.text = remote.feedback; return@fullButton }
+            sheet.dismiss()
+            if (p.hasHelper && (remote.connection != "wifi" || p.helperHost.isEmpty())) {
+                if (p.helperHost.isEmpty() && remote.connection == "wifi") remote.connection = "bluetooth"
+                if (!BleTransport.permitted(this)) requestPermissions(BleTransport.PERMISSIONS, 2002)
+            }
         })
+        sheet.show()
+        sheet.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
 
-    private val healthUse = "Reads workouts, sleep, steps, distance, active calories, heart and body measurements from the last 30 days, and sends them to your Open Manager. Nothing goes to the makers of this app."
-
-    private fun openPrivacy(): Unit = dialog("Privacy") {
-        addView(label("Speech is recognized on this phone. Your voice is not sent anywhere.", 15f))
-        addView(label("Health Connect: $healthUse", 15f).apply { setPadding(0, dp(10), 0, dp(10)) })
+    private fun openPrivacy(): Unit = dialog("Privacy") { close ->
+        addView(label("Hands-free speech is recognized on this phone. Your assistant may process its own requests under its own policy.", 15f))
+        addView(label("Voice Guard stores a voiceprint on this phone. Field Debug saves transcripts and speech clips only if you turn recording on. You choose whether to share the ZIP.", 15f)
+            .apply { setPadding(0, dp(10), 0, dp(10)) })
+        addView(label(TrainingPages.HEALTH_USE, 15f))
+        addView(label("Original Wi-Fi sends the helper code, commands, notes, video and audio unencrypted. Use it only on trusted Wi-Fi. Encrypted Wi-Fi verifies the helper and uses HTTPS. Manager and health data always use HTTPS. Bluetooth requires pairing. Coach asks before sharing a message and its context with Anthropic. Build by voice asks before sharing your edited request with your chosen provider.", 15f)
+            .apply { setPadding(0, dp(10), 0, dp(10)) })
+        if (remote.debug.hasExports()) addView(fullButton("Delete diagnostic exports", surfaceAlt, textPrimary) {
+            remote.debug.deleteExports(); close(); remote.say("Diagnostic exports deleted.")
+        })
+        if (!remote.demoMode && (remote.target.hasHelper || remote.target.hasManager)) addView(fullButton("Forget pairing", surfaceAlt, textPrimary) { close(); forgetPairing() })
         addView(fullButton("Read the privacy policy", surfaceAlt, textPrimary) {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md"))) }
         })
@@ -698,165 +1040,24 @@ class MainActivity : UiActivity() {
             })
         }
 
-        val testBtn = fullButton("Test Mic (Speak for 1.4s)", blue, Color.WHITE) {
-            val wasHot = remote.engine.isListening
-            if (wasHot) remote.stopListening()
-            statusTv.text = "Listening for 1.4s… say a word into your mic."
-            remote.engine.measureMicPeak(1400L) { routed, peak ->
-                if (peak < 0f) {
-                    statusTv.text = "Mic test unavailable (check Microphone permission)."
-                } else {
-                    val pct = (peak * 100f).toInt().coerceAtMost(100)
-                    val verdict = if (peak > 0.02f) "Audio detected!" else "Very quiet — check RX plug / TX mute."
-                    statusTv.text = "Routed: $routed\nPeak level: $pct% — $verdict"
+        val testBtn = fullButton("Test microphone for 1.4 seconds", blue, Color.WHITE) {
+            withMic {
+                if (!dlg.isShowing) return@withMic
+                remote.stopListening()
+                statusTv.text = "Listening for 1.4 seconds… say a word into your mic."
+                remote.engine.measureMicPeak(1400L) { routed, peak ->
+                    if (peak < 0f) {
+                        statusTv.text = "Microphone test unavailable. Check microphone access."
+                    } else {
+                        val pct = (peak * 100f).toInt().coerceAtMost(100)
+                        val verdict = if (peak > 0.02f) "Audio detected." else "Very quiet. Is the mic connected and unmuted?"
+                        statusTv.text = "Input · $routed\nPeak · $pct% — $verdict"
+                    }
                 }
-                if (wasHot) remote.startListening()
             }
         }
         body.addView(testBtn)
         dlg.show()
     }
 
-    // Dashboard
-
-    private fun renderDashboard() {
-        val d = dashboardData
-        if (d == null) {
-            pageContainer.addView(card().apply {
-                addView(label(managerError.ifEmpty { if (remote.managerBase() == null) "Pair with Open Manager to see your training." else "Loading…" }, 14f, textMuted).apply { setPadding(0, 0, 0, dp(10)) })
-                addView(fullButton(if (remote.managerBase() == null) "Connect" else "Refresh", green, Color.WHITE) { if (remote.managerBase() == null) openConnectionSheet() else refreshDashboard() })
-            })
-            return
-        }
-        val today = d.optJSONObject("today") ?: JSONObject()
-        val stats = d.optJSONObject("stats") ?: JSONObject()
-        pageContainer.addView(statPair("Today's volume", "${today.optDouble("volume", 0.0).toInt()}", "Today's sessions", "${today.optInt("sessions", 0)}"))
-        pageContainer.addView(statPair("Streak", "${stats.optInt("streak_days", 0)} d", "Volume this week", "${stats.optDouble("volume_this_week", 0.0).toInt()}"))
-        pageContainer.addView(fullButton("Refresh", surfaceAlt, textPrimary) { refreshDashboard() })
-    }
-
-    private fun statPair(l1: String, v1: String, l2: String, v2: String): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        listOf(l1 to v1, l2 to v2).forEachIndexed { i, (label, value) ->
-            addView(card().apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    bottomMargin = dp(10)
-                    if (i == 0) marginEnd = dp(8)
-                }
-                addView(TextView(this@MainActivity).apply { text = label; textSize = 12f; setTextColor(textMuted) })
-                addView(TextView(this@MainActivity).apply { text = value; textSize = 28f; setTypeface(typeface, Typeface.BOLD); setTextColor(textPrimary) })
-            })
-        }
-    }
-
-    // Coach
-
-    private fun renderCoach() {
-        val logCard = card().apply {
-            if (coachMessages.isEmpty()) {
-                addView(TextView(this@MainActivity).apply {
-                    text = "Tell Coach about your week: days you can train, what hurts, how you slept, or a session you skipped."
-                    textSize = 14f; setTextColor(textMuted)
-                })
-            } else {
-                for ((role, text) in coachMessages) {
-                    val isUser = role == "user"
-                    addView(TextView(this@MainActivity).apply {
-                        this.text = text
-                        textSize = 14f
-                        setTextColor(Color.WHITE)
-                        setPadding(dp(12), dp(10), dp(12), dp(10))
-                        background = rounded(if (isUser) greenDark else surfaceAlt, Color.TRANSPARENT, 14)
-                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = dp(8)
-                            if (isUser) marginStart = dp(40) else marginEnd = dp(40)
-                        }
-                    })
-                }
-            }
-        }
-        pageContainer.addView(logCard)
-
-        val composer = card().apply {
-            val input = makeInput("Ask Coach…", "")
-            addView(input)
-            addView(fullButton("Send Message", green, Color.WHITE) {
-                val msg = input.text.toString().trim()
-                if (msg.isEmpty()) return@fullButton
-                coachMessages.add("user" to msg)
-                renderCurrentTab()
-                fetchManager("POST", "/api/v1/coach/chat", JSONObject().put("message", msg)) { raw ->
-                    val reply = raw.optJSONObject("reply")?.optString("reply") ?: raw.optString("error", "Coach did not answer.")
-                    coachMessages.add("coach" to reply)
-                    if (activeTab == "coach") renderCurrentTab()
-                }
-            })
-        }
-        pageContainer.addView(composer)
-    }
-
-    // Health
-
-    private fun renderHealth() {
-        val ready = healthData?.optJSONObject("readiness")
-        pageContainer.addView(card().apply {
-            addView(label("Readiness", 12f, textMuted))
-            addView(label(ready?.takeUnless { it.isNull("score") }?.let { "${it.optInt("score")} · ${it.optString("label")}" } ?: "Not enough data yet", 26f, textPrimary, true))
-            ready?.optJSONArray("reasons")?.let { a -> for (i in 0 until a.length()) addView(label(a.getString(i), 13f, textMuted)) }
-        })
-        val metrics = healthData?.optJSONObject("metrics") ?: JSONObject()
-        for (k in metrics.keys()) {
-            val item = metrics.optJSONObject(k) ?: continue
-            pageContainer.addView(card().apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(label(mapOf("hrv" to "Heart rate variability", "resting_hr" to "Resting heart rate", "sleep_hours" to "Sleep")[k] ?: pretty(k), 15f).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-                addView(label("${item.num("value")} ${item.optString("unit")}".trim(), 16f, green, true))
-            })
-        }
-        if (managerError.isNotEmpty()) pageContainer.addView(label(managerError, 13f, amber))
-        pageContainer.addView(label(healthUse, 13f, textMuted))
-        pageContainer.addView(chipRow(chip("Privacy", surfaceAlt, textPrimary) { openPrivacy() }))
-        pageContainer.addView(fullButton("Sync from Health Connect", blue, Color.WHITE) {
-            val no = HealthSync.unavailableReason()
-            if (no != null) { managerError = no; renderCurrentTab() } else if (HealthSync.anyGranted(this)) syncHealth() else requestPermissions(HealthSync.PERMISSIONS, 2003)
-        })
-    }
-
-    private fun syncHealth() {
-        if (!HealthSync.anyGranted(this)) { managerError = "Allow at least one kind of health data to sync."; return renderCurrentTab() }
-        managerError = "Reading Health Connect…"
-        renderCurrentTab()
-        Thread {
-            val data = runCatching { HealthSync.collect(this) }
-            runOnUiThread {
-                data.onFailure { managerError = "Health Connect: ${it.message}"; renderCurrentTab() }
-                data.onSuccess { d ->
-                    fetchManager("POST", "/api/v1/health/import", d) { r ->
-                        managerError = if (r.has("imported_metrics")) "Synced ${r.optInt("imported_metrics")} measurements and ${r.optInt("imported_activities")} activities." else r.optString("error", "Sync failed.")
-                        refreshHealth()
-                    }
-                }
-            }
-        }.start()
-    }
-
-    // Open Manager
-
-    private fun refreshDashboard() = fetchManager("GET", "/api/v1/dashboard", null) { r ->
-        if (r.has("error")) managerError = r.optString("error") else { dashboardData = r; managerError = "" }
-        if (activeTab == "dashboard") renderCurrentTab()
-    }
-
-    private fun refreshHealth() = fetchManager("GET", "/api/v1/health/summary", null) { r ->
-        if (r.has("error")) managerError = r.optString("error") else healthData = r
-        if (activeTab == "health") renderCurrentTab()
-    }
-
-    private fun fetchManager(method: String, path: String, body: JSONObject?, done: (JSONObject) -> Unit) {
-        val base = remote.managerBase() ?: return done(JSONObject().put("error", "Pair with Open Manager first."))
-        Thread {
-            val r = try { managerCall(method, base + path, body, remote.managerToken) } catch (e: Exception) { JSONObject().put("error", "Open Manager did not answer: ${e.message}") }
-            runOnUiThread { if (!isDestroyed) done(r) }
-        }.start()
-    }
 }

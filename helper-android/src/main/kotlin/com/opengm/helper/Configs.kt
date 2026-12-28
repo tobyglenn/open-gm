@@ -14,8 +14,15 @@ data class AutoExtraWeightConfig(
     val nonBarbellMax: Double = 15.0,
     val unit: String = "lbs"
 ) {
+    fun valid(): Boolean {
+        val limit = if (unit == "kg") 100.0 else 220.0
+        return unit in setOf("kg", "lbs") && targetPct in 0.0..100.0 &&
+            barbellMin in 0.0..barbellMax && barbellMax <= limit &&
+            nonBarbellMin in 0.0..nonBarbellMax && nonBarbellMax <= limit
+    }
+
     fun compute(mainWeight: Double, implement: String): Double {
-        if (!enabled) return 0.0
+        if (!enabled || !valid()) return 0.0
         val isBarbell = implement.equals("barbell", ignoreCase = true)
         val lo = if (isBarbell) barbellMin else nonBarbellMin
         val hi = max(lo, if (isBarbell) barbellMax else nonBarbellMax)

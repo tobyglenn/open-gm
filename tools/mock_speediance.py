@@ -53,6 +53,37 @@ class World:
                              "recommendedWeight": 8, "dataStatType": 6, "completionMethod": 5, "templatePresetList": [], "actionLibraryList": [{"id": 9900, "coachId": 1, "coach": {"id": 1, "name": "Coach"}, "title": "Vita Pull"}]})
         self.by_name = {e["title"]: e for e in self.library}
         self.by_id = {e["id"]: e for e in self.library}
+        # Catalog listings can outlive their detail pages. Keep these separate
+        # so tests can remove a course between opening it and scheduling it.
+        self.courses, self.course_details, self.course_bookings = [], {}, {}
+        self.course_requests = []
+        for number, title, category, difficulty, minutes, device, gear, focus in (
+            (701, "Press & pull", "Strength", 2, 28, 1, "1,2", (0, 10)),
+            (702, "Core reset", "Mobility", 1, 12, 1001, "", (23, 24)),
+            (703, "Leg day essentials", "Strength", 1, 25, 1, "1", (3, 7)),
+            (704, "Upper body ladder", "Strength", 3, 45, 1, "3", (14, 15)),
+            (705, "Coach’s choice", "Strength", 2, 24, 1, "4", (20, 13)),
+            (706, "Retired ride", "Cycling", 2, 20, 3, "", ()),
+        ):
+            row = {"id": number, "code": f"C{number}", "courseTitle": title, "durationMinute": minutes,
+                   "deviceType": device, "difficultyId": difficulty, "categoryList": [{"categoryName": category}],
+                   "accessories": gear, "isHot": number == 701, "isNew": number == 702, "isMyFavorites": number == 703,
+                   "status": int(number == 706), "isDeprecated": 0, "permission": int(number == 705)}
+            self.courses.append(row)
+            if number != 706:
+                actions = [{**self.library[i], "setsAndReps": "8,8,6", "isPermission": True} for i in focus]
+                if number == 702:
+                    actions[0].update(completionMethod=2, setsAndReps="30,30")
+                self.course_details[number] = {**row, "isPermission": number != 705, "actionLibraryList": actions,
+                                               "estimatedCalorie": minutes * 5, "estimatedCapacity": minutes * 40}
+        self.programs = [{"id": 801, "name": "Start strong", "description": "Alternate core work with lower body strength.",
+                          "weekCount": 2, "weekTrainingFrequency": 2, "difficultyId": 1, "deviceType": 1,
+                          "categoryList": [{"name": "Strength"}], "tagList": [{"name": "Foundation"}],
+                          "permission": 0, "isPermission": False, "status": 0}]
+        self.program_details = {801: {**self.programs[0], "isPermission": True, "exclusivePlanWeekList": [
+            {"week": week, "exclusivePlanDayList": [
+                {"day": day, **({"courseList": [self.courses[1 if day == 1 else 2]]} if day in (1, 4) else {})}
+                for day in range(1, 8)]} for week in (1, 2)]}}
         self.unit, self.next_id = 0, 5000
         self.templates: dict[int, dict] = {}
         self.booked: dict[str, list[str]] = {}
@@ -127,6 +158,8 @@ class World:
             # As in the real calendar, a finished workout takes the place of its booking.
             plans = [{"title": t, "code": None, "isReservation": False} for t in finished]
             plans += [{"title": names[c], "code": c, "templateCode": c, "isReservation": True} for c in self.booked.get(d, []) if c in names and names[c] not in finished]
+            plans += [{"title": self.course_details[i]["courseTitle"], "code": self.course_details[i]["code"],
+                       "courseId": i, "isReservation": True} for i in self.course_bookings.get(d, []) if i in self.course_details]
             out.append({"date": d, "trainingPlanList": plans})
             day += timedelta(days=1)
         return out
@@ -214,8 +247,27 @@ def make_handler(world: World):
                 if p.endswith("/userinfo"):
                     world.unit = body.get("unit", world.unit)
                     return self.reply(True)
-                if "/course/" in p or "exclusivePlan" in p:
-                    return self.reply([])
+                if p.endswith(("/course/page", "/exclusivePlan/page")):
+                    rows = world.courses if p.endswith("/course/page") else world.programs
+                    page, size = int(q["pageNo"]), int(q["pageSize"])
+                    return self.reply(rows[(page - 1) * size:page * size])
+                if "/course/info/" in p or "/exclusivePlan/" in p:
+                    details = world.course_details if "/course/info/" in p else world.program_details
+                    item = details.get(int(p.rsplit("/", 1)[1]))
+                    if item is None:
+                        return self.reply(None, code=100026, message="Resource has been removed.")
+                    return self.reply(item)
+                if p.endswith("/courseReservation") and self.command == "POST":
+                    world.course_requests.append(body)
+                    number = body["courseId"]
+                    if not world.course_details.get(number, {}).get("isPermission"):
+                        return self.reply(False)
+                    bookings = world.course_bookings.setdefault(body["thatDay"], [])
+                    if body["status"] and number not in bookings:
+                        bookings.append(number)
+                    if not body["status"] and number in bookings:
+                        bookings.remove(number)
+                    return self.reply(True)
             self.reply(None, 404, 404, f"The pretend server has no {p}")
 
         do_GET = do_POST = do_PUT = do_DELETE = handle_any

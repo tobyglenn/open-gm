@@ -4,7 +4,8 @@ import Foundation
 /// Bluetooth LE message format shared with the helper on the Gym Monster. Kotlin twin and full
 /// description: shared-android/LinkProtocol.kt. Both sides are checked against contracts/link-fixture.txt.
 public enum LinkProtocol {
-    public static let service = "8F0E6A10-6D1C-4C1B-9B1E-0F6A4F50474D"
+    // Only discover the service whose helper requires encrypted GATT access.
+    public static let service = "8F0E6A20-6D1C-4C1B-9B1E-0F6A4F50474D"
     public static let nonce = "8F0E6A11-6D1C-4C1B-9B1E-0F6A4F50474D"
     public static let request = "8F0E6A12-6D1C-4C1B-9B1E-0F6A4F50474D"
     public static let response = "8F0E6A13-6D1C-4C1B-9B1E-0F6A4F50474D"

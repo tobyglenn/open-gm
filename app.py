@@ -46,7 +46,9 @@ register_http(app, client, gm_store)
 @app.context_processor
 def _page_basics():
     """`base` goes in front of every address in a page, so the app also works below a path such as /opengm."""
-    return {"base": request.script_root, "hosted": accounts.hosted(), "signed_in": bool(client.credentials.get("token"))}
+    return {"base": request.script_root, "hosted": accounts.hosted(), "signed_in": bool(client.credentials.get("token")),
+            "secure_phone": bool(app.extensions.get("opengm_transport")) and accounts.on_this_computer(),
+            "local_owner": not accounts.hosted() and accounts.on_this_computer(), "session_revision": client.session_revision}
 
 
 def _prefs(kind):
@@ -170,8 +172,8 @@ def index():
 
     try:
         workouts = client.get_user_workouts()
-        # Sort workouts from oldest to newest (so newest is closest to Calendar section)
-        workouts.sort(key=lambda w: w.get('id', 0))
+        # Keep pinned plans first, then the most recently created workouts.
+        workouts.sort(key=lambda w: (not w.get("pinned"), -int(w.get("id") or 0)))
     except Exception as e:
         if _is_auth_error(e):
             client.logout()
@@ -186,21 +188,22 @@ def index():
 @app.route('/settings', methods=['GET', 'POST'])
 def settings():
     if request.method == 'POST':
-        # Manual config save
-        device_type = int(request.form.get('device_type', client.credentials.get('device_type', 1)))
-        allow_monster_moves = bool(request.form.get('allow_monster_moves'))
-        client.save_config(
-            request.form['user_id'],
-            request.form['token'],
-            request.form.get('region', 'Global'),
-            int(request.form.get('unit', 0)),
-            request.form.get('custom_instruction', ''),
-            device_type,
-            allow_monster_moves,
-            client.credentials.get('owned_accessories', []),
-            client.credentials.get('owned_devices', []),
-        )
-        flash("Settings saved!", "success")
+        if accounts.hosted() or not accounts.on_this_computer():
+            return "Manual sign-in is available on the local computer only.", 403
+        candidate = all_accounts.guest().client
+        user_id = request.form.get('user_id', '').strip()
+        token = request.form.get('token', '').strip()
+        if not user_id or not token:
+            flash("Enter your Speediance user ID and session token.", "error")
+            return redirect(url_for('settings'))
+        candidate.update_settings(user_id=user_id, token=token, region=request.form.get('region', 'Global'))
+        try:
+            candidate.get_user_workouts()
+        except Exception:
+            flash("Speediance could not verify this sign-in. Your previous settings are unchanged.", "error")
+            return redirect(url_for('settings'))
+        g.account = all_accounts.use_local_login(candidate)
+        flash("Connected to Speediance.", "success")
         return redirect(url_for('index'))
     
     creds = dict(client.credentials)
@@ -215,6 +218,7 @@ def settings():
             accessories = client.get_accessories()
         except Exception as e:
             flash(f"Error loading accessories: {e}", "error")
+    creds["token"] = bool(creds.get("token"))
     return render_template('settings.html', creds=creds, accessories=accessories)
 
 @app.route('/settings/custom_instruction', methods=['POST'])
@@ -228,6 +232,9 @@ def update_custom_instruction():
 @app.route('/settings/unit', methods=['POST'])
 def update_unit():
     unit = request.form.get('unit')
+    if not client.credentials.get("token") or unit not in ("0", "1"):
+        flash("Sign in and select kilograms or pounds.", "error")
+        return redirect(url_for('settings'))
     success, msg = client.update_unit(unit)
     if success:
         flash("Unit preference updated!", "success")
@@ -265,7 +272,7 @@ def login():
         flash("Too many attempts. Wait ten minutes and try again.", "error")
         return redirect(url_for('settings'))
 
-    account, message = all_accounts.sign_in(email, password, region)
+    account, message = all_accounts.sign_in(email.strip(), password, region)
     if account:
         g.account = account
         if accounts.hosted():
@@ -308,19 +315,20 @@ def unlock():
         if accounts.too_many_attempts(request.remote_addr):
             flash("Too many attempts. Wait ten minutes and try again.", "error")
             return redirect(url_for('unlock'))
-        _, token = all_accounts.from_token((request.form.get('token') or '').strip())
+        account, token = all_accounts.from_token((request.form.get('token') or '').strip())
         if token and "write" in token["scopes"] and "link" not in token["scopes"]:
-            session["hub"] = True
+            prefix = next((t["token_prefix"] for t in account.store.list_api_tokens() if t["id"] == token["id"]), "")
+            session["hub_token"] = f"{token['id']}:{prefix}"
             session.permanent = True
             return redirect(url_for('index'))
         flash("That token is not valid. Create a full-access token in the hub on the computer that runs Open Manager.", "error")
     return render_template('unlock.html')
 
-@app.route('/settings/preload')
+@app.route('/settings/preload', methods=['POST'])
 def preload_assets():
     """Streamed response that downloads all assets."""
     if not client.credentials.get("token"): return "Unauthorized", 401
-    if accounts.hosted(): return "Not available on a hosted server.", 404
+    if accounts.hosted() or not accounts.on_this_computer(): return "Only available on the local computer.", 404
     speediance = client._get_current_object()  # the download goes on after this request ends
 
     def download_url(url):
@@ -491,15 +499,11 @@ def library():
 def refresh_library():
     if not client.credentials.get("token"): return redirect(url_for('settings'))
     
-    # Clear memory and disk cache
-    client.library_cache = None
-    if client.library_cache_file and os.path.exists(client.library_cache_file):
-        try:
-            os.remove(client.library_cache_file)
-        except Exception as e:
-            print(f"Error removing cache file: {e}")
-            
-    flash("Library cache cleared. Reloading from server...", "info")
+    try:
+        refreshed = client.refresh_library()
+        flash(f"Updated {len(refreshed)} exercises.", "success")
+    except Exception:
+        flash("Could not refresh the library. Your previous copy is still available.", "error")
     return redirect(url_for('library'))
 
 @app.route('/exercise/<int:ex_id>')
@@ -508,10 +512,13 @@ def exercise_detail(ex_id):
     
     # 1. Load details
     detail = client.get_exercise_detail(ex_id)
+    if not detail:
+        flash("This exercise is no longer available in your Speediance library.", "error")
+        return redirect(url_for("library"))
     
     # 2. Resolve accessories (IDs -> Objects with Image/Name)
     all_accessories = client.get_accessories()
-    required_ids = detail.get('accessories', '').split(',')
+    required_ids = str(detail.get('accessories') or '').split(',')
     
     mapped_accessories = []
     for acc in all_accessories:
@@ -541,7 +548,7 @@ def api_exercise_detail(ex_id):
     try:
         # Uses the existing cache/request
         detail = client.get_exercise_detail(ex_id)
-        return jsonify(detail)
+        return jsonify(detail) if detail else (jsonify({"error": "This exercise is no longer available."}), 404)
     except Exception as e:
         if _is_auth_error(e):
             return jsonify({"error": str(e)}), 401
@@ -593,8 +600,12 @@ def api_schedule():
         return jsonify({"error": "Missing parameters"}), 400
 
     try:
-        success = client.schedule_workout(date_str, template_code, status)
-        return jsonify({"success": success})
+        if str(status) not in {"0", "1"}:
+            raise ValueError("Choose schedule or remove.")
+        result = services.schedule(client, date_str, template_code, str(status) == "1")
+        return jsonify({"success": result["saved"]})
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
     except Exception as e:
         if _is_auth_error(e):
             return jsonify({"error": str(e)}), 401
@@ -602,25 +613,64 @@ def api_schedule():
 
 @app.route('/api/schedule_course', methods=['POST'])
 def api_schedule_course():
-    """Schedules or unschedules an official course."""
+    """Change a single official workout after checking this account and booking."""
+    from datetime import date
     if not client.credentials.get("token"):
-        return jsonify({"error": "Unauthorized"}), 401
-
-    data = request.json
-    date_str = data.get('date')
-    course_id = data.get('courseId')
-    status = data.get('status', 1)
-
-    if not date_str or not course_id:
-        return jsonify({"error": "Missing parameters"}), 400
-
+        return _browse_sign_in()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Choose a workout and a date."), 400
+    number = _browse_id(data.get("courseId"))
+    status = data.get("status")
+    if not number or str(status) not in ("1", "0"):
+        return jsonify(error="Choose a workout and an explicit calendar action."), 400
     try:
-        success = client.schedule_course(date_str, course_id, status)
-        return jsonify({"success": success})
-    except Exception as e:
-        if _is_auth_error(e):
-            return jsonify({"error": str(e)}), 401
-        return jsonify({"error": str(e)}), 500
+        day = services.as_day(data.get("date"))
+    except ValueError:
+        return jsonify(error="Choose a valid calendar date."), 400
+    if day != data.get("date") or day < date.today().isoformat():
+        return jsonify(error="Choose today or a future date."), 400
+
+    revision = request.headers.get("X-OpenGM-Session")
+    adding = str(status) == "1"
+    sent = False
+    try:
+        # Serialize a double click with its calendar check. A sign-in, sign-out
+        # or unit change must not switch the target account during this action.
+        with client._settings_lock:
+            if revision != client.session_revision:
+                return _browse_changed()
+            detail = client.get_course_detail(number) if adding else {}
+            if adding:
+                blocked = _browse_blocked(detail)
+                if blocked:
+                    return blocked
+                if not detail.get("courseTitle") or data.get("title", detail["courseTitle"]) != detail["courseTitle"]:
+                    return jsonify(error="The workout changed. Reopen it before scheduling."), 409
+            month = client.get_calendar_month(day[:7])
+            if revision != client.session_revision:
+                return _browse_changed()
+            plans = [p for d in month if str(d.get("date"))[:10] == day for p in d.get("trainingPlanList") or []]
+            # An unrelated custom template, a program or completed training
+            # must never be used as authority to remove an official workout.
+            booked = any((_browse_id(p.get("courseId")) == number or
+                          (adding and detail.get("code") and p.get("code") == detail["code"]))
+                         and services._flag(p.get("isReservation")) and not p.get("exclusivePlanId")
+                         and not services._finished(p, day, date.today().isoformat()) for p in plans)
+            if booked and adding:
+                return jsonify(success=True, already=True)
+            if not booked and not adding:
+                return jsonify(error="This booking could not be verified. Check the Speediance calendar."), 409
+            sent = True
+            saved = client.schedule_course(day, int(number), int(adding))
+            if saved is True or type(saved) is int and saved == 1:
+                return jsonify(success=True)
+    except Exception as exc:
+        if not sent or _is_auth_error(exc):
+            return _browse_error(exc)
+    # No replay after ambiguous write failures, including a dropped response.
+    return jsonify(error="Speediance did not confirm the change. Check the calendar before trying again."), 502
+
 
 @app.route('/history')
 def history_page():
@@ -638,9 +688,17 @@ def api_history():
     if not start or not end:
         return jsonify({"error": "Missing start/end parameters"}), 400
     try:
-        records = client.get_training_records(start, end)
-        stats = client.get_training_stats(start, end)
+        start, end = services.as_day(start), services.as_day(end)
+        if start > end:
+            raise ValueError("Choose a start date on or before the end date.")
+        records = [r for r in client.get_training_records(start, end) if r.get("trainingId")]
+        # The report endpoint also returns non-workout health events without
+        # a training ID. Totals here must agree with the visible session list.
+        stats = {field: sum(float(r.get(field) or 0) for r in records)
+                 for field in ("trainingTime", "calorie", "totalCapacity")}
         return jsonify({"records": records, "stats": stats})
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
     except Exception as e:
         if _is_auth_error(e):
             return jsonify({"error": str(e)}), 401
@@ -675,65 +733,171 @@ def browse_page():
     owned_devices = client.credentials.get('owned_devices', [])
     return render_template('browse.html', unit=unit, owned_accessories=owned_accessories, owned_devices=owned_devices)
 
+def _browse_sign_in():
+    return jsonify(error="Sign in to Speediance in Settings."), 401
+
+
+def _browse_changed():
+    return jsonify(error="The account or weight unit changed. Reload the page."), 409
+
+
+def _browse_error(exc):
+    # Upstream exceptions can include URLs or account details. Only return
+    # local messages, and distinguish a removed resource from a bad connection.
+    if _is_auth_error(exc):
+        return _browse_sign_in()
+    if (str(getattr(exc, "api_code", "")) == "100026" or getattr(exc, "http_status", None) in (404, 410)
+            or str(exc) == "Resource has been removed."):
+        return jsonify(error="Speediance has removed this item. Choose another one."), 410
+    if getattr(exc, "http_status", None) == 403:
+        return jsonify(error="Check your access to this item in the Speediance app."), 403
+    return jsonify(error="Speediance could not load this information. Try again."), 502
+
+
+def _browse_blocked(detail):
+    if any(services._flag(detail.get(k)) for k in ("isDeprecated", "delFlag")):
+        return jsonify(error="This item is no longer available on Speediance."), 410
+    # The program index reports false even for accessible plans. Check only
+    # the selected item's authoritative detail before exposing its contents.
+    if not services._flag(detail.get("isPermission")):
+        return jsonify(error="Open the Speediance app to check access to this item."), 403
+    return None
+
+
+def _browse_id(value):
+    text = str(value)
+    return text if (text.isascii() and text.isdigit() and len(text) <= 19 and not text.startswith("0")
+                    and int(text) < 2**63) else None
+
+
+def _browse_image(value):
+    if not isinstance(value, str) or len(value) > 2048 or "\\" in value:
+        return ""
+    try:
+        parts = urlparse(value)
+        host = parts.hostname or ""
+        if (parts.scheme == "https" and host.endswith(".speediance.com") and host.isascii()
+                and parts.netloc.lower() == host and not parts.query and not parts.fragment):
+            return value
+    except ValueError:
+        pass
+    return ""
+
+
+def _browse_fields(row, keys):
+    return {key: row[key] for key in keys.split() if isinstance(row.get(key), (str, int, float))}
+
+
+def _browse_rows(row, key):
+    values = row.get(key) or []
+    return [v for v in values if isinstance(v, dict)] if isinstance(values, list) else []
+
+
+def _browse_card(row):
+    # IDs are strings on the wire so JavaScript cannot round large IDs.
+    card = _browse_fields(row, "courseTitle name description durationMinute difficultyId deviceType accessories "
+                               "isUseDevice isMyFavorites isNew isHot weekCount weekTrainingFrequency categoryName")
+    card["id"] = _browse_id(row.get("id"))
+    card["inactive"] = any(services._flag(row.get(k)) for k in ("isDeprecated", "delFlag", "status"))
+    for key in ("categoryList", "tagList"):
+        card[key] = [_browse_fields(tag, "categoryName name") for tag in _browse_rows(row, key)]
+    for key in ("coverImg", "courseImg", "appShortBackgroundImage"):
+        image = _browse_image(row.get(key))
+        if image:
+            card[key] = image
+    return card
+
+
+def _browse_detail(detail, program):
+    blocked = _browse_blocked(detail)
+    if blocked:
+        return blocked
+    card = _browse_card(detail)
+    if not card["id"] or not card.get("name" if program else "courseTitle"):
+        return jsonify(error="Speediance returned incomplete details. Try again."), 502
+    if program:
+        weeks = []
+        for week in _browse_rows(detail, "exclusivePlanWeekList"):
+            days = []
+            for day in _browse_rows(week, "exclusivePlanDayList"):
+                courses = [_browse_card(c) for c in _browse_rows(day, "courseList")]
+                days.append({**_browse_fields(day, "day"), "courseList": courses})
+            weeks.append({**_browse_fields(week, "week"), "exclusivePlanDayList": days})
+        return jsonify(**card, exclusivePlanWeekList=weeks)
+    exercises = []
+    for row in _browse_rows(detail, "actionLibraryList"):
+        if "isPermission" in row and not services._flag(row["isPermission"]):
+            exercises.append({"restricted": True})
+            continue
+        item = _browse_fields(row, "title setsAndReps completionMethod selectCompletionMethod recommendedWeight "
+                                   "burningTimes isLeftRight dataStatType mainMuscleGroupName")
+        item["img"] = _browse_image(row.get("img"))
+        item["mainMuscleGroupList"] = [_browse_fields(m, "categoryName") for m in _browse_rows(row, "mainMuscleGroupList")]
+        exercises.append(item)
+    return jsonify(**card, **_browse_fields(detail, "estimatedCalorie estimatedCapacity courseContext"), actionLibraryList=exercises)
+
+
+def _browse_catalog(program, number=None):
+    if not client.credentials.get("token"):
+        return _browse_sign_in()
+    revision = client.session_revision
+    if request.headers.get("X-OpenGM-Session", revision) != revision:
+        return _browse_changed()
+    try:
+        if number is not None:
+            if not _browse_id(number):
+                return jsonify(error="Choose a valid item."), 400
+            detail = client.get_program_detail(number) if program else client.get_course_detail(number)
+            if revision != client.session_revision:
+                return _browse_changed()
+            return _browse_detail(detail, program)
+        page = request.args.get("page", "1")
+        if not _browse_id(page) or int(page) > 100:
+            return jsonify(error="Choose a valid page."), 400
+        page = int(page)
+        # Keep the original all-workouts endpoint. The web view requests one
+        # page at a time so a later outage never erases the first page.
+        aggregate = not program and "page" not in request.args
+        cards = {}
+        while True:
+            before = len(cards)
+            rows = client.get_programs_page(page, 200) if program else client.get_courses_page(page, 200)
+            if revision != client.session_revision:
+                return _browse_changed()
+            for row in rows:
+                card = _browse_card(row)
+                if card["id"] and card.get("name" if program else "courseTitle"):
+                    cards.setdefault(card["id"], card)
+            if rows and not cards:
+                return jsonify(error="Speediance returned incomplete catalog data. Try again."), 502
+            more = len(rows) == 200 and len(cards) > before and page < 100
+            if not aggregate or not more or page >= 19:
+                break
+            page += 1
+        return jsonify({"programs" if program else "courses": list(cards.values()), "page": page, "hasMore": more})
+    except Exception as exc:
+        return _browse_error(exc)
+
+
 @app.route('/api/browse/courses')
 def api_browse_courses():
-    if not client.credentials.get("token"):
-        return jsonify({"error": "Unauthorized"}), 401
-    try:
-        all_courses = []
-        seen_ids = set()
-        for page in range(1, 20):
-            batch = client.get_courses_page(page, 200)
-            if not batch:
-                break
-            for c in batch:
-                if c.get('id') not in seen_ids:
-                    seen_ids.add(c['id'])
-                    all_courses.append(c)
-            if len(batch) < 200:
-                break
-        return jsonify({"courses": all_courses})
-    except Exception as e:
-        if _is_auth_error(e):
-            return jsonify({"error": str(e)}), 401
-        return jsonify({"error": str(e)}), 500
+    return _browse_catalog(False)
+
 
 @app.route('/api/browse/course/<int:course_id>')
 def api_browse_course_detail(course_id):
-    if not client.credentials.get("token"):
-        return jsonify({"error": "Unauthorized"}), 401
-    try:
-        detail = client.get_course_detail(course_id)
-        return jsonify(detail)
-    except Exception as e:
-        if _is_auth_error(e):
-            return jsonify({"error": str(e)}), 401
-        return jsonify({"error": str(e)}), 500
+    return _browse_catalog(False, course_id)
+
 
 @app.route('/api/browse/programs')
 def api_browse_programs():
-    if not client.credentials.get("token"):
-        return jsonify({"error": "Unauthorized"}), 401
-    try:
-        page = request.args.get('page', 1, type=int)
-        programs = client.get_programs_page(page, 200)
-        return jsonify({"programs": programs, "page": page, "hasMore": len(programs) == 200})
-    except Exception as e:
-        if _is_auth_error(e):
-            return jsonify({"error": str(e)}), 401
-        return jsonify({"error": str(e)}), 500
+    return _browse_catalog(True)
+
 
 @app.route('/api/browse/program/<int:plan_id>')
 def api_browse_program_detail(plan_id):
-    if not client.credentials.get("token"):
-        return jsonify({"error": "Unauthorized"}), 401
-    try:
-        detail = client.get_program_detail(plan_id)
-        return jsonify(detail)
-    except Exception as e:
-        if _is_auth_error(e):
-            return jsonify({"error": str(e)}), 401
-        return jsonify({"error": str(e)}), 500
+    return _browse_catalog(True, plan_id)
+
 
 @app.route('/edit/<string:code>')  # HERE: string instead of int
 def edit(code):
@@ -761,7 +925,7 @@ def edit(code):
     return render_template(
         'create.html',
         library=library,
-        existing_workout=workout,
+        existing_workout={"id": workout.get("id"), "name": workout.get("name"), **services.portable(workout, "lbs" if unit == 1 else "kg")},
         unit=unit,
         custom_instruction=custom_instruction,
         categories=categories,
@@ -778,21 +942,20 @@ def create():
     if not client.credentials.get("token"): return redirect(url_for('settings'))
     
     if request.method == 'POST':
-        data = request.json 
-        name = data.get('name')
-        exercises = data.get('exercises')
-        template_id = data.get('id') 
-        
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not isinstance(data.get("exercises"), list) or not all(isinstance(x, dict) for x in data["exercises"]):
+            return jsonify({"status": "error", "message": "Check the exercises in the workout."}), 400
         try:
-            result = client.save_workout(name, exercises, template_id)
-            if result.get('code') == 0:
-                return jsonify({"status": "success"})
-            else:
-                return jsonify({"status": "error", "message": result.get('message')})
+            exercises = [{**x, "both_sides_listed": True} for x in data["exercises"]]
+            template_id = int(data["id"]) if data.get("id") is not None else None
+            result = services.create_workout(client, data.get("name"), exercises, template_id)
+            return jsonify({"status": "success", **result})
+        except (TypeError, ValueError) as e:
+            return jsonify({"status": "error", "message": str(e)}), 400
         except Exception as e:
             if _is_auth_error(e):
                 return jsonify({"status": "error", "message": "Session expired. Please login again."}), 401
-            return jsonify({"status": "error", "message": str(e)})
+            return jsonify({"status": "error", "message": str(e)}), 502
 
     try:
         library = client.get_library()
@@ -828,8 +991,17 @@ def create():
 @app.route('/delete/<int:id>', methods=['POST'])
 def delete(id):
     if not client.credentials.get("token"): return redirect(url_for('settings'))
-    client.delete_workout(id)
-    flash("Workout deleted.", "info")
+    try:
+        if id not in {w.get("id") for w in client.get_user_workouts()}:
+            flash("That workout is no longer in this account.", "error")
+        else:
+            client.delete_workout(id)
+            if id in {w.get("id") for w in client.get_user_workouts()}:
+                flash("Speediance still lists this workout. Refresh before trying again.", "error")
+            else:
+                flash("Workout deleted.", "info")
+    except Exception:
+        flash("Could not verify deletion. Check My Workouts before trying again.", "error")
     return redirect(url_for('index'))
 
 @app.route('/gm-hub')

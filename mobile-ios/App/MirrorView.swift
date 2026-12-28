@@ -9,44 +9,57 @@ final class MirrorStream: NSObject, ObservableObject, URLSessionDataDelegate {
     @Published var note = "Connecting…"
     private var parser = MJPEGParser()
     private var session: URLSession?
-    private var url: URL?
+    private var request: PinnedRequest?
+    private var latestFrame: Date?
+    var fresh: Bool { latestFrame.map { Date().timeIntervalSince($0) < 2 } == true }
 
-    func start(_ url: URL?) {
-        guard let url else { note = "Mirroring needs Wi-Fi to the Gym Monster."; return }
-        self.url = url
+    func start(_ request: PinnedRequest) {
+        self.request = request
         connect()
     }
-    func stop() { url = nil; session?.invalidateAndCancel(); session = nil }
+    func stop() { request = nil; session?.invalidateAndCancel(); session = nil; latestFrame = nil; image = nil }
 
     private func connect() {
-        guard let url else { return }
+        guard var r = request?.request else { return }
         parser = MJPEGParser()
-        let q = OperationQueue(); q.maxConcurrentOperationCount = 1
-        let c = URLSessionConfiguration.ephemeral
+        let c = DirectRequests.configuration()
         c.timeoutIntervalForRequest = 10
         session?.invalidateAndCancel()
-        session = URLSession(configuration: c, delegate: self, delegateQueue: q)
-        var r = URLRequest(url: url)
+        part = Data(); multipart = false
+        session = URLSession(configuration: c, delegate: self, delegateQueue: .main)
         r.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         session?.dataTask(with: r).resume()
     }
 
-    func urlSession(_ s: URLSession, dataTask: URLSessionDataTask, didReceive r: URLResponse) async -> URLSession.ResponseDisposition {
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard self.session === session, let pin = request?.pin else { return completionHandler(.cancelAuthenticationChallenge, nil) }
+        PinnedHTTPS.respond(to: challenge, pin: pin, completion: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+
+    func urlSession(_ s: URLSession, dataTask: URLSessionDataTask, didReceive r: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard s === session else { return completionHandler(.cancel) }
         let status = (r as? HTTPURLResponse)?.statusCode ?? 0
         let text = status == 200 ? "" : status == 503 ? "Start Mirror & Audio in Open GM Helper on the Gym Monster." : "Mirror refused (\(status))."
-        DispatchQueue.main.async { self.note = text }
+        note = text
         // URLSession splits multipart streams itself: each part arrives as a new response followed by its picture.
         flush()
         multipart = r.mimeType?.hasPrefix("image/") == true
-        return status == 200 ? .allow : .cancel
+        completionHandler(status == 200 ? .allow : .cancel)
     }
     private var multipart = false
     private var part = Data()
     private func flush() { if multipart, !part.isEmpty { show(part) }; part = Data() }
-    private func show(_ d: Data) { if let i = UIImage(data: d) { DispatchQueue.main.async { self.image = i } } }
+    private func show(_ d: Data) { if let i = UIImage(data: d) { image = i; latestFrame = Date() } }
 
     func urlSession(_ s: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard s === session else { return }
         if multipart {
+            guard part.count + data.count <= 8_000_000 else { dataTask.cancel(); return }
             part.append(data)
             // The end marker shows the picture at once instead of when the next one starts.
             if part.suffix(2) == Data([0xFF, 0xD9]) { flush() }
@@ -54,7 +67,8 @@ final class MirrorStream: NSObject, ObservableObject, URLSessionDataDelegate {
     }
     func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard s === session else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.connect() }
+        latestFrame = nil; image = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in if self?.session === s { self?.connect() } }
         if let e = error as? URLError, e.code != .cancelled { DispatchQueue.main.async { self.note = "The Gym Monster did not answer." } }
     }
 }
@@ -88,15 +102,21 @@ struct MirrorView: View {
                     let text = !message.isEmpty ? message : remote.settings.demo ? "Demo: tap −, + or the button" : stream.note
                     if !text.isEmpty { Text(text).font(.footnote).foregroundStyle(.white).padding(8).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8)) }
                     Spacer()
-                    Menu("Teach") {
+                    if !remote.settings.demo { Menu("Teach") {
                         Menu("Where it shows…") { ForEach(Self.readers, id: \.self) { k in Button(label(k)) { choose(k, true) } } }
                         Menu("A button…") { ForEach(Self.actions, id: \.self) { k in Button(label(k)) { choose(k, false) } } }
-                    }.buttonStyle(.borderedProminent).tint(GMTheme.greenDark)
+                    }.buttonStyle(.borderedProminent).tint(GMTheme.greenDark) }
                 }
                 Spacer()
             }.padding()
         }
-        .onAppear { if !remote.settings.demo { stream.start(remote.streamURL("/mirror.mjpeg")) }; UIApplication.shared.isIdleTimerDisabled = true }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .task {
+            guard !remote.settings.demo else { return }
+            do { stream.start(try await remote.streamRequest("mirror.mjpeg")) }
+            catch { if !Task.isCancelled { stream.note = error.localizedDescription } }
+        }
+        .onChange(of: remote.sessionID) { dismiss() }
         .onDisappear { stream.stop(); UIApplication.shared.isIdleTimerDisabled = false }
     }
 
@@ -104,13 +124,15 @@ struct MirrorView: View {
     private func choose(_ k: String, _ reader: Bool) { teach = (k, reader); message = "Now tap \"\(label(k))\" on the picture. This will not press it." }
 
     private func touched(_ x: Double, _ y: Double) {
+        guard remote.settings.demo || stream.fresh else { message = "Waiting for a live picture. Nothing was pressed."; return }
+        let route = remote.link!
         let t = teach
         teach = nil
         Task {
             var r: [String: Any]
             do {
-                r = t == nil ? try await remote.link.tap(x, y)
-                    : try await remote.link.request("POST", "/selectors/teach", body: [t!.reader ? "reader" : "action": t!.key, "nx": x, "ny": y])
+                r = t == nil ? try await route.tap(x, y)
+                    : try await route.request("POST", "/selectors/teach", body: [t!.reader ? "reader" : "action": t!.key, "nx": x, "ny": y])
             } catch { r = ["ok": false, "detail": error.localizedDescription] }
             if r["ok"] as? Bool != true { let d = r["detail"] as? String ?? ""; message = d.isEmpty ? "That tap did not go through." : d }
             else { message = t.map { "Learned \"\(label($0.key))\"." } ?? "" }
@@ -135,7 +157,9 @@ private struct DemoScreen: View {
                 Text("Demo Gym Monster").font(.system(size: 32 * u)).position(x: g.size.width / 2, y: 60 * u)
                 Text("−").font(.system(size: 110 * u)).position(x: g.size.width / 6, y: 260 * u)
                 Text("+").font(.system(size: 110 * u)).position(x: g.size.width * 5 / 6, y: 260 * u)
-                Text((state?["weight_value"] as? Double).map { "\(Int($0)) lbs" } ?? "Level \(state?["rowing_level"] as? Int ?? 0)").font(.system(size: 90 * u, weight: .bold)).position(x: g.size.width / 2, y: 260 * u)
+                let value = (state?["weight_value"] as? Double).map { "\($0.formatted()) lb" }
+                    ?? (state?["rowing_level"] as? Int).map { "Level \($0)" } ?? "\((state?["pilates_bands"] as? [String] ?? []).count) bands"
+                Text(value).font(.system(size: 90 * u, weight: .bold)).position(x: g.size.width / 2, y: 260 * u)
                 Text(on ? "Turn Off" : "Turn On").font(.system(size: 40 * u, weight: .bold)).frame(width: 360 * u, height: 100 * u)
                     .background(on ? GMTheme.red : GMTheme.greenDark, in: RoundedRectangle(cornerRadius: 20 * u)).position(x: g.size.width / 2, y: 450 * u)
             }.foregroundStyle(.white)

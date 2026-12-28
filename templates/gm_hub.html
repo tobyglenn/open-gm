@@ -13,7 +13,7 @@
 <div class="space-y-5">
   <h1 class="text-3xl font-bold text-white">GM Hub</h1>
   <div class="flex flex-wrap gap-2" id="tabs" role="tablist">
-    {% for id, name in [('today','Today'),('coach','Coach'),('community','Community'),('exercises','Notes & exercises'),('archive','Archive'),('nutrition','Nutrition'),('machine','Gym Monster'),('access','Access & exports')] %}
+    {% for id, name in [('today','Today'),('coach','Coach'),('voice-builder','Voice builder'),('community','Community'),('exercises','Notes & exercises'),('archive','Archive'),('nutrition','Nutrition'),('machine','Gym Monster'),('access','Access & exports')] %}
     <button class="pick" role="tab" data-tab="{{ id }}" aria-pressed="false">{{ name }}</button>
     {% endfor %}
   </div>
@@ -47,6 +47,7 @@
       <div id="chat" class="space-y-3 text-sm overflow-auto flex-grow" style="min-height:14rem;max-height:26rem" aria-live="polite"></div>
       <div id="ideas" class="flex flex-wrap gap-2 my-3"></div>
       <form id="chatForm" class="flex gap-2"><input class="in" name="message" autocomplete="off" placeholder="I slept badly, make tomorrow lighter" aria-label="Message to the coach" required><button class="go">Send</button></form>
+      <label id="claudeOpt" class="hidden text-sm"><input type="checkbox" id="claudeOnce" autocomplete="off"> Use Claude once. Share this message, the previous six chat messages, coach preferences, and exercise names and dates in my plan with Anthropic. May include health details and incur API charges.</label>
       <p id="reader" class="dim mt-3"></p>
     </div>
     <div class="lg:col-span-3 space-y-4">
@@ -93,11 +94,38 @@
   <section id="tab-nutrition" class="tab hidden panel space-y-3"><h2>Food today</h2><form id="foodForm" class="flex gap-2"><input class="in" name="text" placeholder="2 eggs and toast with coffee" aria-label="What you ate" required><button class="go">Add</button></form>
     <p class="dim">Calories and protein are rough estimates from a small built-in food list.</p><p id="foodTotals" class="text-sm text-gray-200"></p><div id="food" class="space-y-2"></div></section>
 
+  <section id="tab-voice-builder" class="tab hidden grid lg:grid-cols-2 gap-4">
+    <form id="builderForm" class="panel space-y-3">
+      <h2>Voice workouts on your phone</h2>
+      <p id="builderState" class="text-sm text-gray-300" role="status">Checking Manager…</p>
+      {% if not hosted %}
+      <div id="builderSettings" hidden>
+        <label class="dim" for="builderProvider">Desktop subscription</label>
+        <select class="in" id="builderProvider" name="provider"><option value="">Off</option></select>
+        <div id="builderGoogle" class="dim mt-2" hidden>
+          <label><input type="checkbox" name="confirmed"> I have an active Google AI subscription.</label>
+          <p>Antigravity reports Google sign-in and quota. It does not report the billing tier.</p>
+        </div>
+        <div class="flex gap-2 mt-2"><button class="go" id="builderApply">Save selection</button><button type="button" class="alt" id="builderRefresh">Check again</button></div>
+      </div>
+      {% endif %}
+      <p class="dim">Sign in to Speediance and your provider on this computer. Use <code>codex login</code> for ChatGPT, <code>claude auth login</code> for Claude or <code>agy login</code> for Google Antigravity. Keep Manager open while planning.</p>
+    </form>
+    <div class="panel space-y-3">
+      <h2>Plan from completed sets</h2>
+      <p class="item text-sm">“Repeat my last workout with custom weights at 50% of what I lifted.”</p>
+      <p class="text-sm text-gray-300">Open the workout builder on a paired phone. Dictate or edit a request, approve sending it, then review the sets and save a new workout. You can name a past workout or exercise and change sets, reps and rest.</p>
+      <p class="dim">Phones with write access can use your selected subscription and its quota. Manager sends the approved text and formatting instructions. It looks up your history and calculates weights locally. Your provider’s data policies apply. Live machine commands stay separate.</p>
+    </div>
+  </section>
   <section id="tab-machine" class="tab hidden grid lg:grid-cols-2 gap-4">
     {% if hosted %}<div class="panel lg:col-span-2"><h2>Reaching your Gym Monster</h2><p class="text-sm text-gray-300 mt-2">This site cannot see your home network. The phone app connects your Gym Monster to it: in the app's settings, enter this site's address and a full-access token. Whenever the phone is on the same Wi-Fi as the machine, it passes on your notes and history.</p></div>
     {% else %}
     <form id="helperForm" class="panel space-y-3"><h2>Connection</h2><div class="grid grid-cols-3 gap-2"><input class="in col-span-2" name="host" placeholder="192.168.1.50" aria-label="Address"><input class="in" name="port" type="number" value="8765" aria-label="Port"></div>
-      <input class="in" name="token" type="password" autocomplete="off" placeholder="Pairing code from the helper app" aria-label="Pairing code"><div class="flex gap-2"><button class="go">Save</button><button type="button" class="alt" id="checkState">Check now</button></div><div id="live" class="text-sm text-gray-300"></div></form>
+      <input class="in" name="token" type="password" autocomplete="off" placeholder="Pairing code from the helper app" aria-label="Pairing code">
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="encrypted"> Encrypted Wi-Fi to the helper</label>
+      <p id="helperPrivacy" class="dim"></p>
+      <div class="flex gap-2"><button class="go">Save</button><button type="button" class="alt" id="checkState">Check now</button></div><div id="live" class="text-sm text-gray-300"></div></form>
     <form id="overForm" class="panel space-y-3"><h2>Overlays on the machine</h2><div id="overlays" class="space-y-2 text-sm"><p class="dim">Connect first to change these.</p></div></form>
     {% endif %}
     <form id="voiceForm" class="panel space-y-3 lg:col-span-2"><h2>Try a voice command</h2><div class="flex flex-wrap gap-2"><select class="pick" name="mode" aria-label="Mode"><option value="free_lift">Free Lift</option><option value="guided">Guided</option><option value="pilates">Pilates</option><option value="rowing">Rowing</option></select><label class="flex items-center gap-2 text-sm"><input type="checkbox" name="wake"> Needs “Fred” first</label></div>
@@ -107,7 +135,7 @@
   <section id="tab-access" class="tab hidden space-y-4">
     <div class="grid lg:grid-cols-2 gap-4">
       <form id="tokForm" class="panel space-y-3"><h2>Give something access</h2>
-        <select class="in" name="kind" aria-label="Kind of access"><option value="calendar">Calendar feed, for Apple or Google Calendar</option><option value="full">Phone app or script: read and change</option><option value="read">Script: read only</option><option value="link">AI assistant by private address: read and change</option><option value="link_read">AI assistant by private address: read only</option></select>
+        <select class="in" name="kind" aria-label="Kind of access"><option value="calendar">Calendar feed, for Apple or Google Calendar</option>{% if secure_phone %}<option value="phone">Phone app on this Wi-Fi · secure read and change</option>{% endif %}<option value="full">HTTPS manager or script · read and change</option><option value="read">Script: read only</option><option value="link">AI assistant by private address: read and change</option><option value="link_read">AI assistant by private address: read only</option></select>
         <input class="in" name="label" maxlength="60" placeholder="What is it for?" aria-label="Name" required><button class="go">Create</button><div id="made"></div></form>
       <div class="panel"><h2 class="mb-3">What has access</h2><div id="tokens" class="space-y-2"></div></div>
     </div>
@@ -146,7 +174,7 @@ function on(root, sel, fn) { root.querySelectorAll(sel).forEach(b => b.onclick =
 async function today() {
   const [d, h, acts] = await Promise.all([api('/dashboard'), api('/health/summary'), api('/activities')]);
   unit = d.unit; const s = d.stats, r = h.readiness;
-  $('ready').innerHTML = `<p class="text-4xl font-semibold text-white">${r.score}<span class="text-base font-normal text-gray-400"> / 100</span></p><p class="text-gray-200 mt-1">${esc(r.label)}</p><ul class="dim mt-2 space-y-1">${r.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p class="dim mt-2">A rule of thumb from sleep, heart signals and recent training. Not medical advice.</p>`;
+  $('ready').innerHTML = (r.score == null ? `<p class="text-2xl font-semibold text-white">${esc(r.label)}</p>` : `<p class="text-4xl font-semibold text-white">${r.score}<span class="text-base font-normal text-gray-400"> / 100</span></p><p class="text-gray-200 mt-1">${esc(r.label)}</p>`) + `<ul class="dim mt-2 space-y-1">${r.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p class="dim mt-2">A rule of thumb from sleep, heart signals and recent training. Not medical advice.</p>`;
   $('week').innerHTML = [['Sessions', n0(s.sessions_this_week)], ['Time', n0(s.duration_min_this_week) + ' min'], ['Volume', n0(s.volume_this_week) + ' ' + unit], ['Calories', n0(s.calories_this_week)]].map(([a, b]) => `<div><p class="dim">${a}</p><p class="text-xl font-semibold text-white">${b}</p></div>`).join('')
     + `<p class="col-span-full text-sm text-gray-300">${Object.keys(s.prs).length ? 'New bests: ' + Object.entries(s.prs).map(([k, v]) => `${esc(k)} ${v} ${unit}`).join(', ') : 'No new bests this week.'} <a class="text-blue-400" href="${BASE}/progress">See all progress</a></p>`;
   const have = Object.keys(h.series), pick = $('metricPick'), was = pick.value;
@@ -181,11 +209,15 @@ async function coach() {
   $('chat').scrollTop = $('chat').scrollHeight;
   $('ideas').innerHTML = IDEAS.map(i => `<button class="alt">${i}</button>`).join('');
   on($('ideas'), 'button', b => tell(b.textContent));
-  $('reader').textContent = c.claude.on ? 'Claude reads your messages, with your own API key.' : 'Built-in rules read your messages on this ' + (HOSTED ? 'server' : 'computer') + '. For freer wording, add a Claude API key under Access & exports.';
+  const offer = c.claude.on && c.claude.available && c.claude.requires_consent;
+  $('claudeOpt').classList.toggle('hidden', !offer);
+  $('claudeOnce').checked = false;
+  $('reader').textContent = 'Built-in rules read your message on this ' + (HOSTED ? 'server' : 'computer') + '.' +
+    (offer ? ' Claude is optional for each message.' : ' You can configure Claude under Access & exports.');
   const f = $('memForm').elements; f.goal.value = m.goal; f.minutes.value = m.minutes; f.avoid.value = m.avoid.join(', ');
   ticks($('days'), DAY, m.days); ticks($('blocked'), DAY, m.blocked_days); ticks($('injuries'), BODY, m.injuries);
 }
-async function tell(message) { $('chat').insertAdjacentHTML('beforeend', `<div class="ml-8 bg-blue-950 border border-blue-900 rounded-lg p-3">${esc(message)}</div><p class="dim">Thinking…</p>`); $('chat').scrollTop = 1e6; try { await api('/coach/chat', { body: { message } }); } finally { await coach(); } }
+async function tell(message) { const use_claude = $('claudeOnce').checked && !$('claudeOpt').classList.contains('hidden'); $('claudeOnce').checked = false; $('chat').insertAdjacentHTML('beforeend', `<div class="ml-8 bg-blue-950 border border-blue-900 rounded-lg p-3">${esc(message)}</div><p class="dim">Thinking…</p>`); $('chat').scrollTop = 1e6; try { await api('/coach/chat', { body: { message, use_claude } }); } finally { await coach(); } }
 form('chatForm', async (d, f) => { f.reset(); await tell(d.message); });
 $('clearChat').onclick = () => act($('clearChat'), async () => { await api('/coach/chat', { method: 'DELETE' }); await coach(); });
 $('savePlan').onclick = async () => { await act(null, async () => { $('savePlan').disabled = true; const r = await api('/coach/plan/save', { method: 'POST' }); say(r.saved ? `${r.saved} workout${r.saved > 1 ? 's' : ''} saved and scheduled in Speediance.` : 'Your calendar is up to date.'); }); await coach(); };
@@ -205,7 +237,10 @@ async function community() {
   });
   const [w, mine, arch] = await Promise.all([api('/workouts').catch(() => ({ workouts: [] })), api('/exercises/mine'), api('/workouts/archive')]), opt = (v, t) => `<option value="${esc(v)}" data-name="${esc(t)}">${esc(t)}</option>`, keep = $('shareWhat').value;
   $('shareWhat').innerHTML = '<option value="">Pick a workout or exercise</option>' + [['Workouts', w.workouts.map(x => opt('w:' + x.code, x.name))], ['Archive', arch.workouts.map(x => opt('a:' + x.id, x.name))], ['My exercises', mine.exercises.map(x => opt('e:' + x.id, x.name))]].map(([n, o]) => o.length ? `<optgroup label="${n}">${o.join('')}</optgroup>` : '').join('');
-  $('shareWhat').value = keep;
+  const requested = new URLSearchParams(location.search).get('workout');
+  $('shareWhat').value = keep || (requested ? 'w:' + requested : '');
+  if (!keep && $('shareWhat').value && !$('shareForm').elements.title.value)
+    $('shareForm').elements.title.value = $('shareWhat').selectedOptions[0].dataset.name;
 }
 $('shareWhat').onchange = e => { $('shareForm').elements.title.value = e.target.selectedOptions[0].dataset.name || ''; };
 form('shareForm', async (d, f) => { const [k, id] = [d.what[0], d.what.slice(2)]; await api('/community', { body: { kind: k === 'e' ? 'exercise' : 'workout', ...(k === 'w' ? { code: id } : k === 'a' ? { archive_id: +id } : { my_exercise_id: +id }), title: d.title, description: d.description, author: d.author, tags: d.tags.split(',') } }); f.reset(); say('Shared.'); await community(); });
@@ -244,24 +279,73 @@ async function nutrition() {
 }
 form('foodForm', async (d, f) => { const e = await api('/nutrition/describe', { body: { text: d.text } }); await api('/nutrition/entries', { body: { ...e, entry_date: new Date().toLocaleDateString('en-CA') } }); f.reset(); if (!e.calories) say('Saved, but none of these foods are in the built-in list, so it counts as 0.', true); await nutrition(); });
 
+// Desktop subscription
+function providerChanged() {
+  const name = $('builderProvider').value;
+  $('builderGoogle').hidden = name !== 'Google Antigravity';
+  $('builderApply').textContent = name ? 'Connect ' + name : 'Turn off';
+}
+async function voiceBuilder() {
+  const status = $('builderState');
+  if (HOSTED) { status.textContent = 'Use the local desktop Manager to connect a subscription.'; return; }
+  status.textContent = 'Checking desktop sign-in…';
+  try {
+    const r = await api('/workout-builder/providers');
+    const pick = $('builderProvider');
+    pick.replaceChildren(new Option('Off', ''), ...r.providers.map(name => new Option(name, name)));
+    pick.value = r.provider;
+    $('builderForm').elements.confirmed.checked = false;
+    pick.onchange = providerChanged;
+    providerChanged();
+    $('builderSettings').hidden = false;
+    status.textContent = r.enabled ? 'Connected to ' + r.provider + ' · ' + r.unit + '. Ready on your paired phone.' : r.reason;
+  } catch (e) { status.textContent = e.message; $('builderSettings').hidden = true; }
+}
+if ($('builderRefresh')) $('builderRefresh').onclick = () => act($('builderRefresh'), voiceBuilder);
+form('builderForm', async d => {
+  await api('/workout-builder/providers', { method: 'PUT', body: { provider: d.provider, subscription_confirmed: !!d.confirmed } });
+  await voiceBuilder();
+});
+
 // Gym Monster
+let helperGeneration = 0;
+function describeHelper() {
+  $('helperPrivacy').textContent = $('helperForm').elements.encrypted.checked
+    ? 'Encrypted · Requires an updated helper. No fallback to original Wi-Fi.'
+    : 'Original · Only use trusted Wi-Fi. The pairing code, commands and workout data travel unencrypted.';
+}
+if ($('helperForm')) $('helperForm').oninput = () => {
+  ++helperGeneration; describeHelper(); $('checkState').disabled = true;
+  $('live').textContent = 'Save changes to check this connection.';
+  $('overlays').replaceChildren();
+};
 const OVER = { stats_bar: 'Stats bar', exercise_card: 'Current exercise card', progress_panel: 'Progress panel with weight and volume trends', custom_note_banner: 'Your notes' };
 async function machine() {
   if (HOSTED) return;
+  const generation = ++helperGeneration;
+  $('checkState').disabled = true;
+  $('overlays').replaceChildren();
   const c = await api('/helper/config'), f = $('helperForm').elements;
+  if (generation !== helperGeneration) return;
+  f.encrypted.checked = c.encrypted === true; describeHelper();
+  $('checkState').disabled = !c.host;
   if (c.host) { f.host.value = c.host; f.port.value = c.port; f.token.placeholder = c.token ? 'Saved. Leave empty to keep it.' : 'Pairing code from the helper app'; await live(); }
 }
 async function live() {
+  const generation = ++helperGeneration;
+  $('overlays').replaceChildren();
   try {
     const s = await api('/helper/state'), v = (x, u = '') => x === null || x === undefined || x === '' ? 'not shown' : esc(x) + u;
+    if (generation !== helperGeneration) return;
     $('live').innerHTML = `Connected. Mode: ${v(String(s.mode || '').replace('_', ' '))}. Exercise: ${v(s.exercise_name)}. Weight: ${v(s.weight_value, s.unit ? ' ' + esc(s.unit) : '')}${s.weight_on === null || s.weight_on === undefined ? '' : s.weight_on ? ', on' : ', off'}.`;
     const o = await api('/helper/overlays');
+    if (generation !== helperGeneration) return;
     $('overlays').innerHTML = Object.entries(OVER).map(([k, n]) => `<label class="flex items-center gap-2"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}> ${n}</label>`).join('');
     $('overlays').querySelectorAll('input').forEach(i => i.onchange = () => act(null, () => api('/helper/overlays', { method: 'PUT', body: { [i.name]: i.checked } })));
-  } catch (e) { $('live').textContent = e.message; }
+  } catch (e) { if (generation === helperGeneration) $('live').textContent = e.message; }
 }
-form('helperForm', async d => { await api('/helper/config', { method: 'PUT', body: { host: d.host.trim(), port: +d.port || 8765, ...(d.token ? { token: d.token.trim() } : {}) } }); say('Saved.'); await machine(); });
-if ($('checkState')) $('checkState').onclick = () => act($('checkState'), live);
+form('helperForm', async d => { await api('/helper/config', { method: 'PUT', body: { host: d.host.trim(), port: +d.port || 8765, encrypted: !!d.encrypted, ...(d.token ? { token: d.token.trim() } : {}) } }); $('helperForm').elements.token.value = ''; say('Saved.'); await machine(); });
+if ($('checkState')) $('checkState').onclick = () => act(null, live);
 form('voiceForm', async d => {
   const r = await api('/voice/parse', { body: { utterance: d.text, mode: d.mode, wake_word_enabled: !!d.wake } }), list = r.actions || r.commands || [];
   $('voiceOut').innerHTML = list.length ? list.map((a, i) => `<p>${i + 1}. ${esc(a.action.replaceAll('_', ' '))} <span class="text-gray-400">${esc(Object.entries(a.params || {}).filter(([, v]) => v !== null && v !== '').map(([k, v]) => `${k.replaceAll('_', ' ')}: ${v}`).join(', '))}</span></p>`).join('') : `<p class="bad">${esc(r.reason || r.error || 'Not understood.')}</p>`;
@@ -273,19 +357,33 @@ async function access() {
   $('tokens').innerHTML = r.tokens.map(t => `<div class="item flex justify-between gap-3 text-sm"><span class="text-gray-100">${esc(t.label)}<span class="dim block">${KIND(t.scopes)} · ${esc(t.token_prefix)}… · made ${day(t.created_at)}${t.last_used_at ? ' · last used ' + day(t.last_used_at) : ''}</span></span><button class="alt bad" data-id="${t.id}">Revoke</button></div>`).join('') || '<p class="dim">Nothing yet.</p>';
   on($('tokens'), 'button', async b => { if (confirm('Revoke this? Whatever uses it stops working at once.')) { await api('/tokens/' + b.dataset.id, { method: 'DELETE' }); await access(); } });
   $('keyBody').innerHTML = !c.claude.available ? '<p class="text-sm text-gray-300">The coach already works without this. To let it understand freer wording, install the optional <code>anthropic</code> package where Open Manager runs, then add your key here.</p>'
-    : c.claude.on ? '<p class="text-sm text-gray-300 mb-3">On. Your messages to the coach, your coach settings and your plan go to Anthropic, and your API account is billed.</p><button class="alt bad" type="button" id="keyOff">Turn off and delete the key</button>'
-    : '<p class="text-sm text-gray-300 mb-3">Optional. With your own Claude API key, the coach understands freer wording. Your messages, coach settings and plan then go to Anthropic, and your API account is billed. The key is stored encrypted.</p><div class="flex gap-2"><input class="in" name="key" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API key" required><button class="go">Turn on</button></div>';
+    : c.claude.on ? '<p class="text-sm text-gray-300 mb-3">Available. Each time you choose Claude, Anthropic receives that message, recent chat, coach preferences and plan details. API charges may apply.</p><button class="alt bad" type="button" id="keyOff">Turn off and delete the key</button>'
+    : '<p class="text-sm text-gray-300 mb-3">Optional. With your own Claude API key, the coach understands freer wording. When you choose Claude for a message, recent chat, coach settings and plan details are shared with Anthropic. API charges may apply. The key is stored encrypted.</p><div class="flex gap-2"><input class="in" name="key" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API key" required><button class="go">Turn on</button></div>';
   if ($('keyOff')) $('keyOff').onclick = () => act($('keyOff'), async () => { await api('/coach/key', { method: 'DELETE' }); await access(); });
 }
 form('keyForm', async d => { await api('/coach/key', { method: 'PUT', body: { key: d.key } }); say('Claude now reads your messages to the coach.'); await access(); });
 form('tokForm', async (d, f) => {
-  const t = await api('/tokens', { body: { kind: d.kind, label: d.label } }), show = t.url || t.token; f.elements.label.value = '';
+  const t = await api('/tokens', { body: { kind: d.kind, label: d.label } }), show = t.phone_token || t.url || t.token; f.elements.label.value = '';
   $('made').innerHTML = `<div class="item space-y-2 text-sm"><p class="text-white">Copy this now. It is shown only once.</p><input class="in font-mono" readonly value="${esc(show)}" aria-label="New access"><div class="flex flex-wrap gap-2"><button type="button" class="alt" id="copyTok">Copy</button>${d.kind === 'calendar' ? `<a class="alt" href="${esc(show.replace(/^https?:/, 'webcal:'))}">Open in calendar app</a>` : ''}</div>${d.kind === 'calendar' ? '<p class="dim">In Google Calendar: Other calendars, From URL.</p>' : ''}</div>`;
-  $('copyTok').onclick = async () => { $('made').querySelector('input').select(); await navigator.clipboard.writeText(show).catch(() => document.execCommand('copy')); $('copyTok').textContent = 'Copied'; };
+  if (t.phone_token) {
+    const help = document.createElement('p');
+    help.className = 'text-gray-200 break-words';
+    const addresses = t.manager_urls?.length ? t.manager_urls.join(' or ') : 'https://<this computer’s Wi-Fi IP>:' + t.manager_port;
+    help.textContent = 'In the phone app, enter ' + addresses + ' as the Manager address. Paste the entire code below in the token field. It grants access to your workouts and health data. Keep it private.';
+    $('made').firstElementChild.prepend(help);
+  }
+  $('copyTok').onclick = async () => {
+    const field = $('made').querySelector('input');
+    field.select();
+    let copied = false;
+    try { await navigator.clipboard.writeText(show); copied = true; }
+    catch { try { copied = document.execCommand('copy'); } catch {} }
+    $('copyTok').textContent = copied ? 'Copied' : 'Select and copy manually';
+  };
   await access();
 });
 
-const TABS = { today, coach, community, exercises, archive, nutrition, machine, access };
+const TABS = { today, coach, 'voice-builder': voiceBuilder, community, exercises, archive, nutrition, machine, access };
 function open(tab) {
   if (!TABS[tab]) tab = 'today';
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + tab));

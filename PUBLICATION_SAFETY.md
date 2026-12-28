@@ -4,7 +4,7 @@ Open GM is meant to be public. These rules keep private things out of it.
 
 Before publishing:
 
-- Publish only what git tracks. Never upload the folder itself: it also holds keys, databases and caches that git ignores.
+- Build a clean source snapshot with `python3 tools/export_public_source.py --output ../OpenGM --zip ../OpenGM-source.zip`. Review its manifest and the explicitly listed additions before publishing. Never upload the working folder, which also holds keys, databases and caches that Git ignores.
 - Do not include `.git` history from any private repo.
 - Keep credentials in environment variables or local ignored config files only.
 - Keep `config.json`, `.env`, workout exports, cached library files, logs, databases, screenshots, and personal fitness data out of git.

@@ -40,7 +40,12 @@ const PRESET_RULES = {
  * @param {number} userUnit - 0=Metric, 1=Imperial
  */
 function getRules(ex, userUnit) {
-    let rules = PRESET_RULES[String(ex.selectedPresetId)] || PRESET_RULES['-1'];
+    let rules = PRESET_RULES[String(ex.selectedPresetId)];
+    if (ex.dataStatType === 6) return { ...PRESET_RULES['-1'], minW: 1, maxW: 10, step: 1, label: 'Level', defW: 1 };
+    if (!rules) {
+        if (ex.selectedPresetId == null) return PRESET_RULES['-1'];
+        return { ...PRESET_RULES['-1'], label: 'RM', minW: 1, maxW: 99, step: 1 };
+    }
     if (ex.selectedPresetId == -1) {
         rules = Object.assign({}, rules); // clone
         if (userUnit === 1) {
@@ -139,30 +144,74 @@ function parseImportedSets(sets, isUnilateral, alreadyExpanded) {
  * @param {string} planName
  * @returns {Object}
  */
-function buildExportJSON(workoutData, planName) {
+function buildExportJSON(workoutData, planName, unit) {
     return {
+        ...(unit ? { unit } : {}),
         name: planName || 'Custom Workout',
         exercises: workoutData.map(ex => ({
             id: ex.groupId,
             title: ex.title,
             preset: ex.selectedPresetId,
+            variant_id: ex.selectedVariantId,
+            ...(ex.dataStatType === 6 ? { level: true } : {}),
             isUnilateralExpanded: ex.isUnilateral ? true : false,
             sets: ex.sets.map(s => ({
                 reps: s.reps,
                 weight: s.weight,
                 mode: s.mode,
-                rest: s.rest
+                rest: s.rest,
+                unit: s.unit ?? 'reps'
             }))
         }))
     };
 }
 
 // ---------------------------------------------------------------------------
-// Export for Node.js (tests) and browser (WorkoutLogic namespace)
-// ---------------------------------------------------------------------------
-if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { PRESET_RULES, getRules, validateAndClamp, lbsToKg, kgToLbs, parseImportedSets, buildExportJSON };
-} else if (typeof window !== 'undefined') {
-    // Use a namespace to avoid colliding with identically-named functions in create.html
-    window.WorkoutLogic = { PRESET_RULES, getRules, validateAndClamp, lbsToKg, kgToLbs, parseImportedSets, buildExportJSON };
+// The API editor, archive and dashboard exports share one format. Historical
+// JSON files use id/preset, while the Manager API uses exercise_id/preset_id.
+function preferredVariant(variants = []) {
+    return (variants.find(v => Number(v.coachId ?? v.coach?.id) === 31) || variants[0])?.id;
 }
+
+function importExercise(ex, meta, fromUnit, toUnit) {
+    const id = Number(ex?.exercise_id ?? ex?.groupId ?? ex?.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || !Array.isArray(ex.sets) || !ex.sets.length) {
+        throw new Error('Each exercise needs a valid ID and at least one set.');
+    }
+    const preset = Number(ex.preset_id ?? ex.preset ?? -1);
+    if (!Number.isSafeInteger(preset) || preset < -1) throw new Error('Invalid preset.');
+    const variant = ex.variant_id ?? ex.selectedVariantId ?? preferredVariant(meta.variants);
+    if (variant != null && !/^[1-9]\d*$/.test(String(variant))) throw new Error('Invalid coach variant.');
+    const unavailable = !meta.variants?.length;
+    const side = meta.isUnilateral ?? ex.one_side_at_a_time ?? ex.isUnilateralExpanded ?? false;
+    const level = meta.dataStatType === 6 || ex.level === true;
+    const convert = fromUnit && toUnit && fromUnit !== toUnit && preset === -1 && !level;
+    if (fromUnit != null && !['kg', 'lbs'].includes(fromUnit)) throw new Error('Weight unit must be kg or lbs.');
+    const sets = ex.sets.map(s => {
+        const reps = Number(s.reps), rest = Number(s.rest ?? 60), mode = Number(s.mode ?? 1);
+        const unit = meta.completionMethod === 2 || s.unit === 'sec' ? 'sec' : 'reps';
+        let weight = Number(String(s.weight ?? 0).replace(',', '.'));
+        if (convert) weight = toUnit === 'kg' ? lbsToKg(weight) : kgToLbs(weight);
+        const limit = level ? 9999 : unit === 'sec' ? 3600 : 999;
+        if (!Number.isInteger(reps) || reps < 1 || reps > limit ||
+            !Number.isInteger(rest) || rest < 0 || rest > 600 || ![1, 2, 3].includes(mode) ||
+            !Number.isFinite(weight) || weight < 0 || weight > 250 ||
+            (level && (!Number.isInteger(weight) || weight < 1 || weight > 10)) ||
+            (preset !== -1 && !Number.isInteger(weight))) {
+            throw new Error(`Check the target, rest, mode and ${level ? 'level' : 'weight'} for ${meta.title || ex.title || ex.name || id}.`);
+        }
+        return { reps, rest, mode, weight, unit };
+    });
+    return {
+        ...meta,
+        groupId: id, title: meta.title || ex.name || ex.title || 'Unavailable exercise',
+        isUnilateral: side, isBarbell: Boolean(meta.isBarbell),
+        selectedVariantId: variant, selectedPresetId: preset,
+        dataStatType: level ? 6 : meta.dataStatType, unavailable,
+        sets: parseImportedSets(sets, side, ex.both_sides_listed === true || ex.isUnilateralExpanded === true),
+    };
+}
+
+const workoutLogic = { PRESET_RULES, getRules, validateAndClamp, lbsToKg, kgToLbs, parseImportedSets, buildExportJSON, preferredVariant, importExercise };
+if (typeof module !== 'undefined' && module.exports) module.exports = workoutLogic;
+else if (typeof window !== 'undefined') window.WorkoutLogic = workoutLogic;

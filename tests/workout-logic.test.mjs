@@ -18,7 +18,7 @@ const {
     lbsToKg,
     kgToLbs,
     parseImportedSets,
-    buildExportJSON,
+    buildExportJSON, importExercise, preferredVariant,
 } = require(path.join(__dirname, '..', 'static', 'workout-logic.js'));
 
 // ---------------------------------------------------------------------------
@@ -261,4 +261,43 @@ test('buildExportJSON: name is used', () => {
 test('buildExportJSON: fallback name when empty', () => {
     const result = buildExportJSON([], '');
     assert.equal(result.name, 'Custom Workout');
+});
+
+const coachMeta = {variants:[{id:5, coachId:1}, {id:7, coach:{id:31}}], isUnilateral:true};
+test('Portable exercises preserve a timed target, RM zero preset, coach, and zero rest', () => {
+    const entry = {exercise_id:44, preset_id:0, variant_id:5, both_sides_listed:true,
+        sets:[{reps:75, weight:7, unit:'sec', rest:0, mode:2},{reps:80, weight:8, unit:'sec', rest:0, mode:2}]};
+    const imported = importExercise(entry, coachMeta, 'kg', 'lbs');
+    assert.equal(imported.selectedVariantId, 5);
+    assert.equal(imported.selectedPresetId, 0);
+    assert.deepEqual(imported.sets, entry.sets);
+    const out = buildExportJSON([imported], 'Plan', 'lbs');
+    assert.equal(out.unit, 'lbs');
+    assert.equal(out.exercises[0].variant_id, 5);
+    assert.deepEqual(importExercise(out.exercises[0], coachMeta, 'lbs', 'kg').sets, entry.sets);
+});
+test('New coach default, legacy expansion and cross-unit conversion work together', () => {
+    assert.equal(preferredVariant(coachMeta.variants), 7);
+    const x = importExercise({id:57, sets:[{reps:12, weight:20}]},coachMeta,'kg','lbs');
+    assert.equal(x.selectedVariantId, 7);
+    assert.equal(x.sets.length, 2);
+    assert.equal(x.sets[0].weight,44);
+    x.sets[0].weight = 1;
+    assert.equal(x.sets[1].weight,44);
+});
+test('Vita levels are never converted and unavailable movements remain exportable', () => {
+    const entry = {id:28, title:'Old move', level:true, sets:[{reps:900,weight:8}]};
+    const x = importExercise(entry,{variants:[]},'lbs','kg');
+    assert.equal(x.unavailable,true);
+    assert.equal(x.sets[0].weight,8);
+    assert.equal(x.title,entry.title);
+    assert.equal(buildExportJSON([x],'Legacy','kg').exercises[0].level,true);
+    assert.throws(() => importExercise({...entry,sets:[{reps:8,weight:11}]},coachMeta));
+});
+test('Reject malformed imports before replacing the current workout', () => {
+    for (const record of [{reps:0},{reps:1,weight:Infinity},{reps:5,mode:4},{reps:4,rest:-1},{reps:4.1}]) {
+        assert.throws(() => importExercise({id:1,sets:[record]}, coachMeta));
+    }
+    assert.throws(() => importExercise({id:1,sets:[{reps:3}]},coachMeta,'oz','kg'));
+    assert.throws(() => importExercise({id:1,sets:[]},coachMeta));
 });
