@@ -133,7 +133,7 @@ sealed class FoodPage : Section
 }
 
 /// The only place where the Gym Monster is connected.
-sealed class MachinePage : Section
+sealed partial class MachinePage : Section
 {
     private static readonly (string, string)[] overlays = [("stats_bar", "Stats bar"), ("exercise_card", "Current exercise card"), ("progress_panel", "Progress panel with weight and volume trends"), ("custom_note_banner", "Your notes")];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -142,7 +142,7 @@ sealed class MachinePage : Section
     private bool? encryptedChoice;
     private int connectionRevision;
 
-    public MachinePage() => timer.Tick += async (_, _) => await Look();
+    public MachinePage() => timer.Tick += async (_, _) => { await Look(); await LookForMachine(); };
     public override void Shown(bool on) { if (on) timer.Start(); else timer.Stop(); }
     private static bool Set_ => hub["helper/config"]["host"].Text.Length > 0;
     public override async Task Load() { await hub.Load("helper/config"); await Look(); }
@@ -204,10 +204,11 @@ sealed class MachinePage : Section
         return Ui.Card(null, null,
             Ui.Strong(!live ? !asked ? "Looking for your Gym Monster" : Set_ ? "Your Gym Monster is not answering" : "Connect your Gym Monster" : !known ? "Your Gym Monster is connected" : on ? "Weight is on" : "Weight is off").With(t => t.Foreground = Theme.Get(!live ? "Muted" : known && !on ? "Amber" : "Green")),
             known ? Ui.Row(9, Ui.Number(w.ToString("0.#"), 64), TodayPage.Bottom(Ui.Dim(state["unit"].Text, 18)), extra > 0 ? TodayPage.Bottom(Ui.Strong($"+{extra:0.#} extra")) : null) : null,
-            Ui.Dim(live ? known ? setup : "Open Free Lift or a workout on it to see the weight here." : Set_ ? "Check that it is on and on the same network as this PC." : "Install Open GM Helper on the Gym Monster." + (File.Exists(Path.Combine(AppContext.BaseDirectory, "Android", "Setup.txt")) ? " See Settings for installation instructions." : "")),
+            Ui.Dim(live ? known ? setup : "Open Free Lift or a workout on it to see the weight here." : Set_ ? "Check that it is on and on the same network as this PC." : MachineCare.Ready ? "New machine? This PC can set it up." : "Install Open GM Helper on the Gym Monster." + (File.Exists(Path.Combine(AppContext.BaseDirectory, "Android", "Setup.txt")) ? " See Settings for installation instructions." : "")),
             new LoadStack(known ? w / (plate * 44) : 0, on ? "Green" : "Amber").Tip($"Each plate is {plate} {state["unit"].Text}."),
             bands.Count > 0 ? Ui.Strong("Bands: " + string.Join(", ", bands)) : null, state["active_note"].Text.Length > 0 ? Ui.Text(state["active_note"].Text) : null,
             Set_ ? Ui.Dim(hub["helper/config"]["encrypted"].Bool ? "Encrypted Wi-Fi" : "Original Wi-Fi · unencrypted") : null,
+            !live && MachineCare.Ready && !this.setup ? Ui.Btn("Set up a Gym Monster", () => { this.setup = true; Draw(); }, Kind.Primary) : null,
             live && !change ? Ui.Btn("Change the connection", () => { connectionRevision++; change = true; Draw(); }, small: true) : null);
     }
 
@@ -216,7 +217,8 @@ sealed class MachinePage : Section
     public override FrameworkElement Build()
     {
         bool live = state.Exists; J o = hub["helper/overlays"], c = hub["helper/config"]; var parts = new List<UIElement> { Readout() };
-        if (hub.Loaded("helper/config") && (!Set_ || change || asked && !live))
+        if (setup) parts.Add(SetupCard()); else if (MachineCare.Ready && !change && CareCard() is { } care) parts.Add(care);
+        if (hub.Loaded("helper/config") && !setup && (!Set_ || change || asked && !live))
         {
             if (Set_ && Empty("host")) Set("host", c["host"].Text + (c["port"].Int is 0 or 8765 ? "" : ":" + c["port"].Text));
             var encrypted = encryptedChoice ?? c["encrypted"].Bool;
@@ -227,6 +229,11 @@ sealed class MachinePage : Section
                     : Ui.Text("Original Wi-Fi works with Helper 1.3.9. The pairing code, commands and workout data travel unencrypted. Use only private Wi-Fi you trust.", color: "Amber"),
                 Ui.Row(8, Btn("Connect", Connect, () => !Empty("host") && !connecting), change ? Ui.Btn("Cancel", () => { pairing.Clear(); Clear("host"); encryptedChoice = null; change = false; Draw(); }) : null)));
         }
+        if (live && state["auto_skip_rest"] is { Exists: true } rest && !change && !connecting) parts.Add(Ui.Card("Auto Skip Rest", "When the rest screen comes up, OpenGM presses End rest and your workout moves on.",
+            Ui.Switch("End every rest automatically", rest["enabled"].Bool, on => Run(async () => { await hub.Api("helper/auto-skip-rest", "PUT", new { enabled = on }); await Look(); })),
+            rest["enabled"].Bool ? Ui.Dim("Be ready: your next set comes about a second after the last one ends.") : null,
+            rest["unknown_buttons"].Texts.Count > 0 ? Ui.Text("OpenGM doesn’t know the button on this rest screen. During a rest, open Mirror in the phone app, choose Teach a control, then End rest, and tap it.", color: "Amber")
+                : rest["stuck"].Bool ? Ui.Text("OpenGM pressed End rest twice, but the rest didn’t end. Press it on the Gym Monster.", color: "Amber") : null));
         if (live && o.Exists && !change && !connecting) parts.Add(Ui.Card("On the Gym Monster's screen", null, overlays.Select(x => Ui.Switch(x.Item2, o[x.Item1].Bool, on => Run(async () => { await hub.Api("helper/overlays", "PUT", new Dictionary<string, bool> { [x.Item1] = on }); await hub.Load("helper/overlays"); })))));
         var list = understood["actions"].Exists ? understood["actions"].List : understood["commands"].List;
         parts.Add(Ui.Card("Check a voice command", "Shows how a sentence is understood. Nothing is sent to the machine.", [

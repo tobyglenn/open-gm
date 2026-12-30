@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 
 /**
  * Speediance's Android build leaves out the part that lets an accessibility service touch the screen. This small program
- * does the touching instead. OpenGM on the Mac starts it over the debugging connection, so it runs with the same rights
+ * does the touching instead. Open GM or the helper starts it over the debugging connection, so it runs with the same rights
  * as "adb shell input", and it ends when the machine restarts. It only listens inside the machine, and only to the helper.
  */
 object TouchServer {
@@ -40,8 +40,11 @@ object TouchServer {
         val line = s.inputStream.bufferedReader().readLine() ?: return false
         val v = line.split(' ').mapNotNull { it.toFloatOrNull() }
         val answer = when {
+            line == "usb" -> usb()
             line == "quit" && uid == SHELL -> "ok"
             line == "ping" -> "ok"
+            line.startsWith("pair ") -> if (Pairing.open(line.split(' '))) "ok" else "no"
+            line == "unpair" -> if (Pairing.close()) "ok" else "no"
             line == "wake" -> if (Runtime.getRuntime().exec(arrayOf("input", "keyevent", "224")).waitFor() == 0) "ok" else "no"
             v.size == 5 -> if (touch(v[0], v[1], v[2], v[3], v[4].toLong().coerceIn(20, 5000))) "ok" else "no"
             else -> "no"
@@ -49,6 +52,28 @@ object TouchServer {
         s.outputStream.write((answer + "\n").toByteArray())
         s.outputStream.flush()
         return line == "quit" && uid == SHELL
+    }
+
+    /** Whether the machine's USB port gives power or takes it. Only reads. Nothing that names the machine or a device is passed on. */
+    private fun usb(): String = runCatching {
+        val wanted = Regex("(?i)(supported_modes|current_mode|power_role|data_role|connected|host_connected|contaminant_presence_status|usb_data_status|power_transfer_limited|power_brick_status|can_change\\w*|role_combinations)\\s*[=:].*")
+        val dump = Runtime.getRuntime().exec(arrayOf("dumpsys", "usb")).inputStream.bufferedReader().readLines().map { it.trim() }.filter { wanted.matches(it) }
+        val files = Runtime.getRuntime().exec(arrayOf("sh", "-c", "for f in /sys/class/typec/port*/power_role /sys/class/typec/port*/data_role /sys/class/power_supply/*/type /sys/class/power_supply/*/online /sys/bus/usb/devices/*/bMaxPower; do [ -r \"\$f\" ] && echo \"\$f=\$(cat \$f)\"; done"))
+            .inputStream.bufferedReader().readLines()
+        (dump + files).map { it.take(160) }.take(80).joinToString("|").ifEmpty { "nothing" }
+    }.getOrDefault("no")
+
+    /** Lets the helper become one of its own machine's paired devices, so it can start this program again after a restart. */
+    private object Pairing {
+        private fun manager(): Any {
+            val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "adb")
+            return Class.forName("android.debug.IAdbManager\$Stub").getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)!!
+        }
+        fun open(words: List<String>) = words.size == 3 && words[1].matches(Regex("opengm-[A-Za-z0-9]{10}")) && words[2].matches(Regex("[A-Za-z0-9]{24}")) && runCatching {
+            val m = manager()
+            m.javaClass.getMethod("enablePairingByQrCode", String::class.java, String::class.java).invoke(m, words[1], words[2])
+        }.isSuccess
+        fun close() = runCatching { manager().let { it.javaClass.getMethod("disablePairing").invoke(it) } }.isSuccess
     }
 
     private val inject: ((InputEvent) -> Boolean)? by lazy {
@@ -89,17 +114,20 @@ object TouchServer {
 
 /** The helper's end of it. */
 object TouchClient {
-    fun say(line: String): Boolean = runCatching {
+    fun say(line: String): Boolean = ask(line) == "ok"
+
+    /** The answer, or null when touch control is not running. */
+    fun ask(line: String): String? = runCatching {
         LocalSocket().use { s ->
             s.connect(LocalSocketAddress(TouchServer.NAME, LocalSocketAddress.Namespace.ABSTRACT))
             s.soTimeout = 8000
             // Anything else could be listening under this name, so make sure it is the one started over debugging.
-            if (android.os.Process.myUid() != 2000 && s.peerCredentials.uid != 2000) return false
+            if (android.os.Process.myUid() != 2000 && s.peerCredentials.uid != 2000) return null
             s.outputStream.write((line + "\n").toByteArray())
             s.outputStream.flush()
-            s.inputStream.bufferedReader().readLine() == "ok"
+            s.inputStream.bufferedReader().readLine()
         }
-    }.getOrDefault(false)
+    }.getOrNull()
 
     fun ready() = say("ping")
 

@@ -81,12 +81,14 @@ class DemoTransport : Transport {
     fun setMode(m: String) = synchronized(this) { mode = m }
 
     private val overlays = JSONObject()
+    private var skipRest = false
     override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int, current: () -> Boolean): JSONObject = synchronized(this) {
         checkCurrent(current)
         if (path == "/overlays") {
             if (method == "PUT" && body != null) for (k in body.keys()) overlays.put(k, body.get(k))
             return JSONObject(overlays.toString()).put("ok", true)
         }
+        if ("$method $path" == "PUT /auto-skip-rest") { skipRest = body?.optBoolean("enabled") == true; return JSONObject().put("ok", true) }
         if ("$method $path" != "POST /command") return if (path == "/state") state() else JSONObject().put("ok", true).put("demo", true)
         val p = body?.optJSONObject("params") ?: JSONObject()
         val list = p.optJSONArray("bands")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
@@ -144,6 +146,7 @@ class DemoTransport : Transport {
             .put("resistance_mode", resistance).put("assistance", assistance).put("rowing_level", n(if (mode == "rowing") level else null))
             .put("pilates_bands", JSONArray(bands)).put("exercise_name", if (lifting) "Barbell Bench Press" else JSONObject.NULL)
             .put("active_note", if (lifting) "Keep elbows in and lower slowly." else "").put("controller_ready", true)
+            .put("auto_skip_rest", JSONObject().put("enabled", skipRest).put("skipped", 0).put("stuck", false).put("unknown_buttons", JSONArray()))
     }
 }
 

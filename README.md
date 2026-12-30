@@ -20,7 +20,8 @@ Monster 2S with Speediance 3.17. With 1.4.3 the weight was turned on and off, an
 | AI assistants (MCP) | `mcp_server.py` | `python3 mcp_server.py`, or the `/mcp` address shown in GM Hub, Access |
 | Pretend Gym Monster | `bridge/gm_wifi_bridge.py` | `python3 bridge/gm_wifi_bridge.py mock-server` |
 
-- Pairing with the machine: [docs/SETUP_WIFI_PAIRING.md](docs/SETUP_WIFI_PAIRING.md)
+- [Optional M5Stack StickS3 voice setup](docs/OPTIONAL_DONGLE_NOTES.md) connects to Helper 1.4.8 over USB and uses the paired Mac for offline recognition over encrypted Wi-Fi.
+- Setting up the machine from a Mac, a Windows PC or an Android phone: [docs/SETUP_WIFI_PAIRING.md](docs/SETUP_WIFI_PAIRING.md)
 - Running it as a website, for example under `/opengm`: [docs/HOSTING.md](docs/HOSTING.md)
 - Everything you can say: [docs/VOICE_COMMANDS.md](docs/VOICE_COMMANDS.md)
 - How the parts talk: [docs/PROTOCOL.md](docs/PROTOCOL.md) and `contracts/`

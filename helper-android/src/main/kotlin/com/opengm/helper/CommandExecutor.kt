@@ -41,14 +41,14 @@ class CommandResult(val ok: Boolean, val action: String, val reason: String, val
 class CommandExecutor(private val reader: () -> ScreenReader, device: MachineUi, private val autoExtra: () -> AutoExtraWeightConfig) {
     // Wi-Fi, Bluetooth, Mirror and the scanner all operate the same screen. Never queue a
     // delayed load. Only an explicit unload may wait briefly for a cancelled gesture to end.
-    private class Active(val action: String) {
+    private class Active(val action: String, val current: (() -> Boolean)? = null) {
         val done = CountDownLatch(1)
         @Volatile var cancelled = false
     }
     private val lock = Any()
     @Volatile private var active: Active? = null
     private var unloading = false
-    private val cancelled get() = active?.cancelled == true
+    private val cancelled get() = active?.let { it.cancelled || it.current?.invoke() == false } == true
     @Volatile private var touchFailed = false
     private val ui = object : MachineUi by device {
         override fun press(target: Target) = !cancelled && touched(device.press(target))
@@ -74,8 +74,8 @@ class CommandExecutor(private val reader: () -> ScreenReader, device: MachineUi,
         CommandResult(true, "cancel_command", "cancelled", true)
     }
 
-    private fun exclusive(action: String, perform: () -> CommandResult): CommandResult {
-        val op = Active(action)
+    private fun exclusive(action: String, current: (() -> Boolean)? = null, perform: () -> CommandResult): CommandResult {
+        val op = Active(action, current)
         val busy = fail(action, "busy", "Another control is in use. Check the machine before trying again.")
         val previous = synchronized(lock) {
             val other = active
@@ -92,8 +92,9 @@ class CommandExecutor(private val reader: () -> ScreenReader, device: MachineUi,
         }
         return try {
             touchFailed = false
+            if (cancelled) return fail(action, "cancelled", "USB voice session ended.")
             val result = explain(perform())
-            if (op.cancelled) fail(action, "cancelled", "Stopped. Check the current setting on the machine.") else result
+            if (cancelled) fail(action, "cancelled", "Stopped. Check the current setting on the machine.") else result
         } finally {
             synchronized(lock) { active = null; op.done.countDown() }
         }
@@ -143,13 +144,17 @@ class CommandExecutor(private val reader: () -> ScreenReader, device: MachineUi,
         return null
     }
 
-    fun run(action: String, params: JSONObject): CommandResult {
+    fun run(action: String, params: JSONObject, current: (() -> Boolean)? = null): CommandResult {
         validate(action, params)?.let { return it }
-        return exclusive(action) { execute(action, params) }
+        return exclusive(action, current) {
+            // Only explicit remote controls may wake Speediance. Both kinds
+            // of Stick voice request supply a live attachment guard.
+            if (current == null) ui.wake()
+            execute(action, params)
+        }
     }
 
     private fun execute(action: String, params: JSONObject): CommandResult {
-        ui.wake()
         val nodes = ui.nodes() ?: return fail(action, "speediance_not_in_front", "Open the Speediance app on the Gym Monster.")
         val before = ui.observe(nodes)
         lift(action, params)?.let { return it }
@@ -168,6 +173,7 @@ class CommandExecutor(private val reader: () -> ScreenReader, device: MachineUi,
             "set_dumbbell" -> choose(action, action, "dumbbell") { it.implement }
             "add_band" -> bands(action, params, "band_add_")
             "remove_band" -> bands(action, params, "band_remove_")
+            "end_rest" -> endRest(params.optBoolean("touch"))
             "set_bands" -> pressOnce(action, "remove_all_bands").let { if (it.ok) bands(action, params, "band_add_") else it }
             else -> pressOnce(action, action)
         }
@@ -193,7 +199,7 @@ class CommandExecutor(private val reader: () -> ScreenReader, device: MachineUi,
     }
 
     private val TOUCH_OFF = "Touch control is off, as after every restart of the Gym Monster. Open OpenGM on your Mac and it comes back by itself in about a minute."
-    private val NAMES = mapOf("skip_step" to "Skip", "next_screen" to "Next", "previous_screen" to "Previous", "more_time_15s" to "15 more seconds", "pause" to "Pause", "resume" to "Resume",
+    private val NAMES = mapOf("skip_step" to "Skip", "end_rest" to "End rest", "next_screen" to "Next", "previous_screen" to "Previous", "more_time_15s" to "15 more seconds", "pause" to "Pause", "resume" to "Resume",
         "flip_screen" to "Flip", "continue_training" to "Continue training", "cancel_turn_off" to "Cancel turn off")
     private fun fail(action: String, reason: String, detail: String) = CommandResult(false, action, reason, false, detail)
     private fun notFound(action: String, key: String) =
@@ -216,6 +222,19 @@ class CommandExecutor(private val reader: () -> ScreenReader, device: MachineUi,
 
     private fun pressOnce(action: String, key: String): CommandResult =
         if (pressKey(action, key)) CommandResult(true, action, "pressed", null) else notFound(action, key)
+
+    /** [touch] taps the button instead of clicking it, for a second try. */
+    private fun endRest(touch: Boolean): CommandResult {
+        fun button() = ui.nodes()?.let { reader().restButton(it) }
+        val b = button() ?: return notFound("end_rest", "end_rest")
+        if (!(if (touch) ui.tapAt(b.cx, b.cy) else ui.press(Target(b, b.cx, b.cy)))) return fail("end_rest", "press_failed", "End rest could not be pressed.")
+        repeat(20) {
+            if (cancelled) return@repeat
+            ui.sleep(100)
+            if (ui.nodes()?.let { reader().restButton(it) == null } == true) return CommandResult(true, "end_rest", "done", true)
+        }
+        return fail("end_rest", "no_change", "End rest was pressed but the rest is still showing.")
+    }
 
     private fun toggle(action: String, current: Boolean?, want: Boolean): CommandResult {
         val nodes = ui.nodes() ?: return fail(action, "speediance_not_in_front", "Open Speediance first.")

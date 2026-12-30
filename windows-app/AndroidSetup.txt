@@ -9,6 +9,18 @@ Use your private home Wi-Fi. Keep the weight off and the handles clear. Only
 pair a machine you own or have permission to manage. Keep both pairing codes
 private. Do not reset the machine or remove the Speediance app.
 
+The easy way
+
+Open Gym Monster in Open GM on this PC and choose "Set up a Gym Monster". It
+walks you through the steps on the machine, finds it, pairs with the 6-digit
+code and installs the helper. If you do not see that button, your download
+came without the setup tools. Use the steps below.
+
+The phone app can do the same without a PC. Open Open GM on an Android phone
+and choose "Set up a Gym Monster".
+
+By hand
+
 1. Download Android SDK Platform-Tools for Windows from Google.
    https://developer.android.com/tools/releases/platform-tools
    Extract the folder. Open PowerShell in this Android folder. Set $adb to
@@ -21,6 +33,12 @@ private. Do not reset the machine or remove the Speediance app.
    At the sign-in screen press Windows + N, expand Quick Settings and
    select the gear. On older Gym Monster 1 software, tap the Speediance
    logo five times, then APP Version six times and select Setting.
+
+   A new M5Stack StickS3 needs the Mac app's Wi-Fi Pairing > Set up
+   StickS3 installer first. A configured idle Stick can send
+   Windows + N by holding its blue front bar for 1.5 seconds. For USB
+   voice, leave Open GM running on the paired Mac and use Helper 1.4.7 or later. Connect the Stick to the machine
+   and allow USB access if asked. The helper connects automatically.
 
 3. In About tablet or About phone, tap Build number seven times. Under
    System > Developer options enable USB debugging, then Wireless debugging.
@@ -53,8 +71,9 @@ private. Do not reset the machine or remove the Speediance app.
    before selecting Connect. Use the same helper address and port. If
    verification fails, Open GM stops instead of trying Original Wi-Fi.
 
-   Some Speediance versions need the Mac setup utility for touch controls
-   after a restart. Keep the machine's physical stop control within reach.
+   Touch control stops when the machine restarts. To bring it back by hand,
+   use "Set up a Gym Monster" in the Windows, Mac or Android app once. After
+   that, helper 1.4.9 or later brings it back by itself. Keep the machine's physical stop control within reach.
    The Windows voice checker previews commands without sending them.
 
 Android phone

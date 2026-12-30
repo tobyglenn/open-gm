@@ -125,7 +125,7 @@
       <input class="in" name="token" type="password" autocomplete="off" placeholder="Pairing code from the helper app" aria-label="Pairing code">
       <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="encrypted"> Encrypted Wi-Fi to the helper</label>
       <p id="helperPrivacy" class="dim"></p>
-      <div class="flex gap-2"><button class="go">Save</button><button type="button" class="alt" id="checkState">Check now</button></div><div id="live" class="text-sm text-gray-300"></div></form>
+      <div class="flex gap-2"><button class="go">Save</button><button type="button" class="alt" id="checkState">Check now</button></div><div id="live" class="text-sm text-gray-300"></div><div id="skipRest" class="text-sm"></div></form>
     <form id="overForm" class="panel space-y-3"><h2>Overlays on the machine</h2><div id="overlays" class="space-y-2 text-sm"><p class="dim">Connect first to change these.</p></div></form>
     {% endif %}
     <form id="voiceForm" class="panel space-y-3 lg:col-span-2"><h2>Try a voice command</h2><div class="flex flex-wrap gap-2"><select class="pick" name="mode" aria-label="Mode"><option value="free_lift">Free Lift</option><option value="guided">Guided</option><option value="pilates">Pilates</option><option value="rowing">Rowing</option></select><label class="flex items-center gap-2 text-sm"><input type="checkbox" name="wake"> Needs “Fred” first</label></div>
@@ -338,6 +338,9 @@ async function live() {
     const s = await api('/helper/state'), v = (x, u = '') => x === null || x === undefined || x === '' ? 'not shown' : esc(x) + u;
     if (generation !== helperGeneration) return;
     $('live').innerHTML = `Connected. Mode: ${v(String(s.mode || '').replace('_', ' '))}. Exercise: ${v(s.exercise_name)}. Weight: ${v(s.weight_value, s.unit ? ' ' + esc(s.unit) : '')}${s.weight_on === null || s.weight_on === undefined ? '' : s.weight_on ? ', on' : ', off'}.`;
+    const rest = s.auto_skip_rest;
+    $('skipRest').innerHTML = !rest ? '' : `<label class="flex items-center gap-2"><input type="checkbox" ${rest.enabled ? 'checked' : ''}> Auto Skip Rest</label><p class="dim">When the rest screen comes up, OpenGM presses End rest and your workout moves on.</p>`;
+    $('skipRest').querySelectorAll('input').forEach(i => i.onchange = () => act(null, () => api('/helper/auto-skip-rest', { method: 'PUT', body: { enabled: i.checked } })));
     const o = await api('/helper/overlays');
     if (generation !== helperGeneration) return;
     $('overlays').innerHTML = Object.entries(OVER).map(([k, n]) => `<label class="flex items-center gap-2"><input type="checkbox" name="${k}" ${o[k] ? 'checked' : ''}> ${n}</label>`).join('');

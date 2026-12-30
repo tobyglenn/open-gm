@@ -17,6 +17,7 @@ sealed class Prefs
     public int Weeks { get; set; } = 12;
     public double Width { get; set; } = 1280;
     public double Height { get; set; } = 820;
+    public Dictionary<string, DateTime> DebugConnections { get; set; } = [];   // when each Gym Monster was last reached over wireless debugging
 
     public static string Folder => Environment.GetEnvironmentVariable("OPENGM_DATA_DIR") is { Length: > 0 } given ? given : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenGM");
     private static string File => Path.Combine(Folder, "app-settings.json");

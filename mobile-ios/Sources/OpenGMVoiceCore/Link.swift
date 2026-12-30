@@ -143,7 +143,7 @@ public final class LinkRouter {
 public final class DemoTransport: Transport {
     public let name = "Demo"
     public let available = true
-    private var currentMode = "free_lift", paused = false, step = 0, seconds = 45
+    private var currentMode = "free_lift", paused = false, step = 0, seconds = 45, skipRest = false
     private var overlays: [String: Any] = [
         "stats_bar": true, "exercise_card": true, "progress_panel": false, "custom_note_banner": true,
         "exercise_corner": "top_left", "progress_corner": "top_right"
@@ -179,6 +179,10 @@ public final class DemoTransport: Transport {
         case "PUT /overlays":
             overlays.merge(body) { _, new in new }
             return ["ok": true, "overlays": overlays]
+        case "PUT /auto-skip-rest":
+            guard let on = body["enabled"] as? Bool else { return ["ok": false, "detail": "Send enabled as true or false."] }
+            skipRest = on
+            return ["ok": true]
         case "POST /command": break
         default: return ["ok": false, "detail": "This feature needs a connected Gym Monster."]
         }
@@ -247,7 +251,8 @@ public final class DemoTransport: Transport {
                   "implement": implement, "resistance_mode": resistance, "assistance": assistance, "rowing_level": currentMode == "rowing" ? level : NSNull(),
                   "pilates_bands": currentMode == "pilates" ? bands : [], "exercise_name": lifting ? exercises[step] : NSNull(),
                   "active_note": lifting && step == 0 ? "Keep your elbows in and lower slowly." : "", "controller_ready": true,
-                  "demo_step": step + 1, "demo_seconds": seconds, "demo_paused": paused]
+                  "demo_step": step + 1, "demo_seconds": seconds, "demo_paused": paused,
+                  "auto_skip_rest": ["enabled": skipRest, "skipped": 0, "stuck": false, "unknown_buttons": [String]()] as [String: Any]]
     }
 }
 

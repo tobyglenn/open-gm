@@ -25,9 +25,14 @@ class FakeActivity : Activity() {
     private var status = "Ready"
     private val bands = ArrayList<String>()
     private var screen = "free_lift"
+    private var pressed = 0
+    private var left = 60
+    private val clock = android.os.Handler(android.os.Looper.getMainLooper())
+    private val second = object : Runnable { override fun run() { if (screen.startsWith("rest")) { left--; draw() }; clock.postDelayed(this, 1000) } }
 
-    override fun onCreate(b: Bundle?) { super.onCreate(b); screen = intent.getStringExtra("screen") ?: screen; draw(); tone() }
-    override fun onNewIntent(i: android.content.Intent) { super.onNewIntent(i); screen = i.getStringExtra("screen") ?: screen; draw() }
+    override fun onCreate(b: Bundle?) { super.onCreate(b); screen = intent.getStringExtra("screen") ?: screen; draw(); tone(); clock.postDelayed(second, 1000) }
+    override fun onDestroy() { clock.removeCallbacks(second); super.onDestroy() }
+    override fun onNewIntent(i: android.content.Intent) { super.onNewIntent(i); screen = i.getStringExtra("screen") ?: screen; pressed = 0; left = 60; draw() }
 
     private fun row(vararg v: android.view.View) = LinearLayout(this).apply { gravity = Gravity.CENTER; v.forEach { addView(it) } }
     private fun text(t: String, size: Float = 20f) = TextView(this).apply { text = t; textSize = size; setPadding(24, 8, 24, 8) }
@@ -38,6 +43,13 @@ class FakeActivity : Activity() {
     private fun draw() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(0xff202830.toInt()) }
         when (screen) {
+            // "rest" goes on to the next set; "rest_stuck" ignores its button; "rest_other" has a name nobody knows yet.
+            "rest", "rest_stuck", "rest_other" -> {
+                col.addView(text("Rest", 28f))
+                col.addView(text("0:%02d".format(left), 56f))
+                col.addView(row(key("+15s") { left += 15 }, key(if (screen == "rest_other") "Fertig" else "End Rest") { pressed++; if (screen != "rest_stuck") { status = "Set started"; screen = "guided" } }))
+                col.addView(text("Presses $pressed"))
+            }
             "rowing" -> {
                 col.addView(text("Rowing", 28f))
                 col.addView(row(key("-") { if (level > 1) level-- }, text("$level", 48f), key("+") { if (level < 20) level++ }))

@@ -241,4 +241,19 @@ final class SafetyTests: XCTestCase {
         XCTAssertEqual(rows.compactMap(\.sessionID), ["17"])
         XCTAssertEqual(rows.last?.status, "different")
     }
+
+    func testSavedAndPlannedWorkoutLinks() throws {
+        let rows = try TrainingMonth.savedWorkouts(["workouts": [
+            ["name": "Warrior 2", "code": "id_20-a"], ["name": "Warrior 2", "code": "id_30"],
+            ["name": "Bad", "code": "../tokens"], ["name": "Empty", "code": ""]
+        ]])
+        XCTAssertEqual(rows.map(\.title), ["Warrior 2", "Warrior 2", "Bad", "Empty"])
+        XCTAssertEqual(rows.compactMap(\.detailPath), ["api/v1/workouts/id_20-a", "api/v1/workouts/id_30"])
+        XCTAssertThrowsError(try TrainingMonth.savedWorkouts([:]))
+        let row: [String: Any] = ["title": "Warrior 2", "code": "id_20-a", "source": "speediance", "id": 123]
+        let planned = TrainingMonth.Item(id: "a", date: "2026-12-29", data: row, completed: false)
+        let completed = TrainingMonth.Item(id: "b", date: "2026-12-29", data: row, completed: true)
+        XCTAssertEqual(planned.detailPath, rows.first?.detailPath)
+        XCTAssertEqual(completed.detailPath, "api/v1/history/sessions/123")
+    }
 }

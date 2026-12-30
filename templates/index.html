@@ -50,7 +50,7 @@
                     {% endif %}
                 </div>
                 <div class="workout-info">
-                    <h2><a href="{{ base }}/edit/{{ w.code|urlencode }}" title="Edit {{ w.name }}">{{ w.name }}</a></h2>
+                    <h2><button type="button" class="workout-title" aria-haspopup="dialog" aria-label="View exercises for {{ w.name }}">{{ w.name }}</button></h2>
                     <p>{{ w.actionNum or 0 }} {{ 'exercise' if w.actionNum == 1 else 'exercises' }}
                         {% if w.durationMinute %} · {{ w.durationMinute }} min{% endif %}
                         {% if w.totalCapacity %} · {{ '{:,.0f}'.format(w.totalCapacity|float) }} {{ 'lbs' if unit == 1 else 'kg' }}{% endif %}
@@ -116,6 +116,20 @@
             <button type="submit" class="manager-primary" id="confirmBooking">Schedule</button>
         </div>
     </form>
+</dialog>
+<dialog class="manager-dialog" id="workoutPreview" aria-labelledby="previewTitle">
+    <header>
+        <div>
+            <h2 id="previewTitle"></h2>
+            <p id="previewStatus" role="status"></p>
+        </div>
+        <button class="manager-action" type="button" autofocus data-dismiss>Close</button>
+    </header>
+    <ol id="previewExercises" aria-label="Exercises in workout order" tabindex="0"></ol>
+    <footer>
+        <button class="manager-action" id="retryPreview" type="button" hidden>Try again</button>
+        <a id="previewEdit" class="manager-action">Edit workout</a>
+    </footer>
 </dialog>
 <dialog class="manager-dialog" id="workoutDialog" aria-labelledby="optionsTitle">
     <h2 id="optionsTitle"></h2>

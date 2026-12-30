@@ -33,7 +33,9 @@ ADDITIONS = set("""
 .dockerignore Dockerfile workout_builder.py tests/test_workout_builder.py
 mobile-android/src/main/kotlin/com/opengm/voice/WorkoutBuilder.kt
 mobile-android/src/main/kotlin/com/opengm/voice/WorkoutDraft.kt
-mobile-android/tests/TransportTest.kt
+mobile-android/tests/TransportTest.kt mobile-android/tests/HelperReadingTest.kt
+shared-android/AdbConnection.kt shared-android/AdbPairing.kt shared-android/AdbTls.kt shared-android/DebugDoor.kt
+shared-android/HelperShell.kt shared-android/run_tests.sh shared-android/tests/AdbCryptoTest.kt shared-android/tests/AdbLiveTest.kt
 mobile-ios/App/WorkoutBuilderView.swift mobile-ios/App/WorkoutDictation.swift
 mobile-ios/Sources/OpenGMVoiceCore/WorkoutBuilder.swift
 mobile-ios/Tests/OpenGMVoiceCoreTests/WiFiModeTests.swift
@@ -56,11 +58,14 @@ for _folder, _names in {
         CalendarSection.swift Components.swift HubModel.swift HubView.swift MachineCommands.swift
         ManagerProcess.swift ProgressSection.swift WorkoutsSection.swift""",
     "macos-app/Tests/OpenGMAppTests": "DesktopTests.swift ManagerIntegrationTests.swift",
-    "mobile-android/src/main/kotlin/com/opengm/voice": "AppPolicy.kt DemoData.kt SecureTransport.kt TrainingCalendar.kt TrainingPages.kt",
-    "mobile-ios/App": "RemoteTab.swift TrainingCalendar.swift TrainingTabs.swift",
-    "mobile-ios/Sources/OpenGMVoiceCore": "Connection.swift SampleTraining.swift TrainingMonth.swift WorkoutCommands.swift",
+    "mobile-android/src/main/kotlin/com/opengm/voice": "AppPolicy.kt DemoData.kt HelperReading.kt MachineInstaller.kt MachineSetupActivity.kt SecureTransport.kt TrainingCalendar.kt TrainingPages.kt",
+    "mobile-ios/App": "MachineSetup.swift MachineSetupView.swift RemoteTab.swift TrainingCalendar.swift TrainingTabs.swift",
+    "mobile-ios/Tests/OpenGMVoiceCoreTests": "MachineSetupTests.swift",
+    "mobile-ios/Sources/OpenGMVoiceCore": "AdbConnection.swift AdbPairing.swift Connection.swift SampleTraining.swift TrainingMonth.swift WorkoutCommands.swift",
+    "helper-android": """
+        src/main/kotlin/com/opengm/helper/CarePlan.kt src/main/kotlin/com/opengm/helper/SelfCare.kt tests/CareTest.kt""",
     "windows-app": """
-        AndroidSetup.txt CalendarPage.cs Charts.cs CoachPages.cs DailyPages.cs Hub.cs ManagerClient.cs
+        MachineCare.cs MachineSetup.cs MachineSetupView.cs Tests/MachineChecks.cs AndroidSetup.txt CalendarPage.cs Charts.cs CoachPages.cs DailyPages.cs Hub.cs ManagerClient.cs
         OpenGM.csproj OpenGM.ico Program.cs ProgressPage.cs README.md SelfTest.cs Server.cs Shell.cs
         Tests/Checks.csproj Tests/Program.cs Tests/fixture.py Theme.cs Theme.xaml Ui.cs WorkoutFiles.cs
         WorkoutPages.cs Workouts.cs app.manifest build.ps1""",

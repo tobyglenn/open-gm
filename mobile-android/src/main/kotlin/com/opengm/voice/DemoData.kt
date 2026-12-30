@@ -23,6 +23,10 @@ object DemoData {
         Sample(0, "Upper body", 36, 2400, 184), Sample(1, "Pilates"), Sample(3, "Lower body")
     )
 
+    fun workouts() = JSONObject().put("workouts", JSONArray(samples.filter { it.volume > 0 }.map {
+        JSONObject().put("name", it.name).put("code", "sample${it.offset}")
+    }))
+
     fun month(month: YearMonth, today: LocalDate = LocalDate.now()): JSONObject {
         val days = JSONObject()
         for (s in samples) {
@@ -30,7 +34,8 @@ object DemoData {
             if (YearMonth.from(day) != month) continue
             val plan = JSONArray()
             val done = JSONArray()
-            if (s.offset >= 0) plan.put(JSONObject().put("title", s.name).put("status", if (s.offset == 0L) "done" else "planned"))
+            if (s.offset >= 0) plan.put(JSONObject().put("title", s.name).put("status", if (s.offset == 0L) "done" else "planned")
+                .apply { if (s.offset == 3L) put("code", "sample-2") })
             if (s.offset <= 0) done.put(JSONObject().put("title", s.name).put("id", "sample${s.offset}")
                 .put("source", if (s.volume > 0) "speediance" else "health_connect")
                 .put("duration_min", s.minutes).put("volume", s.volume).put("calories", s.kcal))

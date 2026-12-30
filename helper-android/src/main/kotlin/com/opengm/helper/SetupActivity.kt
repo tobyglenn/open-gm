@@ -49,6 +49,9 @@ open class SetupActivity : Activity() {
             val m = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             @Suppress("DEPRECATION") startActivityForResult(m.createScreenCaptureIntent(), CAPTURE)
         })
+        root.addView(TextView(this).apply {
+            text = "Plug the StickS3 into this machine. Allow USB access for your own Stick if Android asks. For Mac recognition, keep Open GM running on your paired Mac. Microphone audio travels over encrypted Wi-Fi. Voice pauses in standby and reconnects when the machine wakes up. Unplug it to stop voice control. Keep the physical stop control in reach."
+        })
         root.addView(button("4. Back to Speediance") {
             // The machine has no Home button, and Settings is often what lies behind this page.
             val speediance = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -102,6 +105,7 @@ open class SetupActivity : Activity() {
     }.getOrNull() ?: "not on Wi-Fi"
 
     private fun refresh() {
+        val link = HelperForegroundService.stick
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         info.text = listOf(
             "Address: ${address()}  port ${LocalHttpServer.PORT}",
@@ -109,7 +113,9 @@ open class SetupActivity : Activity() {
             "",
             "Wi-Fi: " + (HelperForegroundService.serverProblem ?: if (HelperForegroundService.running) "ready" else "stopped"),
             "Screen control: " + if (SpeedianceAccessibilityService.instance != null) "on" else "off (step 1)",
+            "After a restart: " + (if (SelfCare.enrolled) "touch control comes back by itself" else "touch control needs your computer or Android phone") + (SelfCare.note?.let { " ($it)" } ?: ""),
             "Bluetooth: " + if (BleLink.active) "ready" else BleLink.problem ?: "starting",
+            "StickS3: " + (link?.status ?: "helper stopped"),
             "Mirror: " + if (MediaBridge.mirrorActive) "on" else HelperForegroundService.captureProblem ?: "off (step 3)",
             "Audio: " + if (MediaBridge.audioActive) "on" else if (mic) "off (step 3)" else "needs permission (step 2)",
             message

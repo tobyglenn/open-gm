@@ -94,12 +94,18 @@ class SampleManager(BaseHTTPRequestHandler):
             return self.respond({"ok": True})
         if path == "/api/v1/dashboard":
             return self.respond({"unit": "kg", "today": {"volume": 777, "sessions": 2}, "stats": {"streak_days": 9}})
+        if path == "/api/v1/workouts":
+            return self.respond({"workouts": [{"name": "Warrior 2", "code": "warrior-2"}]})
+        if path == "/api/v1/workouts/warrior-2":
+            return self.respond({"name": "Warrior 2", "exercises": [{"name": f"Move {i // 2 + 1}"} for i in range(34)]})
         if path.startswith("/api/v1/calendar?month="):
             month = path.split("=", 1)[1]
             return self.respond({"month": month, "unit": "kg", "days": {month + "-15": {
-                "planned": [{"title": "Sample mobility", "status": "planned"}],
+                "planned": [{"title": "Sample mobility", "status": "planned", "code": "mobility"}],
                 "done": [{"title": "Sample strength", "source": "speediance", "id": "manual123", "volume": 777}]
             }}})
+        if path == "/api/v1/workouts/mobility":
+            return self.respond({"name": "Sample mobility", "exercises": [{"name": "Sample stretch"}]})
         if path == "/api/v1/history/sessions/manual123":
             return self.respond({"title": "Sample strength", "date": date.today().isoformat(), "unit": "kg", "minutes": 23,
                                  "exercises": [{"name": "Sample cable row", "sets": [{"reps": 8, "weight": 21, "side": "R"},
@@ -532,10 +538,24 @@ def run(args):
         check(find("Weight off") and server.commands[-1] == "turn_off", "off reaches the fake machine")
         tap("Dashboard")
         check(find("777 kg"), "manager dashboard uses API units")
+        tap("My workouts")
+        tap("Warrior 2")
+        check(find("34 exercises") and find("1. Move 1") and find("2. Move 1"), "saved workout preserves repeats")
+        w, h = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
+        for _ in range(8):
+            if any(label == "34. Move 17" for label, _ in screen()):
+                break
+            shell("input", "swipe", str(w // 2), str(int(h * 0.68)), str(w // 2), str(int(h * 0.28)), "310")
+        check(find("34. Move 17") and ("GET", "/api/v1/workouts/warrior-2") in server.requests, "last exercise reachable")
+        tap("Back to workouts")
+        tap("Done")
         tap("Training calendar")
         check(find("Sample mobility") and find("Sample strength"), "read-only agenda shows planned and completed workouts")
         tap("Next")
         tap("Previous")
+        tap("Sample mobility", exact=False)
+        check(find("Sample stretch"), "planned workout opens saved exercises")
+        tap("Back to calendar")
         tap("View session")
         check(find("Sample cable row") and find("8 reps") and find("45 s"), "session shows sides, reps and timed sets")
         tap("Back to calendar")
@@ -599,6 +619,11 @@ def run(args):
         check(find("30", exact=True), "local demo weight replaces the live reading")
         tap("Dashboard")
         check(find("2,400 lbs"), "synthetic dashboard only")
+        tap("My workouts")
+        tap("Upper body")
+        check(find("2 exercises") and find("Cable row"), "local saved workout details")
+        tap("Back to workouts")
+        tap("Done")
         tap("Training calendar")
         check(find("Upper body"), "synthetic calendar")
         tap("Done")

@@ -221,6 +221,11 @@ class TestStoreAndFeatures(unittest.TestCase):
             self.assertTrue(client.health()["mock"])
             client.sync_notes({"101": "Pause 1s on chest"})
             client.set_auto_extra_weight({"enabled": True, "target_pct": 50, "barbell_min": 5, "barbell_max": 30})
+            self.assertFalse(client.get_state()["auto_skip_rest"]["enabled"])
+            self.assertTrue(client.set_auto_skip_rest(True)["ok"])
+            self.assertTrue(client.get_state()["auto_skip_rest"]["enabled"])
+            for wrong in ("yes", 1, None):
+                self.assertRaises(ValueError, client.set_auto_skip_rest, wrong)
             client.send_command("set_mode", {"mode": "eccentric"})
             client.send_command("change_weight", {"from_weight": 25, "to_weight": 50, "unit": "lbs"})
             client.send_command("turn_on")

@@ -79,6 +79,8 @@
             </intent-filter>
         </activity-alias>
 
+        <activity android:name=".MachineSetupActivity" android:exported="false" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden" />
         <activity android:name=".MirrorActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
 
         <service android:name=".HotMicService" android:exported="false" android:foregroundServiceType="microphone" />

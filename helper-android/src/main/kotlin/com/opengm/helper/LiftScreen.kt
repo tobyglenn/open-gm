@@ -50,9 +50,16 @@ class ScreenMap(val json: JSONObject) {
             return out
         }
 
-        fun norm(s: String) = s.trim().lineSequence().firstOrNull().orEmpty().trim().replace(Regex("\\s+"), " ").lowercase()
-        fun same(a: String, b: String) = a.isNotBlank() && norm(a) == norm(b)
-        fun keyOf(o: JSONObject?, label: String): String? = o?.keys()?.asSequence()?.firstOrNull { same(o.optString(it), label) }
+        fun norm(s: String) = tidy(s.trim().lineSequence().firstOrNull().orEmpty())
+        // Every language's words are compared on every look at the screen, so their plain form is kept.
+        private val known = java.util.concurrent.ConcurrentHashMap<String, String>()
+        private fun word(s: String) = known.getOrPut(s) { norm(s) }
+        /** [a] is a word from the map, [b] what is on screen. */
+        fun same(a: String, b: String) = a.isNotBlank() && word(a) == norm(b)
+        fun keyOf(o: JSONObject?, label: String): String? {
+            val seen = norm(label)
+            return o?.keys()?.asSequence()?.firstOrNull { k -> o.optString(k).let { it.isNotBlank() && word(it) == seen } }
+        }
     }
 }
 
@@ -64,7 +71,8 @@ class Wheel(val box: UiNode, val items: List<UiNode>) {
     val value: Double? get() = chosen?.let { number(it) }
 
     companion object {
-        fun number(n: UiNode): Double? = Regex("^\\+?\\s*(\\d+(?:[.,]\\d+)?)$").find(n.label.trim())?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
+        private val NUMBER = Regex("^\\+?\\s*(\\d+(?:[.,]\\d+)?)$")
+        fun number(n: UiNode): Double? = NUMBER.find(n.label.trim())?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
     }
 }
 
@@ -96,7 +104,7 @@ class LiftScreen private constructor(val nodes: List<UiNode>, val main: UiNode, 
     /** The unnamed corner button that turns the display upside down, for lying on the bench. */
     val flip: UiNode? = nodes.firstOrNull { it.clickable && it.label.isBlank() && it.top in .03.. .05 && it.bottom < .075 && abs((if (rtl) 1 - it.cx else it.cx) - .9585) < .02 }
 
-    val unit: String? = nodes.firstNotNullOfOrNull { Regex("\\((lbs?|kg)\\)", RegexOption.IGNORE_CASE).find(it.label)?.groupValues?.get(1)?.lowercase() }
+    val unit: String? = nodes.firstNotNullOfOrNull { UNIT.find(it.label)?.groupValues?.get(1)?.lowercase() }
         ?.let { if (it == "lb") "lbs" else it }
 
     /** Rows of the menu that is open, top to bottom. It is as wide as its longest word, .275 in English and .4 in Hungarian. [start] is its near edge: 0.035 for modes, 0.255 for accessories. */
@@ -105,6 +113,7 @@ class LiftScreen private constructor(val nodes: List<UiNode>, val main: UiNode, 
     }.sortedBy { it.top }
 
     companion object {
+        private val UNIT = Regex("\\((lbs?|kg)\\)", RegexOption.IGNORE_CASE)
         const val MODE_X = .13
         const val ACCESSORY_X = .29
         const val BAR_Y = .964

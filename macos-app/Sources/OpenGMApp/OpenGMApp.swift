@@ -7,7 +7,14 @@ private final class OpenGMDelegate: NSObject, NSApplicationDelegate {
     weak var controller: AppController?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        HubModel.shared.confirmClosingEditor("Quit Open GM") ? .terminateNow : .terminateCancel
+        if StickS3Setup.shared.installing {
+            let alert = NSAlert()
+            alert.messageText = "StickS3 setup is running"
+            alert.informativeText = "Keep the Stick connected. Quit when installation finishes."
+            alert.runModal()
+            return .terminateCancel
+        }
+        return HubModel.shared.confirmClosingEditor("Quit Open GM") ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) { controller?.shutdownAll() }
@@ -54,13 +61,23 @@ struct OpenGMMainApp: App {
     init() {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if let folder = env["OPENGM_STICK_PROBE"], let out = env["OPENGM_PROBE_OUT"] {
+            _controller = StateObject(wrappedValue: AppController(startServices: false))
+            Task { await StickProbe.run(folder, to: out); exit(0) }
+            return
+        }
         if let list = env["OPENGM_PROBE"], let out = env["OPENGM_PROBE_OUT"] {
             _controller = StateObject(wrappedValue: AppController(startServices: false))
             Task { await ListeningProbe.run(list, to: out); exit(0) }
             return
         }
         #endif
-        _controller = StateObject(wrappedValue: AppController())
+        let model = AppController()
+        if CommandLine.arguments.contains("--setup-sticks3") {
+            model.selectedTab = "pairing"
+            model.showStickSetup = true
+        }
+        _controller = StateObject(wrappedValue: model)
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
     }

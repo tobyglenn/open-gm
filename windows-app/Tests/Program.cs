@@ -26,6 +26,15 @@ async Task RejectRequest(Func<Task> work, int code)
     throw new InvalidOperationException($"Bad response accepted ({code})");
 }
 
+var repeated = Enumerable.Range(0, 34).Select(i => new {
+    exercise_id = i % 17, name = $"Move {i % 17}", sets = Enumerable.Repeat(new { reps = 8 }, i % 4)
+}).ToList();
+var rows = WorkoutPreviewRow.Rows(J.Of(new { name = "Warrior 2", exercises = repeated }));
+Check(rows.Select(r => r.Name).SequenceEqual(repeated.Select(e => e.name)), "Workout preview lost exercise order or repetitions");
+Check(rows.Select(r => r.Sets).SequenceEqual(repeated.Select(e => e.sets.Count())), "Workout preview changed set counts");
+Check(WorkoutPreviewRow.Rows(J.Of(new { exercises = Array.Empty<object>() })).Count == 0, "Expected empty workout");
+Reject(() => WorkoutPreviewRow.Rows(J.Of(new { exercises = 34 })), "Expected exercise list, got a count");
+
 const long group = 9_007_199_254_740_999;
 const long variant = 9_007_199_254_740_997;
 var facts = J.Of(new {
@@ -99,6 +108,7 @@ await RejectRequest(() => client.Download("login"), 200);
 var attempts = handler.Calls;
 await RejectRequest(() => client.Api("disconnected", "PUT", draft.Body, "rev"), 0);
 Check(handler.Calls == attempts + 1, "Replayed an ambiguous write");
+await MachineChecks.Run(Check);
 Console.WriteLine($"{checks} desktop model and transport checks passed");
 
 sealed class FixtureHandler : HttpMessageHandler

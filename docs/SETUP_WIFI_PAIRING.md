@@ -4,13 +4,15 @@ For Gym Monster 1, 2 and 2S. Menu names and supported controls can change with S
 
 **To explore without a machine**, open the phone app and select **Try Demo Mode**. Tap **Type** on the remote and enter “set weight to 35 pounds.” You can also view the sample Dashboard, calendar, Coach and Health screens. Nothing in these examples changes real resistance.
 
-**For a real connection**, keep resistance off, clear the handles and keep the machine's physical off control within reach. You need a trusted computer for helper installation, the Open GM phone app and a private home network. No extra dongle is required. Never forward debugging, helper or Manager ports to the internet.
+**For a real connection**, keep resistance off, clear the handles and keep the machine's physical off control within reach. You need the Open GM app on a Mac, a Windows PC, an Android phone or an iPhone or iPad to install the helper, and a private home network. No extra dongle is required. Never forward debugging, helper or Manager ports to the internet.
+
+**Have an M5Stack StickS3?** [Start on the Mac, test the Stick microphone and link USB voice](OPTIONAL_DONGLE_NOTES.md). Keep Open GM running on the paired Mac for speech recognition. No phone is required. The configured Stick can also send Windows + N at sign-in when you hold its blue front bar for 1.5 seconds while idle.
 
 ## Which code goes where?
 
 | Information | Where to find it | Where to enter it |
 |---|---|---|
-| Six-digit Android pairing code and pairing port | The **Pair device with pairing code** window on the machine | The computer's Wireless debugging pairing step |
+| Six-digit Android pairing code and pairing port | The **Pair device with pairing code** window on the machine | The pairing step on the Mac, PC or phone |
 | Android connection port | The Wireless debugging page behind that window | Computer connection step |
 | Helper address, port and pairing code | **Open GM Helper** on the machine | The phone's Gym Monster fields. The helper port is normally 8765. |
 | Manager address and API token | Open Manager on your computer or trusted server | Optional Open Manager fields on the phone |
@@ -37,6 +39,21 @@ Use one installation method. If updating, keep the existing app and its data. A 
 1. Open **Wi-Fi Pairing**. Choose the correct machine if several appear. Check its address and enter the six-digit Android pairing code. Choose **Pair**.
 2. If discovery fails, enter the machine's address, pairing port and connection port manually. Refresh the details after reopening the pairing dialog.
 3. Choose **Install helper on the Gym Monster**. Verify the target before continuing. The Mac can enable screen control during setup. Review the result on the machine.
+
+### Open GM on a phone
+
+1. On the welcome page choose **Set up a Gym Monster**. If the phone is already connected, find it under the connection settings as **Machine setup and care**.
+2. Follow the steps on the phone. It finds the machine while the code box is open. Check that the address matches the box, enter the six digits and choose **Pair**.
+3. Choose **Install the helper**, then finish the list on the machine. The phone is paired with the helper at the same time.
+
+The versions from Google Play and the App Store do not carry the helper, so they cannot do this. On Android, use the app that comes with the Mac or Windows download. On an iPhone or iPad, build the app with Xcode: run `helper-android/build_apk.sh` first, and the app takes the helper from there. Allow Local Network access when the iPhone asks.
+
+### Open GM on a Windows PC
+
+1. Open **Gym Monster → Set up a Gym Monster** and follow the steps. Allow adb on private networks if Windows asks.
+2. Enter the six-digit code, choose **Pair**, then **Install the helper**.
+
+If you do not see the button, that download came without the setup tools. Use the next section. Windows setup has not yet been tried on a real PC.
 
 ### Android Platform Tools on a computer
 
@@ -65,7 +82,9 @@ After the installer reports **Success**, open **Open GM Helper** on the Gym Mons
 
 Return to your training screen before testing. Switch off Wireless debugging when setup is done.
 
-From helper 1.4.2 on, Open GM on the Mac looks after the helper while it is open. After a restart of the Gym Monster it starts touch control again, and it installs the helper version that came with the Mac app when the weight is known to be off. For this the helper opens Wireless debugging for a moment and closes it again. Android still accepts only computers you paired by hand, and only on a Wi-Fi network you chose **Always allow** for. Android forgets a computer after 7 days without a connection, so Open GM also connects briefly every few days. If the Mac was away longer, pair it again. Keep resistance off while troubleshooting.
+**Helper 1.4.9 and later brings touch control back by itself after a restart, with no computer or phone.** It pairs with its own machine once, a few seconds after you set it up from the Mac, Windows or Android app. After a restart it opens Wireless debugging for a moment, starts touch control and closes it again. It needs Wi-Fi, screen control turned on and a network you chose **Always allow** for. If it fails several times it stops trying, and the apps offer **Start touch control now**.
+
+From helper 1.4.2 on, Open GM on the Mac or Windows looks after the helper while it is open. After a restart of the Gym Monster it starts touch control again, and it installs the helper version that came with the app when the weight is known to be off. For this the helper opens Wireless debugging for a moment and closes it again. Android still accepts only computers you paired by hand, and only on a Wi-Fi network you chose **Always allow** for. Android forgets a computer after 7 days without a connection, so Open GM also connects briefly every few days. If the computer was away longer, pair it again. Keep resistance off while troubleshooting.
 
 ## 4. Connect a phone or iPad
 

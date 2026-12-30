@@ -4,6 +4,18 @@ Run these commands from the repository root in PowerShell on Windows x64.
 Install the .NET 10 SDK and Python from python.org with the `py` launcher
 and pip available. Each build requires a fresh or empty output folder.
 
+## Set up a Gym Monster from the PC
+
+**Gym Monster → Set up a Gym Monster** guides you through opening the
+machine's settings, pairs with the 6-digit Wireless debugging code, installs
+or updates the helper and starts touch control. While Open GM is open it also
+updates the helper when the weight is known to be off. The button appears
+only in a build made with `-PlatformTools` and both APKs. It uses its own adb
+server on port 15137 and never touches USB devices.
+
+The logic is tested against a pretend adb and, from a Mac, against an Android
+emulator. It has not yet run on a Windows PC or with a real Gym Monster.
+
 ## Connect the Gym Monster and phone
 
 Open **Gym Monster → Change the connection** to choose the helper mode.
@@ -52,7 +64,8 @@ runtime. `-Small` requires the .NET 10 Desktop Runtime on the target PC.
 To include the optional Android setup guide and both installers, supply
 `-HelperApk` and `-VoiceApk` with the approved signed APKs and
 `-AndroidBuildTools` with the SDK folder containing apksigner and aapt2.
-Check the update certificates separately. Windows offers a voice command
+Add `-PlatformTools` with Google's unpacked Windows platform-tools folder to
+include setup from the PC. Check the update certificates separately. Windows offers a voice command
 preview. It does not send voice commands to the machine.
 
 For a cross-build, supply `-Packages` with the Windows x64 CPython 3.14

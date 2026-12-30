@@ -7,13 +7,15 @@ import Foundation
 final class HelperCare {
     struct Reading: Equatable {
         var version = "", accessibility = false, touch = false, canOpen = false
+        /// A newer helper brings touch control back by itself after a restart.
+        var selfCare = false
         var page: String?, weightOn: Bool?, scanning = false
 
         /// An update takes the helper away for a few seconds, so the weight has to be known to be off. Not known is not off.
         var safeToUpdate: Bool { weightOn == false || page == "home" && weightOn != true }
     }
 
-    enum Job: Equatable { case update, touch, pairing }
+    enum Job: Equatable { case update, touch, pairing, showStickSetup }
 
     struct Problem: LocalizedError {
         let errorDescription: String?
@@ -35,7 +37,7 @@ final class HelperCare {
     static func job(_ r: Reading, packed: String, lastConnection: Date?, now: Date = Date()) -> Job? {
         guard r.canOpen, !r.scanning, !r.version.isEmpty else { return nil }
         if r.version.compare(packed, options: .numeric) == .orderedAscending, r.safeToUpdate { return .update }
-        if r.accessibility, !r.touch { return .touch }
+        if r.accessibility, !r.touch, !r.selfCare { return .touch }
         if now.timeIntervalSince(lastConnection ?? .distantPast) > pairingAge { return .pairing }
         return nil
     }
@@ -87,6 +89,15 @@ final class HelperCare {
 
     private func work(_ job: Job, _ serial: String) async throws {
         if job == .pairing { return }
+        if job == .showStickSetup {
+            guard let before = await machine.read(), before.page == "home", before.safeToUpdate,
+                  !before.scanning, before.version.compare("1.4.5", options: .numeric) != .orderedAscending else {
+                throw Problem("Return to the Speediance home screen with resistance off and wait for Helper 1.4.5 or later.")
+            }
+            let (code, output) = await machine.adb(["-s", serial, "shell", "am", "start", "-n", "com.opengm.helper/.HelperLauncherActivity"], 15)
+            guard HelperInstaller.launched(code, output) else { throw Problem("Check USB access in Open GM Helper on the machine.") }
+            return
+        }
         if job == .update {
             guard let before = await machine.read(), before.safeToUpdate, !before.scanning else { throw Problem("The helper update waits until the weight is off.") }
             let (c, out) = await machine.adb(["-s", serial, "install", "-r", apk], 180)

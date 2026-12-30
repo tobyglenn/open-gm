@@ -7,6 +7,12 @@ struct TrainingMonth {
         let date: String
         let status: String
         let sessionID: String?
+        let workoutCode: String?
+        var detailPath: String? {
+            if let sessionID { return "api/v1/history/sessions/\(sessionID)" }
+            if let workoutCode { return "api/v1/workouts/\(workoutCode)" }
+            return nil
+        }
         let minutes: Double?
         let volume: Double?
         let calories: Double?
@@ -14,19 +20,25 @@ struct TrainingMonth {
         init(id: String, date: String, data: [String: Any], completed: Bool) {
             self.id = id
             self.date = date
-            title = data["title"] as? String ?? "Workout"
+            title = data["title"] as? String ?? data["name"] as? String ?? "Workout"
             status = completed ? "done" : data["status"] as? String ?? "planned"
-            let raw = data["id"] as? String ?? (data["id"] as? NSNumber)?.stringValue ?? ""
-            if completed, data["source"] as? String == "speediance", (1...100).contains(raw.count),
-               raw.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) {
-                sessionID = raw
-            } else {
-                sessionID = nil
+            func key(_ field: String, maxLength: Int) -> String? {
+                let raw = data[field] as? String ?? (data[field] as? NSNumber)?.stringValue ?? ""
+                guard (1...maxLength).contains(raw.count),
+                      raw.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
+                return raw
             }
+            sessionID = completed && data["source"] as? String == "speediance" ? key("id", maxLength: 100) : nil
+            workoutCode = completed ? nil : key("code", maxLength: 128)
             minutes = (data["duration_min"] as? NSNumber)?.doubleValue
             volume = (data["volume"] as? NSNumber)?.doubleValue
             calories = (data["calories"] as? NSNumber)?.doubleValue
         }
+    }
+
+    static func savedWorkouts(_ data: [String: Any]) throws -> [Item] {
+        guard let rows = data["workouts"] as? [[String: Any]] else { throw LinkError("Open Manager did not send workouts.") }
+        return rows.enumerated().map { Item(id: "saved-\($0.offset)", date: "", data: $0.element, completed: false) }
     }
 
     var days: [String: [Item]]
@@ -76,6 +88,8 @@ struct TrainingMonth {
 }
 
 extension SampleTraining {
+    static let workouts = ["workouts": [["name": "Upper body", "code": "upper"], ["name": "Lower body", "code": "lower"]]]
+
     static func month(_ date: Date, today: Date = Date()) -> [String: Any] {
         let key = TrainingMonth.key(date)
         var days: [String: [String: Any]] = [:]
@@ -88,11 +102,12 @@ extension SampleTraining {
             guard let d = TrainingMonth.calendar.date(byAdding: .day, value: offset, to: today),
                   TrainingMonth.key(d) == key else { continue }
             let day = TrainingMonth.day(d)
-            let row: [String: Any] = [
+            var row: [String: Any] = [
                 "title": title, "status": offset > 0 ? "planned" : "done", "duration_min": duration,
                 "volume": volume, "calories": calories, "id": "sample-\(offset)",
                 "source": volume > 0 ? "speediance" : "manual"
             ]
+            if offset == 3 { row["code"] = "lower" }
             days[day] = offset > 0 ? ["planned": [row]] : ["done": [row]]
         }
         return ["month": key, "unit": "lbs", "days": days]

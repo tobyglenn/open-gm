@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../ManagerClient.cs" Link="ManagerClient.cs" />
+    <Compile Include="../MachineSetup.cs" Link="MachineSetup.cs" />
     <Compile Include="../Workouts.cs" Link="Workouts.cs" />
   </ItemGroup>
 </Project>

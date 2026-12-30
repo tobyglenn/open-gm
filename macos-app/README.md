@@ -19,6 +19,26 @@ The local browser page lets you select a provider on this Mac. The desktop
 launcher passes the user's home directory to Open Manager and removes
 provider API keys from its launch environment.
 
+## Auto Skip Rest
+
+Turn on **Auto Skip Rest** on the Overview or Voice Remote page. When Speediance's rest screen comes up, the helper presses
+**End rest** about a second later. The Gym Monster does this itself, so the Mac can be off, and the mode stays on until you
+turn it off. Be ready: the next set comes sooner. It never turns the weight on or off, and presses at most twice per rest.
+
+If your rest screen uses other words, the card says which buttons it saw. During a rest, open **Mirror** in the phone app,
+choose **Teach a control** and **End rest**, and tap the button once.
+
+## StickS3 voice
+
+Open **Wi-Fi Pairing** and use the **M5 Stick** card for the [installer and practice test](../docs/OPTIONAL_DONGLE_NOTES.md).
+During workouts keep this Mac awake with Open GM running. The Stick connects to the Gym Monster by USB. Helper 1.4.8 pauses the Stick when the Gym Monster enters Android standby and resumes on wake. It sends audio to the paired Mac over encrypted local Wi-Fi for offline speech recognition.
+The packed app contains the firmware, Python and esptool. A plain Swift build
+only includes the guide. Rebuilding [the firmware](../firmware/sticks3/README.md)
+requires updating the expected digest in `sticks3_setup.py` after verification.
+Bundled [esptool 5.7.0](https://github.com/espressif/esptool/tree/v5.7.0)
+is a separate GPL-2.0-or-later tool. Keep its source and license available
+for redistribution alongside the firmware's third-party notices.
+
 ## Build a standalone copy
 
 Set `OPENGM_APP_DIR` to a fresh staging folder. **Leaving it unset replaces

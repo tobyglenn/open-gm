@@ -2,6 +2,18 @@ using System.Text.Json;
 
 namespace OpenGM;
 
+/// The position in the response identifies each occurrence, including repeated exercises.
+readonly record struct WorkoutPreviewRow(string Name, int Sets)
+{
+    public static List<WorkoutPreviewRow> Rows(J workout)
+    {
+        if (workout["exercises"].Node is not System.Text.Json.Nodes.JsonArray)
+            throw new HubError("Open Manager did not return the exercise list.");
+        return workout["exercises"].List.Select(e => new WorkoutPreviewRow(
+            string.IsNullOrWhiteSpace(e["name"].Text) ? "Exercise" : e["name"].Text.Trim(), e["sets"].List.Count)).ToList();
+    }
+}
+
 // A workout being edited. The rules are the same as in the web builder and the Mac app.
 
 sealed class WorkoutSet

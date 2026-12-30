@@ -56,6 +56,7 @@ struct RemoteTab: View {
                 VStack(spacing: 14) {
                     if !home { adjustments }
                     if inWorkout && !home { guidedControls }
+                    if let rest = remote.state?["auto_skip_rest"] as? [String: Any] { skipRest(rest) }
                     if !wide { tools }
                     if wide && remote.settings.demo { commandIdeas }
                 }
@@ -89,8 +90,10 @@ struct RemoteTab: View {
     private var touchIssue: some View {
         GMCard {
             Label("Touch control is off", systemImage: "hand.tap").foregroundStyle(GMTheme.amber).font(.headline)
-            Text("It stops when the Gym Monster restarts. Open OpenGM on your Mac and it comes back by itself. Until then, only turning the weight on or off can work.")
+            Text("It stops when the Gym Monster restarts. Helper 1.4.9 and later brings it back by itself within a few minutes. Until then, only turning the weight on or off can work.")
                 .font(.subheadline)
+            if PackedHelper.version != nil { BigBtn("Start touch control", GMTheme.surfaceAlt, icon: "hand.tap") { sheet = .machine } }
+            else { Text("If it stays off, open OpenGM on your Mac.").font(.footnote).foregroundStyle(GMTheme.textMuted) }
         }
     }
 
@@ -300,6 +303,24 @@ struct RemoteTab: View {
         return SmallBtn(label, selected ? GMTheme.greenDark : GMTheme.surfaceAlt) { remote.send(action, params) }
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? GMTheme.green.opacity(0.7) : .clear))
             .accessibilityIdentifier("pick-" + value).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The Gym Monster does the skipping itself, so this can be closed afterwards.
+    private func skipRest(_ rest: [String: Any]) -> some View {
+        let on = rest["enabled"] as? Bool == true
+        let unknown = rest["unknown_buttons"] as? [String] ?? []
+        return GMCard {
+            Toggle(isOn: Binding(get: { on }, set: { remote.setSkipRest($0) })) {
+                Text("Auto Skip Rest").font(.headline.bold()).foregroundStyle(.white)
+            }.tint(GMTheme.green).disabled(!connected).accessibilityIdentifier("autoSkipRest")
+            Text(on ? "Each rest ends about a second after it starts. Be ready for your next set." : "When the rest screen comes up, OpenGM presses End rest and your workout moves on.")
+                .font(.footnote).foregroundStyle(GMTheme.textMuted)
+            if !unknown.isEmpty || rest["stuck"] as? Bool == true {
+                Text(unknown.isEmpty ? "OpenGM pressed End rest twice, but the rest didn’t end. Press it on the Gym Monster." :
+                        "OpenGM doesn’t know the button on this rest screen. During a rest, open Mirror, choose Teach, then End rest, and tap it.")
+                    .font(.footnote).foregroundStyle(GMTheme.amber)
+            }
+        }
     }
 
     private var guidedControls: some View {

@@ -27,6 +27,7 @@ class HelperForegroundService : Service() {
         HelperState.init(this)
         goForeground(capturing = false)
         val api = HelperApi(this)
+        stick = StickUsbLink(this, api).also { it.start() }
         overlays = SmartOverlayManager(this)
         HelperState.addListener(stateListener)
         overlays.render(HelperState.toJson())
@@ -37,6 +38,7 @@ class HelperForegroundService : Service() {
         ble.start()
         shortcutWatch = ScreenControl.watchShortcut(this)
         WirelessDebugging.resume(this)
+        SelfCare.start(this)
         running = true
     }
 
@@ -64,6 +66,9 @@ class HelperForegroundService : Service() {
 
     override fun onDestroy() {
         running = false
+        SelfCare.stop()
+        stick?.stop()
+        stick = null
         HelperState.removeListener(stateListener)
         shortcutWatch?.let { contentResolver.unregisterContentObserver(it) }
         activeServer = null
@@ -88,6 +93,8 @@ class HelperForegroundService : Service() {
     }
 
     companion object {
+        @Volatile internal var stick: StickUsbLink? = null
+            private set
         @Volatile private var activeServer: LocalHttpServer? = null
         fun closeOriginalConnections() { activeServer?.closeOriginalConnections() }
         const val EXTRA_TOKEN = "pairing_token"

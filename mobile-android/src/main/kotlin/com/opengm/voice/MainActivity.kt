@@ -347,14 +347,15 @@ class MainActivity : UiActivity() {
         })
         pageContainer.addView(card().apply {
             addView(label("Pair your Gym Monster", 18f, textPrimary, true))
-            addView(label("Install Open GM Helper on the machine. Connect on trusted Wi-Fi or enter the code for Bluetooth.", 15f, textMuted)
+            addView(label("New machine? This phone can set it up. If a computer already did, connect to it here.", 15f, textMuted)
                 .apply { setPadding(0, dp(6), 0, dp(14)) })
             if (pairingPending) {
                 addView(label(remote.feedback, 14f, amber))
                 addView(fullButton("Cancel pairing", surfaceAlt, textPrimary) { cancelPairing(); remote.say("Pairing cancelled.") })
             } else {
                 if (remote.feedback.isNotBlank()) addView(label(remote.feedback, 14f, if (remote.feedbackOk) green else amber))
-                addView(fullButton("Find my Mac", blue, Color.WHITE) { openConnectionSheet() })
+                addView(fullButton("Set up a Gym Monster", blue, Color.WHITE) { openMachineSetup() })
+                addView(fullButton("Find my Mac", surfaceAlt, textPrimary) { openConnectionSheet() })
                 addView(fullButton("Enter pairing details", surfaceAlt, textPrimary) { openManualEntryDialog() })
                 addView(chipRow(chip("Setup guide", surfaceAlt, textPrimary) { setupGuide() },
                     chip("Privacy", surfaceAlt, textPrimary) { openPrivacy() }))
@@ -363,6 +364,8 @@ class MainActivity : UiActivity() {
         pageContainer.addView(label("Real commands change resistance. Keep the machine’s off control within reach.", 14f, amber))
         pageContainer.addView(label("Independent app. Unaffiliated with Speediance.", 13f, textMuted).apply { setPadding(0, dp(10), 0, dp(4)) })
     }
+
+    private fun openMachineSetup() { if (remote.demoMode) leaveDemo() else startActivity(Intent(this, MachineSetupActivity::class.java)) }
 
     private fun setupGuide() {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/tobyglenn/open-gm/blob/main/docs/SETUP_WIFI_PAIRING.md"))) }
@@ -403,7 +406,10 @@ class MainActivity : UiActivity() {
             s.str("active_note")?.let { addView(label("Note: $it", 13f, Color.rgb(253, 224, 71)).apply {
                 setPadding(dp(10), dp(8), dp(10), dp(8)); background = rounded(Color.argb(40, 245, 158, 11), Color.argb(90, 245, 158, 11), 10) }) }
             if (s != null && !s.optBoolean("controller_ready", true)) addView(label("Turn on screen control in Open GM Helper on the Gym Monster.", 13f, amber))
-            else if (s != null && !s.optBoolean("touch_ready", true)) addView(label("Touch control is off. It stops when the Gym Monster restarts. Open OpenGM on your Mac and it comes back by itself. Until then, only turning the weight on or off can work.", 13f, amber))
+            else if (s != null && !s.optBoolean("touch_ready", true)) {
+                addView(label("Touch control is off. It stops when the Gym Monster restarts and usually comes back by itself within a few minutes. Until then, only turning the weight on or off can work.", 13f, amber))
+                if (!remote.demoMode) addView(fullButton("Start touch control", surfaceAlt, textPrimary) { openMachineSetup() })
+            }
             if (!remote.demoMode) addView(label("Keep the machine’s off control within reach.", 13f, amber)
                 .apply { setPadding(0, dp(6), 0, dp(4)) })
             val canStart = !remote.activating && !remote.checkResistance && canActivate(s)
@@ -470,6 +476,8 @@ class MainActivity : UiActivity() {
             if (mode == "guided" || mode == "pilates") addView(sectionRow(*listOfNotNull(b("+15 s", "more_time_15s"), if (mode == "guided") b("Continue training", "continue_training") else null).toTypedArray()))
         })
 
+        s?.optJSONObject("auto_skip_rest")?.let { rest -> pageContainer.addView(skipRestCard(rest)) }
+
         pageContainer.addView(chipRow(
             chip("Mirror", surface, textPrimary) { startActivity(Intent(this, MirrorActivity::class.java)) },
             chip(if (remote.audio.isActive) "Audio on" else "Audio to headphones", if (remote.audio.isActive) greenDark else surface, if (remote.audio.isActive) green else textPrimary) { toggleAudio() },
@@ -478,6 +486,27 @@ class MainActivity : UiActivity() {
             chip("Field Debug", if (remote.debug.isRecording) red else surface, textPrimary) { toggleFieldDebug() },
             chip("Connection", surface, textPrimary) { openConnectionSettings() },
             chip(if (remote.demoMode) "Leave demo" else "Demo Mode", if (remote.demoMode) greenDark else surface, textPrimary) { if (remote.demoMode) leaveDemo() else showDemo() }))
+    }
+
+    /** The Gym Monster does the skipping itself, so this app can be closed afterwards. */
+    private fun skipRestCard(rest: JSONObject): LinearLayout = card().apply {
+        val on = rest.optBoolean("enabled")
+        val current = remote.link
+        addView(toggle("Auto Skip Rest", if (on) "Each rest ends about a second after it starts. Be ready for your next set." else "When the rest screen comes up, OpenGM presses End rest and your workout moves on.", on) { want ->
+            Thread {
+                val r = runCatching { current.request("PUT", "/auto-skip-rest", JSONObject().put("enabled", want)) }.getOrNull()
+                runOnUiThread {
+                    if (current !== remote.link || isDestroyed) return@runOnUiThread
+                    val ok = r?.optBoolean("ok") == true
+                    remote.say(if (ok) "Auto Skip Rest is ${if (want) "on" else "off"}." else "Auto Skip Rest could not be changed. Check the connection.", ok)
+                    remote.poll()
+                    if (!ok) renderCurrentTab()
+                }
+            }.start()
+        })
+        val unknown = (rest.optJSONArray("unknown_buttons")?.length() ?: 0) > 0
+        if (unknown || rest.optBoolean("stuck")) addView(label(if (unknown) "OpenGM doesn’t know the button on this rest screen. During a rest, open Mirror, choose Teach a control, then End rest, and tap it."
+            else "OpenGM pressed End rest twice, but the rest didn’t end. Press it on the Gym Monster.", 13f, amber))
     }
 
     private fun toggleListening(on: Boolean) {
@@ -794,6 +823,7 @@ class MainActivity : UiActivity() {
         addView(label("For Bluetooth, pair the Gym Monster in Android settings and confirm pairing on the machine. Return here when paired.", 14f, textMuted)
             .apply { setPadding(0, dp(4), 0, dp(8)) })
         addView(fullButton("Open Bluetooth settings", surfaceAlt, textPrimary) { close(); openBluetoothSettings() })
+        addView(fullButton("Machine setup and care", surfaceAlt, textPrimary) { close(); openMachineSetup() })
         addView(fullButton("Find devices", surfaceAlt, textPrimary) { close(); openConnectionSheet() })
         addView(fullButton("Edit pairing", surfaceAlt, textPrimary) { close(); openManualEntryDialog() })
         addView(fullButton("Forget pairing", surfaceAlt, textPrimary) { close(); forgetPairing() })

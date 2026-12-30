@@ -158,6 +158,15 @@ final class AppUITests: XCTestCase {
         openSession("Example exercise", screenshots: false)
         XCTAssertTrue(server.paths.contains("/api/v1/calendar?month=\(day.prefix(7))"))
         XCTAssertTrue(server.paths.contains("/api/v1/history/sessions/76"))
+        tap("myWorkouts")
+        tap("saved-0")
+        XCTAssertTrue(app.staticTexts["34 exercises"].waitForExistence(timeout: 6))
+        let last = app.descendants(matching: .any)["exercise-33"].firstMatch
+        for _ in 0..<6 where !last.exists || !last.isHittable { app.swipeUp() }
+        XCTAssertTrue(last.label.contains("Move 17"))
+        XCTAssertTrue(server.paths.contains("/api/v1/workouts/warrior-2"))
+        tap("backToMonth")
+        tap("closeWorkouts")
         tap("tab-coach")
         XCTAssertTrue(app.staticTexts["Existing conversation"].waitForExistence(timeout: 6))
         tap("tab-health")
@@ -191,6 +200,122 @@ final class AppUITests: XCTestCase {
         tap("tab-remote")
         wait("weight", "42")
         XCTAssertFalse(server.paths.contains("/command"))
+    }
+
+    /// Finds something in a long form, whichever way it has to scroll.
+    private func reach(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        if e.waitForExistence(timeout: 2), e.isHittable { return }
+        for n in 0..<12 where !e.exists || !e.isHittable { if n < 5 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) } }
+        XCTAssertTrue(e.exists && e.isHittable, "Cannot reach \(e)", file: file, line: line)
+    }
+    private func press(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons[id].firstMatch
+        reach(button, file: file, line: line)
+        button.tap()
+    }
+    private func fill(_ id: String, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = app.textFields[id].firstMatch
+        reach(field, file: file, line: line)
+        field.tap()
+        if let old = field.value as? String, !old.isEmpty, old != field.placeholderValue { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
+        field.typeText(text)
+        app.buttons["hideKeyboard"].firstMatch.tap()
+    }
+    private func shows(_ text: String, _ seconds: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
+        let found = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        let end = Date().addingTimeInterval(seconds)
+        var up = false
+        while !found.waitForExistence(timeout: 1.5) {   // long forms only hold what is on screen
+            if Date() > end { return XCTFail("Missing “\(text)”", file: file, line: line) }
+            if up { app.swipeUp() } else { app.swipeDown() }
+            up.toggle()
+        }
+    }
+
+    /// The setup steps without a machine: nothing may be sent before the entries make sense.
+    func testMachineSetupSteps() throws {
+        app.launch()
+        try XCTSkipUnless(app.buttons["setUpMachine"].waitForExistence(timeout: 6), "This build came without the helper.")
+        tap("setUpMachine")
+        shows("Keep the weight off")
+        shows("Log out of Speediance")
+        capture("setup-1")
+        app.swipeUp()
+        XCTAssertFalse(app.buttons["setupStep3"].isEnabled)
+        press("Done, next step")
+        shows("Pair device with pairing code")
+        XCTAssertFalse(app.buttons["setupPair"].isEnabled)
+        press("Enter the address by hand")
+        fill("setupHost", "8.8.8.8")
+        fill("setupPairPort", "99999")
+        fill("setupCode", "123456")
+        press("setupPair")
+        shows("Check the port numbers.")
+        fill("setupPairPort", "40000")
+        press("setupPair")
+        shows("own Wi-Fi address")
+        XCTAssertFalse(app.buttons["setupStep3"].isEnabled)
+    }
+
+    /// The whole setup against a pretend machine. A script on the Mac plays the person at the machine; the two talk through files.
+    func testMachineSetupLive() throws {
+        guard let folder = ProcessInfo.processInfo.environment["OPENGM_LIVE_DIR"] else { throw XCTSkip("Needs a pretend machine.") }
+        func ask(_ what: String, _ seconds: Double = 40) throws -> String {
+            let answer = URL(fileURLWithPath: folder).appendingPathComponent(what + ".done")
+            try Data().write(to: URL(fileURLWithPath: folder).appendingPathComponent(what))
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { if let s = try? String(contentsOf: answer, encoding: .utf8) { return s }; usleep(200_000) }
+            throw NSError(domain: "No answer to \(what)", code: 1)
+        }
+        app.launch()
+        tap("setUpMachine")
+        press("Done, next step")
+        press("Enter the address by hand")
+        let code = try ask("code1")
+        fill("setupHost", "127.0.0.1"); fill("setupPairPort", "15301"); fill("setupConnectPort", "15302")
+        fill("setupCode", String(format: "%06d", (Int(code)! + 1) % 1_000_000))
+        press("setupPair")
+        shows("The code did not match", 25)
+        let second = try ask("code2")
+        press("Find it for me")
+        // The pretend machine can also be seen at its own address, and then the app asks which one it is.
+        let which = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Which one is the Gym Monster'")).firstMatch
+        if which.waitForExistence(timeout: 12) {
+            reach(which)
+            which.tap()
+            app.buttons["127.0.0.1"].firstMatch.tap()
+        } else { shows("Found 127.0.0.1") }
+        fill("setupCode", second)
+        press("setupPair")
+        XCTAssertTrue(app.buttons["setupInstall"].waitForExistence(timeout: 30))
+        capture("setup-3")
+        press("setupInstall")
+        shows("Screen control is on", 60)
+        shows("Touch control is on", 30)
+        shows("It can bring touch control back", 60)
+        capture("setup-4")
+        press("I'm back in Speediance")
+        shows("comes back by itself after a restart", 20)
+        // An older helper, with the weight on: the update has to wait.
+        _ = try ask("older")
+        shows("is ready to install", 30)
+        shows("Turn the weight off", 20)
+        XCTAssertFalse(app.buttons["setupUpdate"].isEnabled)
+        capture("setup-5-weight-on")
+        _ = try ask("weightoff")
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: app.buttons["setupUpdate"])
+        waitForExpectations(timeout: 15)
+        press("setupUpdate")
+        shows("The helper is up to date.", 90)
+        shows("comes back by itself after a restart", 60)
+        capture("setup-5-updated")
+        // Touch control lost on a helper that cannot bring it back by itself.
+        _ = try ask("oldertouchoff")
+        let start = app.buttons["setupStartTouch"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        press("setupStartTouch")
+        XCTAssertTrue(app.staticTexts["setupTouch"].waitForExistence(timeout: 60))
+        capture("setup-5-touch")
     }
 
     func testManualPairingValidation() {
@@ -491,6 +616,11 @@ private final class Fixture {
             return ["month": month, "unit": "lbs", "days": [day: ["done": [entry]]]]
         }
         switch path {
+        case "/api/v1/workouts":
+            return ["workouts": [["name": "Warrior 2", "code": "warrior-2"]]]
+        case "/api/v1/workouts/warrior-2":
+            let exercises = (0..<34).map { ["name": "Move \($0 / 2 + 1)"] }
+            return ["name": "Warrior 2", "exercises": exercises]
         case "/api/v1/workout-builder/status":
             return ["enabled": builder, "provider": builder ? "ChatGPT" : "", "reason": "Connect a desktop subscription.", "unit": "lbs"]
         case "/api/v1/workout-builder/draft":

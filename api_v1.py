@@ -97,7 +97,7 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
                     (request.is_secure and request.environ.get("opengm.lan") and current_app.extensions.get("opengm_transport")))):
                 return jsonify({"error": "Use the secure Open GM phone listener for nearby pairing."}), 403
             return None
-        if endpoint in {"nearby_pairing_pending", "nearby_pairing_decide", "nearby_pairing_transport"}:
+        if endpoint in {"nearby_pairing_pending", "nearby_pairing_decide", "nearby_pairing_transport", "helper_debugging"}:
             if accounts.on_this_computer() and not request.headers.get("Authorization"):
                 return None
             return jsonify({"error": "Host loopback only"}), 403
@@ -1094,6 +1094,38 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
         except Exception as exc:
             return jsonify({"error": f"Helper unreachable: {exc}"}), 502
 
+    @bp.route("/helper/health", methods=["GET"])
+    def helper_health():
+        try:
+            return jsonify(_helper_client().health())
+        except Exception as exc:
+            return jsonify({"error": f"Helper unreachable: {exc}"}), 502
+
+    @bp.route("/helper/debugging", methods=["POST"])
+    def helper_debugging():
+        """Lets the desktop app on this computer look after the helper. Not for tokens or other devices."""
+        try:
+            return jsonify(_helper_client().set_debugging(_body().get("enabled")))
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 502
+
+    @bp.route("/helper/touch/start", methods=["POST"])
+    def helper_start_touch():
+        """Has the helper bring touch control back after a restart."""
+        try:
+            return jsonify(_helper_client().start_touch())
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 502
+
+    @bp.route("/helper/scan", methods=["GET", "POST", "DELETE"])
+    def helper_scan():
+        """Has the Gym Monster go through Speediance's own screens, so its controls are found after an update."""
+        try:
+            only = _body().get("only_current", True) if request.method == "POST" else True
+            return jsonify(_helper_client().scan(request.method, only))
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 502
+
     @bp.route("/helper/command", methods=["POST"])
     def helper_command():
         data = request.get_json(force=True, silent=True) or {}
@@ -1124,6 +1156,14 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
             return jsonify(_helper_client().set_overlays(_body()) if request.method == "PUT" else _helper_client().get_overlays())
         except Exception as exc:
             return jsonify({"error": f"Helper unreachable: {exc}"}), 502
+
+    @bp.route("/helper/auto-skip-rest", methods=["PUT"])
+    def helper_auto_skip_rest():
+        """Whether the Gym Monster ends every rest by itself."""
+        try:
+            return jsonify(_helper_client().set_auto_skip_rest(_body().get("enabled")))
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 502
 
     @bp.route("/helper/auto-extra-weight", methods=["POST"])
     def helper_auto_extra_weight():

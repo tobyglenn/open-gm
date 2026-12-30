@@ -71,6 +71,7 @@ class MockGymMonsterState:
             "exercise_corner": "top_left",
             "progress_corner": "top_right",
         }
+        self.auto_skip_rest: dict[str, Any] = {"enabled": False, "skipped": 0, "stuck": False, "unknown_buttons": []}
         self.auto_extra_weight: dict[str, Any] = {
             "enabled": False,
             "target_pct": 50.0,
@@ -110,6 +111,7 @@ class MockGymMonsterState:
             note = next((self.notes[k] for k in (*ids, name, str(self.state["exercise_id"])) if self.notes.get(k)), "")
             self.state["exercise_context"] = self.contexts.get(name)
             self.state["active_note"] = note
+            self.state["auto_skip_rest"] = dict(self.auto_skip_rest)
             return dict(self.state)
 
     def apply_command(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -226,6 +228,7 @@ def make_mock_handler(mock: MockGymMonsterState):
                             "mirror": False,
                             "audio": False,
                             "auto_extra_weight": True,
+                            "auto_skip_rest": True,
                         },
                     },
                 )
@@ -272,6 +275,12 @@ def make_mock_handler(mock: MockGymMonsterState):
                 with mock.lock:
                     mock.overlays.update(body)
                 return self._send_json(200, {"ok": True, "overlays": mock.overlays})
+            if path == "/auto-skip-rest":
+                if type(body.get("enabled")) is not bool:
+                    return self._send_json(400, {"ok": False, "detail": "Send enabled as true or false."})
+                with mock.lock:
+                    mock.auto_skip_rest["enabled"] = body["enabled"]
+                return self._send_json(200, {"ok": True, "config": mock.auto_skip_rest})
             if path == "/auto-extra-weight":
                 with mock.lock:
                     mock.auto_extra_weight.update(body)

@@ -180,6 +180,9 @@ class TrainingPages(
             page.addView(fullButton("Training calendar", green, bg) {
                 calendar = TrainingCalendar(ui, remote).also { it.show() }
             })
+            page.addView(fullButton("My workouts", surfaceAlt, textPrimary) {
+                calendar = TrainingCalendar(ui, remote).also { it.show(saved = true) }
+            })
             page.addView(label("Last $days days", 16f, textPrimary, true).apply { setPadding(0, dp(4), 0, dp(10)) })
             val streak = stats.optInt("streak_days")
             pair("Streak", "$streak ${if (streak == 1) "day" else "days"}", "Volume", "${number(stats.optDouble("volume_this_week", 0.0))} $unit")

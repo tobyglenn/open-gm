@@ -258,6 +258,97 @@ extension HubModel {
     }
 }
 
+// MARK: - Read-only preview, independent of the editor and exercise library
+
+struct WorkoutPreviewRow {
+    let name: String
+    let sets: Int
+
+    static func rows(_ workout: J) throws -> [Self] {
+        guard workout["exercises"].v is [Any] else {
+            throw HubError(errorDescription: "Open Manager did not return the exercise list.")
+        }
+        return workout["exercises"].list.map { exercise in
+            let name = exercise["name"].text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Self(name: name.isEmpty ? "Exercise" : name, sets: exercise["sets"].list.count)
+        }
+    }
+}
+
+struct WorkoutPreviewLink<Label: View>: View {
+    let hub: HubModel
+    let code: String
+    let name: String
+    @ViewBuilder let label: Label
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: {
+            HStack(spacing: 8) {
+                label.frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(MacTheme.muted)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(code.isEmpty)
+        .help("View exercises in \(name)").accessibilityLabel("View exercises in \(name)")
+        .sheet(isPresented: $showing) { WorkoutPreview(hub: hub, code: code, name: name) }
+    }
+}
+
+private struct WorkoutPreview: View {
+    let hub: HubModel
+    let code: String
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [WorkoutPreviewRow]?
+    @State private var failure: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(name).gmHeading(18)
+                Spacer()
+                Button("Done") { dismiss() }.buttonStyle(.gm).keyboardShortcut(.cancelAction)
+            }
+            if let rows {
+                Text("\(rows.count) exercise\(rows.count == 1 ? "" : "s")").foregroundStyle(MacTheme.muted)
+                if rows.isEmpty { Empty("No exercises in this workout.") }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                            Divider()
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text("\(index + 1)").monospacedDigit().foregroundStyle(MacTheme.muted).frame(width: 24, alignment: .trailing)
+                                Text(row.name).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+                                Spacer()
+                                if row.sets > 0 {
+                                    Text("\(row.sets) set\(row.sets == 1 ? "" : "s")").foregroundStyle(MacTheme.muted).fixedSize()
+                                }
+                            }.accessibilityElement(children: .combine)
+                        }
+                    }.textSelection(.enabled).padding(.trailing, 12)
+                }
+            } else if let failure {
+                Text(failure)
+                Button("Try again") { attempt += 1 }.buttonStyle(.gm)
+            } else {
+                ProgressView("Loading exercises…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(22).frame(width: 500, height: 520, alignment: .topLeading)
+        .task(id: attempt) {
+            failure = nil
+            do {
+                let workout = try await hub.api("workouts/" + HubModel.escape(code))
+                rows = try WorkoutPreviewRow.rows(workout)
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
+        }
+    }
+}
+
 // MARK: - The list
 
 struct WorkoutsSection: View {
@@ -299,7 +390,14 @@ struct WorkoutsSection: View {
 
     private func card(_ w: J) -> some View {
         let code = w["code"].text, name = w["name"].text, n = w["exercises"].int
-        return MacCard(title: name, subtitle: "\(n) exercise\(n == 1 ? "" : "s"), about \(w["minutes"].count) min") {
+        return MacCard {
+            WorkoutPreviewLink(hub: hub, code: code, name: name) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).gmHeading()
+                    Text("\(n) exercise\(n == 1 ? "" : "s"), about \(w["minutes"].count) min")
+                        .font(.callout).foregroundStyle(MacTheme.muted)
+                }
+            }
             HStack(spacing: 8) {
                 Button("Edit") { hub.run { try await hub.edit(code) } }.buttonStyle(.gm(.primary))
                 Button("Plan it") { open("calendar") }.buttonStyle(.gm).help("Opens the calendar, where you can drag it onto a day.")

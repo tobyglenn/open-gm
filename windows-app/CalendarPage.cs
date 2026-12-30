@@ -75,10 +75,30 @@ sealed class CalendarPage : Section
     {
         Point? start = null; e.Cursor = Cursors.Hand;
         e.MouseLeftButtonDown += (_, m) => { start = m.GetPosition(null); if (click != null) m.Handled = true; };
-        e.MouseLeftButtonUp += (_, m) => { if (start != null && click != null) { click(); m.Handled = true; } start = null; };
+        e.MouseLeftButtonUp += (_, m) =>
+        {
+            var pressed = start != null;
+            start = null;
+            if (pressed && click != null) { m.Handled = true; click(); }
+        };
         e.MouseLeave += (_, _) => start = null;
         e.MouseMove += (_, m) => { if (start is { } s && m.LeftButton == MouseButtonState.Pressed && (m.GetPosition(null) - s).Length > 5) { start = null; DragDrop.DoDragDrop(e, what, DragDropEffects.Move | DragDropEffects.Copy); } };
         return e;
+    }
+    private static Border WorkoutRow(J w)
+    {
+        var name = w["name"].Text;
+        var code = w["code"].Text;
+        var row = new Border
+        {
+            Background = Theme.Get("Alt"), CornerRadius = new(7), Padding = new(10, 7, 10, 7), Focusable = true,
+            Child = Ui.Row(8, Ui.Icon(Ui.Grip, 11), Ui.Text(name, weight: FontWeights.Medium, wrap: false).Grow(),
+                Ui.Dim(w["minutes"].Count + " min", 12, false).Mid(), Ui.Icon(Ui.Right))
+        };
+        if (code.Length == 0) { row.IsEnabled = false; return row; }
+        void Preview() => WorkoutPreview.Show(code, name);
+        row.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; Preview(); } };
+        return Draggable(row, $"new|{code}|", Preview).Name($"View exercises in {name}").Tip($"View exercises in {name}");
     }
 
     public static (string Icon, string Word, string Color) Mark(J p) => p["status"].Text switch
@@ -94,11 +114,11 @@ sealed class CalendarPage : Section
             Ui.Btn("Today", () => Turn(new(DateTime.Today.Year, DateTime.Today.Month, 1))), Ui.IconBtn(Ui.Left, "Previous month", () => Turn(month.AddMonths(-1))), Ui.IconBtn(Ui.Right, "Next month", () => Turn(month.AddMonths(1))));
         var grid = Ui.Cols(7, 4, [.. Enumerable.Range(0, 7).Select(i => Ui.Dim(names[(first + i) % 7], 12).With(t => t.Margin = new(7, 0, 0, 0))), .. Enumerable.Range(0, lead).Select(_ => new Border()),
             .. Enumerable.Range(1, DateTime.DaysInMonth(month.Year, month.Month)).Select(n => { var day = J.Iso(month.AddDays(n - 1)); return (UIElement)Cell(day, all.GetValueOrDefault(day)); })]);
-        UIElement workouts = Ui.Card("Your workouts", list.Count == 0 ? null : "Drag one onto a day.", [
+        UIElement workouts = Ui.Card("Your workouts", list.Count == 0 ? null : "Click to see exercises or drag onto a day.", [
             hub.Loaded("account") && !hub.Connected ? Ui.Dim("Sign in to Speediance to plan your workouts.") : null,
             hub.Loaded("account") && !hub.Connected ? Ui.SignIn() : null,
             hub.Loaded("workouts") && list.Count == 0 ? Ui.Dim("No workouts yet.") : null,
-            .. list.Select(w => Draggable(new Border { Background = Theme.Get("Alt"), CornerRadius = new(7), Padding = new(10, 7, 10, 7), Child = Ui.Row(8, Ui.Icon(Ui.Grip, 11), Ui.Text(w["name"].Text, weight: FontWeights.Medium, wrap: false).Grow(), Ui.Dim(w["minutes"].Count + " min", 12, false).Mid()) }, $"new|{w["code"].Text}|")),
+            .. list.Select(WorkoutRow),
             Ui.Btn("Edit workouts", () => Open("workouts"))]);
         UIElement left = Ui.Card(null, null, head, grid, Ui.Row(12, Ui.Dim(Summary(all)).Mid().Grow(), Ui.Choice("First day of the week", [(1, "Starts Monday"), (0, "Starts Sunday")], first, v => { Prefs.Now.WeekStart = v; Prefs.Now.Save(); Draw(); })));
         var sides = new Beside { Side = 270 }; sides.Children.Add(left); sides.Children.Add(Ui.Col(16, Detail(all.GetValueOrDefault(picked), data["unit"].Text, list), workouts)); return Page(null, sides);
@@ -135,7 +155,10 @@ sealed class CalendarPage : Section
                 act = Ui.Row(6, Ui.Menu("Move to", Enumerable.Range(1, 7).Select(n => (day.AddDays(n).ToString("dddd, MMM d"), (Action)(() => Move(code, from, J.Iso(day.AddDays(n)))), true)), small: true),
                     Ui.Btn("Take off", () => hub.Ask($"Take {p["title"].Text} off {J.DayOf(from)}?", "Take it off", async () => { await Schedule(code, from, false); hub.Say("Taken off the calendar."); await Load(); }), small: true));
             else if (yours && p["status"].Text == "missed") act = Ui.Btn("Do it today", () => Add(code, Today), small: true);
-            parts.Add(Ui.Panel(Ui.Col(7, Ui.Strong(p["title"].Text), Ui.Row(6, Ui.Icon(m.Icon, 10, m.Color), Ui.Text(m.Word, 12, m.Color).Grow()), act)));
+            var title = p["title"].Text;
+            var preview = yours || (code.Length > 0 && workouts.Any(w => w["code"].Text == code));
+            parts.Add(Ui.Panel(Ui.Col(7, preview ? WorkoutPreview.Link(code, title, Ui.Strong(title)) : Ui.Strong(title),
+                Ui.Row(6, Ui.Icon(m.Icon, 10, m.Color), Ui.Text(m.Word, 12, m.Color).Grow()), act)));
         }
         foreach (var x in done)
         {

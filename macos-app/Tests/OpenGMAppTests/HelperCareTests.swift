@@ -15,6 +15,7 @@ import XCTest
                 if args[0] == "connect" { return (0, args[1] == "10.0.0.2:2000" && self.open ? (self.paired ? "connected" : "failed to authenticate") : "Connection refused") }
                 if args.contains("get-state") { return args[1] == "10.0.0.2:2000" && self.open && self.paired ? (0, "device") : (1, "error: device offline") }
                 if args.contains("install") { if self.installs { self.afterInstall(&self.state) }; return self.installs ? (0, "Success") : (1, "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]") }
+                if args.last == "com.opengm.helper/.HelperLauncherActivity" { return (0, "Starting: Intent { cmp=com.opengm.helper/.HelperLauncherActivity }") }
                 if args.last == "START" { self.state.touch = true }
                 if args.last == "CONTROL" { self.state.accessibility = true }
                 return (0, "")
@@ -26,6 +27,22 @@ import XCTest
 }
 
 final class HelperCareTests: XCTestCase {
+    @MainActor func testStickSetupRequiresCurrentIdleMachine() async throws {
+        let m = FakeMachine()
+        for (version, page, on) in [("1.4.3", "home", false), ("1.4.5", "lift", false), ("1.4.5", "home", true)] {
+            m.state.version = version
+            m.state.page = page
+            m.state.weightOn = on
+            do { try await m.care().run(.showStickSetup); XCTFail("Should not open setup") }
+            catch { XCTAssertFalse(m.open) }
+        }
+        XCTAssertFalse(m.log.contains { $0.contains("am start") })
+        m.state.weightOn = nil
+        try await m.care().run(.showStickSetup)
+        XCTAssertTrue(m.log.contains { $0.contains("am start") })
+        XCTAssertFalse(m.open)
+    }
+
     @MainActor func testWhatNeedsDoing() {
         let now = Date(), fresh = now.addingTimeInterval(-3600)
         var r = HelperCare.Reading(version: "1.4.2", accessibility: true, touch: true, canOpen: true, page: "lift", weightOn: false)
@@ -41,6 +58,9 @@ final class HelperCareTests: XCTestCase {
         XCTAssertEqual(HelperCare.job(r, packed: "1.5.0", lastConnection: fresh, now: now), .update)
         r.touch = false; r.page = nil
         XCTAssertEqual(HelperCare.job(r, packed: "1.5.0", lastConnection: fresh, now: now), .touch)
+        r.selfCare = true
+        XCTAssertNil(HelperCare.job(r, packed: "1.5.0", lastConnection: fresh, now: now), "a helper that can do it itself is left to it")
+        r.selfCare = false
         r.scanning = true
         XCTAssertNil(HelperCare.job(r, packed: "1.5.0", lastConnection: fresh, now: now))
         r.scanning = false; r.canOpen = false

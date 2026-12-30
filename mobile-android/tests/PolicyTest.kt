@@ -30,6 +30,12 @@ fun runPolicyTests(repo: File, work: File): Int {
     test(february.has("2028-02-29") && !february.has("2028-03-01"), "calendar month and leap day")
     val session = DemoData.detail("sample0", today)
     test(session.getInt("volume") == 2400 && session.getJSONArray("exercises").length() == 2, "demo session detail")
+    val savedWorkouts = DemoData.workouts().getJSONArray("workouts")
+    test(savedWorkouts.length() == 3 && (0 until savedWorkouts.length()).all {
+        val workout = savedWorkouts.getJSONObject(it)
+        val detail = DemoData.detail(workout.getString("code"), today)
+        detail.getString("title") == workout.getString("name") && detail.getJSONArray("exercises").length() == 2
+    }, "saved workouts open their own exercises")
     val p = Pairing.from(JSONObject().put("host", "192.168.1.12").put("helper_host", "192.168.1.8")
         .put("helper_port", 8765).put("helper_token", "demo-only").put("manager_port", 5021).put("manager_token", "example")
         .put("manager_pin", "1".repeat(64)))

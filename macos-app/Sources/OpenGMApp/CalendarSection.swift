@@ -121,15 +121,17 @@ struct CalendarSection: View {
                 }
                 VStack(spacing: 16) {
                     detail(all[picked] ?? J(), unit: data["unit"].text)
-                    MacCard(title: "Your workouts", subtitle: workouts.isEmpty ? nil : "Drag one onto a day.") {
+                    MacCard(title: "Your workouts", subtitle: workouts.isEmpty ? nil : "Click to see exercises or drag onto a day.") {
                         if workouts.isEmpty { Empty(hub["account"]["connected"].bool || !hub.loaded("account") ? "No workouts yet." : "Sign in to Speediance to see your workouts and plan them.") }
                         if hub.loaded("account"), !hub["account"]["connected"].bool { SignInButton(hub: hub) }
                         ForEach(workouts, id: \.["code"].text) { w in
-                            HStack(spacing: 8) {
-                                Image(systemName: "line.3.horizontal").font(.caption).foregroundStyle(MacTheme.muted)
-                                Text(w["name"].text).font(.callout.weight(.medium)).lineLimit(1)
-                                Spacer(minLength: 0)
-                                Text("\(w["minutes"].count) min").font(.caption).foregroundStyle(MacTheme.muted)
+                            WorkoutPreviewLink(hub: hub, code: w["code"].text, name: w["name"].text) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "line.3.horizontal").font(.caption).foregroundStyle(MacTheme.muted)
+                                    Text(w["name"].text).font(.callout.weight(.medium)).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    Text("\(w["minutes"].count) min").font(.caption).foregroundStyle(MacTheme.muted)
+                                }
                             }
                             .padding(.horizontal, 10).frame(height: 32).background(palette.cardSurfaceAlt, in: RoundedRectangle(cornerRadius: 7))
                             .contentShape(Rectangle()).draggable("new|\(w["code"].text)|")
@@ -195,7 +197,10 @@ struct CalendarSection: View {
             ForEach(Array(plans.enumerated()), id: \.offset) { _, p in
                 let m = Self.mark(p), code = p["code"].text, yours = p["yours"].bool && !code.isEmpty
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(p["title"].text).font(.callout.weight(.semibold))
+                    let title = Text(p["title"].text).font(.callout.weight(.semibold))
+                    if yours || (!code.isEmpty && workouts.contains { $0["code"].text == code }) {
+                        WorkoutPreviewLink(hub: hub, code: code, name: p["title"].text) { title }
+                    } else { title }
                     Label(m.word, systemImage: m.icon).font(.caption).foregroundStyle(m.color == MacTheme.muted ? MacTheme.muted : m.color)
                     if yours, picked >= today, p["status"].text != "done" {
                         HStack(spacing: 6) {

@@ -50,6 +50,59 @@
     });
     $('workout-grid').addEventListener('change', updateSelection);
 
+    const preview = $('workoutPreview');
+    let previewRequest = 0;
+    function describeSets(exercise, unit) {
+        const sets = exercise.sets || [];
+        const goals = sets.map(set => {
+            const target = set.reps + (set.unit === 'sec' ? ' sec' : set.reps === 1 ? ' rep' : ' reps');
+            if (!(set.weight > 0)) return target;
+            const load = exercise.level ? 'Level ' + set.weight
+                : exercise.preset_id >= 0 ? set.weight + ' RM' : set.weight + ' ' + unit;
+            return target + ' · ' + load;
+        });
+        if (goals.length <= 1) return goals[0] || '';
+        return goals.every(g => g === goals[0]) ? goals.length + ' × ' + goals[0] : goals.join('  /  ');
+    }
+
+    async function showWorkout(code, name) {
+        const request = ++previewRequest;
+        const list = $('previewExercises');
+        const retry = $('retryPreview');
+        $('previewTitle').textContent = name;
+        $('previewEdit').href = window.BASE + '/edit/' + encodeURIComponent(code);
+        list.replaceChildren();
+        retry.hidden = true;
+        say('previewStatus', 'Loading exercises…');
+        if (!preview.open) preview.showModal();
+        else preview.querySelector('[data-dismiss]').focus();
+        try {
+            const {exercises, unit} = await api('/workouts/' + encodeURIComponent(code));
+            if (!preview.open || request !== previewRequest) return;
+            if (!Array.isArray(exercises)) throw new Error('Could not read the exercise list.');
+            const rows = exercises.map(exercise => {
+                const row = document.createElement('li');
+                row.textContent = exercise.name || 'Exercise';
+                const summary = describeSets(exercise, unit);
+                if (summary) {
+                    const sets = document.createElement('p');
+                    sets.textContent = summary;
+                    row.append(sets);
+                }
+                return row;
+            });
+            list.replaceChildren(...rows);
+            list.scrollTop = 0;
+            say('previewStatus', rows.length ? rows.length + (rows.length === 1 ? ' exercise' : ' exercises')
+                : 'No exercises listed for this workout.');
+        } catch (error) {
+            if (!preview.open || request !== previewRequest) return;
+            say('previewStatus', error.message, true);
+            retry.hidden = false;
+            retry.onclick = () => showWorkout(code, name);
+        }
+    }
+
     async function download(items, progress) {
         // A large collection must not issue fifty simultaneous vendor requests.
         const plans = [];
@@ -153,7 +206,8 @@
             }
             const op = e.target.closest('button')?.dataset.action;
             if (op === 'schedule') beginBooking(code);
-            if (op === 'options') more(card);
+            else if (op === 'options') more(card);
+            else showWorkout(code, name);
         });
     }
 
@@ -333,9 +387,21 @@
         for (const plan of planned) {
             const row = document.createElement('div');
             row.className = 'agenda-row';
-            row.innerHTML = `<strong>${esc(plan.title)}</strong><p>${esc(status[plan.status] || 'Planned')}${!plan.yours ? ' · Program' : ''}</p>`;
+            const code = String(plan.code);
+            if (plan.code && names.has(code)) {
+                const title = button(plan.title, () => showWorkout(code, plan.title), 'View exercises for ' + plan.title);
+                title.className = 'workout-title';
+                title.setAttribute('aria-haspopup', 'dialog');
+                row.append(title);
+            } else {
+                const title = document.createElement('strong');
+                title.textContent = plan.title;
+                row.append(title);
+            }
+            const state = document.createElement('p');
+            state.textContent = (status[plan.status] || 'Planned') + (!plan.yours ? ' · Program' : '');
+            row.append(state);
             if (editable(plan, day)) {
-                const code = String(plan.code);
                 enableDrag(row, {code, name:plan.title, from_date:day});
                 row.append(button('Move', () => beginBooking(code,day,day), 'Move ' + plan.title));
                 row.append(button('Remove', () => {

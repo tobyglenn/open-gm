@@ -27,23 +27,27 @@ class TrainingCalendar(private val ui: UiActivity, private val remote: Remote) {
     private lateinit var dialog: AlertDialog
     @Volatile private var revision = 0
 
-    fun show() = with(ui) {
+    fun show(saved: Boolean = false) = with(ui) {
         val body = LinearLayout(ui).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
             setPadding(dp(16), dp(14), dp(16), dp(4))
-            addView(label(if (sample) "Demo · Training calendar" else "Training calendar", 14f, if (sample) amber else green, true))
-            addView(monthHeading.apply { setPadding(0, dp(4), 0, dp(6)) })
-            fun nav(name: String, months: Long) = Triple(name, surfaceAlt) {
-                load(if (months == 0L) YearMonth.from(today) else month.plusMonths(months))
+            val heading = if (saved) "My workouts" else "Training calendar"
+            addView(label(if (sample) "Demo · $heading" else heading, if (saved) 22f else 14f, if (sample) amber else green, true)
+                .apply { if (saved) setPadding(0, 0, 0, dp(14)) })
+            if (!saved) {
+                addView(monthHeading.apply { setPadding(0, dp(4), 0, dp(6)) })
+                fun nav(name: String, months: Long) = Triple(name, surfaceAlt) {
+                    load(if (months == 0L) YearMonth.from(today) else month.plusMonths(months))
+                }
+                addView(sectionRow(nav("Previous", -1), nav("Today", 0), nav("Next", 1)))
             }
-            addView(sectionRow(nav("Previous", -1), nav("Today", 0), nav("Next", 1)))
             addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f))
         }
         dialog = AlertDialog.Builder(ui).setView(body).setPositiveButton("Done", null).create()
         dialog.setOnDismissListener { revision++; detail?.dismiss() }
         dialog.show()
-        load(month)
+        if (saved) loadSaved() else load(month)
     }
 
     fun dismiss() {
@@ -68,6 +72,73 @@ class TrainingCalendar(private val ui: UiActivity, private val remote: Remote) {
             }
             ui.runOnUiThread { if (current() && dialog.isShowing && !ui.isDestroyed) done(value) }
         }.start()
+    }
+
+    private fun JSONObject.workoutCode() = optString("code").takeIf {
+        !isNull("code") && it.matches(Regex("[A-Za-z0-9_-]{1,128}"))
+    }
+
+    private fun loadSaved() {
+        content.removeAllViews()
+        content.addView(ui.label("Loading workouts…", 14f, ui.textMuted))
+        request("/api/v1/workouts", { DemoData.workouts() }) { data ->
+            content.removeAllViews()
+            if (data.optJSONArray("workouts") == null) {
+                content.addView(ui.label(data.optString("error", "Workouts could not be loaded."), 14f, ui.amber))
+                content.addView(ui.fullButton("Try again", ui.surfaceAlt, ui.textPrimary) { loadSaved() })
+                return@request
+            }
+            val workouts = data.items("workouts")
+            if (workouts.isEmpty()) content.addView(ui.label("No saved workouts yet.", 15f, ui.textMuted))
+            for (workout in workouts) {
+                val name = workout.optString("name", "Workout")
+                val code = workout.workoutCode()
+                if (code == null) content.addView(ui.label("$name · Unavailable", 15f, ui.textMuted))
+                else content.addView(ui.fullButton(name, ui.surfaceAlt, ui.textPrimary) { showWorkout(name, code, "Back to workouts") })
+            }
+        }
+    }
+
+    private fun showWorkout(name: String, code: String, back: String) {
+        val body = LinearLayout(ui).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(ui.bg)
+            setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(4))
+        }
+        detail = AlertDialog.Builder(ui).setView(ScrollView(ui).apply { addView(body) })
+            .setPositiveButton(back, null).create().apply {
+                setOnDismissListener { revision++ }
+                show()
+            }
+        fun load() {
+            body.removeAllViews()
+            body.addView(ui.label(if (sample) "Demo · $name" else name, 22f, ui.textPrimary, true))
+            val loading = ui.label("Loading exercises…", 14f, ui.textMuted)
+            body.addView(loading)
+            request("/api/v1/workouts/$code", { DemoData.detail(code, today) }) { result ->
+                if (detail?.isShowing != true) return@request
+                body.removeView(loading)
+                if (result.optJSONArray("exercises") == null) {
+                    body.addView(ui.label(result.optString("error", "Exercises could not be loaded."), 14f, ui.amber))
+                    body.addView(ui.fullButton("Try again", ui.surfaceAlt, ui.textPrimary) { load() })
+                    return@request
+                }
+                val exercises = result.items("exercises")
+                val count = when (exercises.size) {
+                    0 -> "No exercises in this workout."
+                    1 -> "1 exercise"
+                    else -> "${exercises.size} exercises"
+                }
+                body.addView(ui.label(count, 15f, ui.green, true).apply { setPadding(0, ui.dp(6), 0, ui.dp(12)) })
+                for ((index, exercise) in exercises.withIndex()) {
+                    val sets = exercise.optJSONArray("sets")?.length() ?: 0
+                    val suffix = when (sets) { 0 -> ""; 1 -> " · 1 set"; else -> " · $sets sets" }
+                    body.addView(ui.label("${index + 1}. ${exercise.optString("name", "Exercise")}$suffix", 16f, ui.textPrimary)
+                        .apply { setPadding(0, ui.dp(10), 0, ui.dp(10)) })
+                }
+            }
+        }
+        load()
     }
 
     private fun load(next: YearMonth) {
@@ -106,12 +177,14 @@ class TrainingCalendar(private val ui: UiActivity, private val remote: Remote) {
                 val name = if (date == today) "Today · ${date.format(dayTitle)}" else date.format(dayTitle)
                 addView(label(name, 17f, textPrimary, true))
                 for (workout in workouts) {
-                    addView(label("Completed · ${workout.optString("title", "Workout")}", 15f, green, true)
-                        .apply { setPadding(0, dp(8), 0, dp(4)) })
+                    val title = label("Completed · ${workout.optString("title", "Workout")}", 15f, green, true)
+                        .apply { setPadding(0, dp(8), 0, dp(4)) }
+                    addView(title)
                     val info = summary(workout, unit, "duration_min")
                     if (info.isNotBlank()) addView(label(info, 14f, textMuted))
                     val id = workout.optString("id").takeUnless { workout.isNull("id") }
                     if (workout.optString("source") == "speediance" && id != null && id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) {
+                        title.setOnClickListener { showSession(id) }
                         addView(fullButton("View session", surfaceAlt, textPrimary) { showSession(id) }
                             .apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(8) })
                     }
@@ -124,8 +197,11 @@ class TrainingCalendar(private val ui: UiActivity, private val remote: Remote) {
                         else -> "Planned"
                     }
                     val color = if (state == "Planned") Color.rgb(135, 190, 255) else if (state == "Completed") green else amber
-                    addView(label("$state · ${workout.optString("title", "Workout")}", 15f, color, true)
-                        .apply { setPadding(0, dp(8), 0, dp(4)) })
+                    val name = workout.optString("title", "Workout")
+                    val code = workout.workoutCode()
+                    if (code != null) {
+                        addView(fullButton("$state · $name  ›", surfaceAlt, color) { showWorkout(name, code, "Back to calendar") })
+                    } else addView(label("$state · $name", 15f, color, true).apply { setPadding(0, dp(8), 0, dp(4)) })
                 }
             }
             content.addView(card)

@@ -111,7 +111,7 @@ class SmartOverlayManager(private val context: Context) {
             num(s, "power_watts")?.let { "$it W" },
             num(s, "calories")?.let { "$it kcal" },
             num(s, "volume")?.let { "Volume $it" }
-        ).joinToString("   ")
+        ).let { if (it.isNotEmpty() && HelperState.autoSkipRest) it + "Auto Skip Rest" else it }.joinToString("   ")
         show(statsCard, cfg.statsBar && stats.text.isNotEmpty())
 
         val ctx = s.optJSONObject("exercise_context")

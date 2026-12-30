@@ -18,6 +18,7 @@ from typing import Any
 import coach
 import history
 import services
+import workout_builder
 from gm_features import (
     HelperClient,
     VoiceCommandParser,
@@ -31,8 +32,19 @@ SERVER_INFO = {"name": "open-gm-manager", "version": "1.1.0"}
 PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 PROTOCOL_VERSION = "2024-11-05"
 
-_SETS = {"type": "array", "items": {"type": "object", "required": ["reps"], "properties": {
-    "reps": {"type": "integer"}, "weight": {"type": "number", "description": "In the account's unit, see get_account"}, "rest": {"type": "integer", "description": "Seconds"}}}}
+_SETS = {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["reps"], "properties": {
+    "reps": {"type": "integer", "description": "Repetitions or seconds according to unit"},
+    "weight": {"type": "number", "description": "Custom load in the account unit, or an RM target when using a preset"},
+    "unit": {"type": "string", "enum": ["reps", "sec"]},
+    "mode": {"type": "integer", "enum": [1, 2, 3], "description": "1 Standard, 2 Chains, 3 Eccentric"},
+    "rest": {"type": "integer", "description": "Seconds"}}}}
+
+_EXERCISES = {"type": "array", "minItems": 1, "maxItems": 50, "items": {
+    "type": "object", "required": ["exercise_id", "sets"], "properties": {
+        "exercise_id": {"type": "string"}, "name": {"type": "string"}, "variant_id": {"type": ["integer", "string", "null"]},
+        "preset_id": {"type": "integer", "description": "-1 for Custom weights (default), otherwise a rep maximum preset"},
+        "both_sides_listed": {"type": "boolean", "description": "True for paired left and right sets. Otherwise one-sided sets are doubled automatically."},
+        "sets": _SETS}}}
 
 
 def _tool(name: str, description: str, required: list[str] | None = None, /, **props: Any) -> dict[str, Any]:
@@ -136,9 +148,13 @@ TOOLS = [
     _tool("get_account", "Whether Speediance is connected, and whether weights are in kg or lbs."),
     _tool("search_exercises", "Search the Speediance exercise library. Returns the exercise_id that other tools need.", query="string", muscle="string", favorites_only="boolean", limit="integer"),
     _tool("list_workouts", "List the workouts saved in the Speediance account, with the code that other tools need."),
-    _tool("get_workout", "One saved workout with every exercise and set.", ["code"], code="string"),
-    _tool("create_workout", "Save a new workout to the Speediance account. Exercises done one side at a time are doubled automatically.", ["name", "exercises"], name="string",
-          exercises={"type": "array", "items": {"type": "object", "required": ["exercise_id", "sets"], "properties": {"exercise_id": {"type": "string"}, "sets": _SETS}}}),
+    _tool("get_workout", "One saved workout in order. For presets other than -1 the set weight is an RM target. Use preview_workout_deload to scale recorded loads.", ["code"], code="string"),
+    _tool("preview_workout_deload", "Preview a Custom copy using a percentage of each set's median recorded resistance as the base load, rounded down. Use a code from list_workouts and the id of a matching complete session from get_training_history. Does not save or control the machine.",
+          ["code", "training_id", "percent"], code="string", training_id="string", percent={"type": "integer", "minimum": 1, "maximum": 100},
+          mode={"type": "integer", "enum": [1, 2, 3], "description": "Override all sets with 1 Standard, 2 Chains or 3 Eccentric. Otherwise retain saved modes. Extra resistance is set on the machine."},
+          whole_units={"type": "boolean", "description": "Round down to whole units even when the manager supports half steps. Does not convert units."}),
+    _tool("create_workout", "Save a separate Speediance workout. For a deload, pass the preview exercises unchanged with the requested new name. Keep repeated exercises in order.",
+          ["name", "exercises"], name="string", exercises=_EXERCISES),
     _tool("get_calendar", "Planned and finished training for a month (YYYY-MM), day by day.", month="string"),
     _tool("schedule_workout", "Schedule a workout, move it from from_date, or remove it with scheduled=false.", ["code", "date"], code="string", date={"type": "string", "description": "YYYY-MM-DD"}, scheduled="boolean", from_date="string"),
     _tool("sync_history", "Copy newly finished sessions from Speediance. Call again while remaining is above 0."),
@@ -299,6 +315,9 @@ class OpenGMMCPServer:
             if not detail:
                 raise ValueError("No workout has that code.")
             return {"code": args["code"], "name": detail.get("name"), **services.portable(detail, self.unit)}
+        if name == "preview_workout_deload":
+            return workout_builder.preview_deload(self.client, self.store, args["code"], args["training_id"], args["percent"],
+                                                  mode=args.get("mode"), whole_units=args.get("whole_units", False))
         if name == "create_workout":
             return services.create_workout(self.client, args["name"], args["exercises"])
         if name == "get_calendar":

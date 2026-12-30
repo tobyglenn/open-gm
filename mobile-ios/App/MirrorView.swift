@@ -141,7 +141,7 @@ struct MirrorView: View {
     }
 
     private static let readers = ["weight", "extra_weight", "rowing_level", "exercise_name", "volume", "power_watts", "calories"]
-    private static let actions = ["turn_on", "turn_off", "cancel_turn_off", "weight_plus", "weight_minus", "extra_weight_plus", "extra_weight_minus", "flip_screen", "skip_step", "pause", "resume",
+    private static let actions = ["turn_on", "turn_off", "cancel_turn_off", "weight_plus", "weight_minus", "extra_weight_plus", "extra_weight_minus", "flip_screen", "end_rest", "skip_step", "pause", "resume",
         "next_screen", "previous_screen", "more_time_15s", "continue_training", "turn_left", "turn_right", "set_barbell", "set_dumbbell", "mode_standard", "mode_chain", "mode_eccentric",
         "mode_constant_speed", "assistance_zero", "assistance_low", "assistance_high", "level_plus", "level_minus", "remove_all_bands"]
         + ["yellow", "pink", "blue", "orange", "green", "purple"].flatMap { ["band_add_\($0)", "band_remove_\($0)"] }

@@ -3,6 +3,17 @@ import XCTest
 @testable import OpenGMApp
 
 final class DesktopTests: XCTestCase {
+    func testWorkoutPreviewKeepsEveryOccurrence() throws {
+        let exercises: [[String: Any]] = (0..<34).map { i in
+            ["exercise_id": i % 17, "name": "Move \(i % 17)", "sets": Array(repeating: ["reps": 8], count: i % 4)]
+        }
+        let rows = try WorkoutPreviewRow.rows(J(["name": "Warrior 2", "exercises": exercises]))
+        XCTAssertEqual(rows.map(\.name), (0..<34).map { "Move \($0 % 17)" })
+        XCTAssertEqual(rows.map(\.sets), (0..<34).map { $0 % 4 })
+        XCTAssertTrue(try WorkoutPreviewRow.rows(J(["exercises": []])).isEmpty)
+        XCTAssertThrowsError(try WorkoutPreviewRow.rows(J(["exercises": 34])))
+    }
+
     @MainActor func testInstallerReceiptsAndTargets() async {
         XCTAssertTrue(HelperInstaller.installed(0, "Performing Streamed Install\nSuccess\n"))
         XCTAssertFalse(HelperInstaller.installed(1, "Success"))
@@ -73,6 +84,19 @@ final class DesktopTests: XCTestCase {
         hold.fillStart(false, suggested: 0)
         XCTAssertEqual(hold.sets.first?.unit, "sec")
         XCTAssertEqual(hold.sets.first?.reps, 30)
+    }
+
+    func testAutoSkipRestStatus() {
+        XCTAssertNil(SkipRest(nil), "an older helper has no Auto Skip Rest")
+        XCTAssertNil(SkipRest(["skipped": 3]))
+        let off = SkipRest(["enabled": false, "skipped": 2, "stuck": true, "unknown_buttons": ["x"]] as [String: Any])
+        XCTAssertEqual(off?.enabled, false)
+        XCTAssertNil(off?.warning, "nothing to warn about while it is off")
+        let on = SkipRest(["enabled": true, "skipped": 1, "stuck": false, "unknown_buttons": [String]()] as [String: Any])
+        XCTAssertNil(on?.warning)
+        XCTAssertTrue(on?.status.contains("1 rest skipped") == true)
+        XCTAssertTrue(SkipRest(enabled: true, unknown: ["fertig"]).warning?.contains("fertig") == true)
+        XCTAssertTrue(SkipRest(enabled: true, stuck: true).warning?.contains("twice") == true)
     }
 
     func testMalformedImportedSetsAndDates() {

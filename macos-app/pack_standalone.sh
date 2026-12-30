@@ -21,6 +21,10 @@ cp "$ROOT/contracts/voice-commands.json" "$RES/OpenManager/contracts/"
 mkdir "$RES/OpenManager/static"; cp "$ROOT"/static/*.js "$ROOT"/static/*.css "$RES/OpenManager/static/"  # not media_cache
 cp "$ROOT/LICENSE" "$ROOT/docs/CREDITS.md" "$RES/OpenManager/"
 
+echo "Packing StickS3 setup..."
+mkdir -p "$RES/StickS3"
+cp "$ROOT/macos-app/sticks3_setup.py" "$ROOT/firmware/sticks3/"{opengm-sticks3.bin,phrases.json,THIRD_PARTY_NOTICES.txt,README.md} "$RES/StickS3/"
+
 echo "Packing Python..."
 if ! uv python find --managed-python --no-project --resolve-links 3.14 >/dev/null 2>&1; then
   uv python install 3.14
@@ -31,7 +35,7 @@ mkdir -p "$RES/python/bin" "$RES/python/lib"
 cp "$PYROOT/bin/python3.14" "$RES/python/bin/python3"
 rsync -a --exclude __pycache__ --exclude site-packages --exclude tkinter --exclude idlelib --exclude ensurepip --exclude turtledemo \
   --exclude test --exclude "_tkinter*" --exclude "config-3.14*" --exclude EXTERNALLY-MANAGED --exclude "_sysconfig_vars*" --exclude build-details.json "$PYROOT/lib/python3.14" "$RES/python/lib/"
-uv pip install --quiet --python "$PY" --target "$RES/python/lib/python3.14/site-packages" --link-mode copy -r "$ROOT/requirements.txt"
+uv pip install --quiet --python "$PY" --target "$RES/python/lib/python3.14/site-packages" --link-mode copy -r "$ROOT/requirements.txt" esptool==5.7.0
 rm -rf "$RES/python/lib/python3.14/site-packages/bin"
 rm -f "$RES/python/lib/python3.14/site-packages/.lock"
 sed -i "" "s|$PYROOT|/python|g" "$RES/python/lib/python3.14/_sysconfigdata__darwin_darwin.py"

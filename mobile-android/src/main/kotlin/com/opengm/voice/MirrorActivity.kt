@@ -209,7 +209,7 @@ class MirrorActivity : Activity() {
 
     private companion object {
         val READERS = listOf("weight", "extra_weight", "rowing_level", "exercise_name", "volume", "power_watts", "calories")
-        val ACTIONS = listOf("turn_on", "turn_off", "cancel_turn_off", "weight_plus", "weight_minus", "extra_weight_plus", "extra_weight_minus", "flip_screen", "skip_step", "pause", "resume",
+        val ACTIONS = listOf("turn_on", "turn_off", "cancel_turn_off", "weight_plus", "weight_minus", "extra_weight_plus", "extra_weight_minus", "flip_screen", "end_rest", "skip_step", "pause", "resume",
             "next_screen", "previous_screen", "more_time_15s", "continue_training", "turn_left", "turn_right", "set_barbell", "set_dumbbell", "mode_standard", "mode_chain", "mode_eccentric",
             "mode_constant_speed", "assistance_zero", "assistance_low", "assistance_high", "level_plus", "level_minus", "remove_all_bands") +
             listOf("yellow", "pink", "blue", "orange", "green", "purple").flatMap { listOf("band_add_$it", "band_remove_$it") }

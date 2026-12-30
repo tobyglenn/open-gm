@@ -103,9 +103,9 @@ cat > "$INSTALL_APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.4.3</string>
+  <string>1.4.17</string>
   <key>CFBundleVersion</key>
-  <string>8</string>
+  <string>20</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -164,7 +164,9 @@ if [ -x "$INSTALL_APP/Contents/Resources/python/bin/python3" ]; then
   # A signature can verify even when Python cannot load its signed native
   # dependencies. Check the actual credential and HTTP libraries after signing.
   "$INSTALL_APP/Contents/Resources/python/bin/python3" -B -I -c \
-    'from cryptography.fernet import Fernet; import charset_normalizer, requests, flask'
+    'from cryptography.fernet import Fernet; import charset_normalizer, requests, flask, esptool, serial.tools.list_ports'
+  "$INSTALL_APP/Contents/Resources/python/bin/python3" -B -I \
+    "$INSTALL_APP/Contents/Resources/StickS3/sticks3_setup.py" validate
 fi
 echo "Built and signed: $INSTALL_APP"
 du -sh "$INSTALL_APP"

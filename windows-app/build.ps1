@@ -7,17 +7,25 @@
 # -Packages  a folder with the Python packages, to use in place of downloading them
 # -Artifacts optional folder for .NET build products
 # -HelperApk and -VoiceApk include both Android apps and verify them with -AndroidBuildTools
+# -PlatformTools the unpacked Windows platform-tools folder from Google. With both Android apps it lets this PC set up a Gym Monster.
+#            https://developer.android.com/tools/releases/platform-tools
 # -Small     leaves .NET out. The PC then needs the .NET 10 Desktop Runtime.
 # -SelfTest  adds the automated test (OpenGM.exe --selftest <folder>). Never give that version to anyone.
 param([string]$Out = "$PSScriptRoot\build\Open GM", [string]$Python = '', [string]$PythonZip = '',
       [string]$Packages = '', [string]$Artifacts = '', [string]$HelperApk = '', [string]$VoiceApk = '',
-      [string]$AndroidBuildTools = '', [switch]$Small, [switch]$SelfTest)
+      [string]$AndroidBuildTools = '', [string]$PlatformTools = '', [switch]$Small, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $pyVersion = '3.14.11'
 $windowsHost = [Environment]::OSVersion.Platform -eq 'Win32NT'
 if ($Python -and ($PythonZip -or -not $windowsHost)) { throw 'Use -PythonZip to supply a verified embeddable archive.' }
 if (-not $windowsHost -and -not $Packages) { throw 'Cross-building requires -Packages with the Windows x64 Python 3.14 dependencies.' }
+$adbFiles = 'adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'NOTICE.txt'
+if ($PlatformTools) {
+    if (-not $HelperApk) { throw '-PlatformTools needs -HelperApk and -VoiceApk, because it installs the helper.' }
+    foreach ($f in $adbFiles) { if (-not (Test-Path -LiteralPath (Join-Path $PlatformTools $f))) { throw "The Windows platform-tools folder has no $f." } }
+    if ($windowsHost -and (Get-AuthenticodeSignature (Join-Path $PlatformTools 'adb.exe')).Status -ne 'Valid') { throw 'adb.exe does not carry a valid signature.' }
+}
 if ($HelperApk -or $VoiceApk) {
     if (-not ($HelperApk -and $VoiceApk)) { throw 'Supply both -HelperApk and -VoiceApk.' }
     if (-not $AndroidBuildTools) { $AndroidBuildTools = Join-Path $env:ANDROID_HOME 'build-tools\34.0.0' }
@@ -29,6 +37,10 @@ if ($HelperApk -or $VoiceApk) {
         $badging = & $aapt dump badging $pair[0]
         if ($LASTEXITCODE -ne 0 -or -not $badging[0].StartsWith("package: name='$($pair[1])'")) {
             throw "Expected an APK for $($pair[1])."
+        }
+        if ($pair[1] -eq 'com.opengm.helper') {
+            if ($badging[0] -notmatch "versionName='([0-9.]+)'") { throw 'The helper APK has no version.' }
+            $helperVersion = $Matches[1]
         }
     }
 }
@@ -60,6 +72,11 @@ if ($HelperApk) {
     Copy-Item -LiteralPath $HelperApk -Destination "$Out\Android\open-gm-helper.apk"
     Copy-Item -LiteralPath $VoiceApk -Destination "$Out\Android\open-gm-voice.apk"
     Copy-Item "$PSScriptRoot\AndroidSetup.txt" "$Out\Android\Setup.txt"
+    Set-Content "$Out\Android\helper-version.txt" -Encoding ascii -Value $helperVersion
+}
+if ($PlatformTools) {
+    New-Item -ItemType Directory -Force "$Out\adb" | Out-Null
+    foreach ($f in $adbFiles) { Copy-Item -LiteralPath (Join-Path $PlatformTools $f) -Destination "$Out\adb" }
 }
 
 Write-Host 'Packing Python...'

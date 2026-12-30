@@ -10,6 +10,16 @@ OUT="$DIR/build"
 rm -rf "$OUT"
 mkdir -p "$OUT/compiled_res" "$OUT/gen" "$OUT/classes" "$OUT/dex" "$DIR/assets"
 cp "$DIR/../contracts/voice-commands.json" "$DIR/../contracts/voiceprint-model.json" "$DIR/assets/"
+# The Gym Monster helper, so the phone can set a machine up without a computer. It has to be signed with the same key as the
+# helper people already have. OPENGM_PACK_HELPER=0 leaves it out; build_bundle.sh does that for Google Play unless told otherwise.
+rm -f "$DIR/assets/open-gm-helper.apk"
+if [ "${OPENGM_PACK_HELPER:-1}" != 0 ]; then
+  HELPER="${OPENGM_HELPER_APK:-$DIR/../helper-android/build/open-gm-helper-debug.apk}"
+  [ -f "$HELPER" ] || { echo "Build the helper first, set OPENGM_HELPER_APK, or set OPENGM_PACK_HELPER=0." >&2; exit 1; }
+  "$BT/apksigner" verify "$HELPER"
+  [ "$("$BT/aapt2" dump packagename "$HELPER")" = com.opengm.helper ] || { echo "Expected the Open GM Helper app." >&2; exit 1; }
+  cp "$HELPER" "$DIR/assets/open-gm-helper.apk"
+fi
 
 "$BT/aapt2" compile --dir "$DIR/res" -o "$OUT/compiled_res/res.zip"
 "$BT/aapt2" link \

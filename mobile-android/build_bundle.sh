@@ -54,7 +54,8 @@ case "${1:-}" in
   *) echo "Usage: $0 [--unsigned] or $0 --sign-only INPUT.aab [OUTPUT.aab]" >&2; exit 2 ;;
 esac
 
-bash "$DIR/build_apk.sh" >/dev/null
+# Google restricts apps that carry other apps, so the Play package comes without the machine helper unless you decide otherwise.
+OPENGM_PACK_HELPER="${OPENGM_PACK_HELPER:-0}" bash "$DIR/build_apk.sh" >/dev/null
 BT="$SDK/build-tools/34.0.0"
 OUT="$DIR/build"
 "$BT/aapt2" link --proto-format \

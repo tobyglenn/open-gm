@@ -58,6 +58,16 @@ try NSBitmapImageRep(cgImage: flat.makeImage()!).representation(using: .png, pro
     subprocess.run(["swift", "-"], input=swift_code, text=True, check=True)
 
 
+# Packs the Gym Monster helper, so this phone can set up a machine. Never in an archive: the App Store restricts apps
+# that carry other software.
+PACK_HELPER = r"""out="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"; from="$SRCROOT/../helper-android/build"
+rm -f "$out/open-gm-helper.apk" "$out/open-gm-helper.version"
+if [ "$ACTION" != install ] && [ -f "$from/open-gm-helper-debug.apk" ] && [ -f "$from/open-gm-helper.version" ]; then
+  cp "$from/open-gm-helper-debug.apk" "$out/open-gm-helper.apk"; cp "$from/open-gm-helper.version" "$out/"
+fi
+"""
+
+
 def main() -> None:
     for name in ("voice-commands.json", "voiceprint-model.json"):
         shutil.copy2(REPO / "contracts" / name, ROOT / "App" / name)
@@ -80,6 +90,8 @@ def main() -> None:
     p_src_phase = uid("phase.sources")
     p_res_phase = uid("phase.resources")
     p_fw_phase = uid("phase.frameworks")
+    p_pack_phase = uid("phase.pack-helper")
+    pack_helper = json.dumps(PACK_HELPER)
     p_cfg_list_proj = uid("cfglist.proj")
     p_cfg_list_tgt = uid("cfglist.tgt")
     p_dbg_proj = uid("cfg.dbg.proj")
@@ -202,6 +214,7 @@ def main() -> None:
 \t\t\t\t{p_src_phase} /* Sources */,
 \t\t\t\t{p_fw_phase} /* Frameworks */,
 \t\t\t\t{p_res_phase} /* Resources */,
+\t\t\t\t{p_pack_phase} /* Pack the helper */,
 \t\t\t);
 \t\t\tbuildRules = ();
 \t\t\tdependencies = ();
@@ -239,6 +252,19 @@ def main() -> None:
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t}};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+\t\t{p_pack_phase} /* Pack the helper */ = {{
+\t\t\tisa = PBXShellScriptBuildPhase;
+\t\t\talwaysOutOfDate = 1;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = ();
+\t\t\tname = "Pack the helper";
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t\tshellPath = /bin/sh;
+\t\t\tshellScript = {pack_helper};
+\t\t}};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 \t\t{p_ui_phase} /* Sources */ = {{isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( {p_ui_build}, ); runOnlyForDeploymentPostprocessing = 0; }};

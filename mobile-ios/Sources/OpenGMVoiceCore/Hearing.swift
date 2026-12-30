@@ -40,6 +40,12 @@ public enum Hearing {
         return first
     }
 
+    /// "Turn on... no, wait." For when the weight already came on at the pause: any sign of a change of mind counts.
+    public static func takesBack(_ ears: [[String]]) -> Bool {
+        ears.joined().contains { $0.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+            .range(of: #"\b(no|not|nope|don'?t|wait|stop|hold|cancel|never|off|sorry|actually)\b"#, options: .regularExpression) != nil }
+    }
+
     /// True when the first amounts are a pair like 15 and 50.
     static func swapsTeens(_ a: String, _ b: String) -> Bool {
         func amount(_ t: String) -> Int? { t.range(of: #"\d+"#, options: .regularExpression).flatMap { Int(t[$0]) } }
@@ -77,6 +83,13 @@ public enum SecondEar {
         if #available(iOS 26, macOS 26, *) { Task { await Ear.shared.prepare() } }
     }
 
+    /// Wait for the local English model before starting a continuous stream.
+    public static func readyForStream() async -> Bool {
+        guard #available(iOS 26, macOS 26, *) else { return false }
+        await Ear.shared.prepare()
+        return await Ear.shared.ready
+    }
+
     /// Always answers, on the main queue and within 3 seconds.
     public static func hear(_ samples: [Float], hints: [String], done: @escaping ([String]) -> Void) {
         var over = false
@@ -92,6 +105,7 @@ private actor Ear {
     static let shared = Ear()
     private var locale: Locale?
     private var preparing = false
+    var ready: Bool { locale != nil }
 
     private static func module(_ l: Locale) -> SpeechTranscriber { SpeechTranscriber(locale: l, preset: .transcriptionWithAlternatives) }
 

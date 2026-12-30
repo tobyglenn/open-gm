@@ -10,16 +10,48 @@ final class PhraseListener: @unchecked Sendable {
     /// Main queue. The readings of each recogniser, best first; empty when it understood no words.
     var onPhrase: (([[String]]) -> Void)?
     var onProblem: ((String) -> Void)?
+    /// Main queue. Words at a short pause. Returns how to act on them, or nil to wait for the end of the phrase.
+    var onEarly: (([[String]]) -> (() -> Void)?)?
+    /// While onPhrase runs: this phrase began with words that were already acted on.
+    private(set) var continued = false
 
     static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private let work = DispatchQueue(label: "opengm.phrases")
     private let segmenter = UtteranceSegmenter()
     private let recognise: Recognise
     private var converter: AVAudioConverter?
-    private var waiting: [[Float]] = []  // main queue, like the rest below
+    private var pauses = 0  // work queue
+    private var waiting: [(phrase: [Float], continued: Bool)] = []  // main queue, like the rest below
     private var busy = false, stopped = false
 
-    init(recognise: @escaping Recognise) { self.recognise = recognise }
+    init(recognise: @escaping Recognise) {
+        self.recognise = recognise
+        segmenter.onPause = { [weak self] phrase in
+            guard let self else { return }
+            self.pauses += 1
+            let pause = self.pauses
+            DispatchQueue.main.async { self.early(phrase, pause) }
+        }
+    }
+
+    private func early(_ phrase: [Float], _ pause: Int) {
+        guard !busy, !stopped, waiting.isEmpty, onEarly != nil else { return }
+        busy = true
+        recognise(phrase) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.busy, !self.stopped else { return }
+                self.busy = false
+                if case .success(let words) = result, let act = self.onEarly?(words) {
+                    self.work.async {
+                        // Not when anything more was said meanwhile, or the whole phrase is already waiting.
+                        guard pause == self.pauses, self.segmenter.take() else { return }
+                        DispatchQueue.main.async { if !self.stopped { act() } }
+                    }
+                }
+                self.next()
+            }
+        }
+    }
 
     func stop() { stopped = true; waiting = [] }
 
@@ -41,26 +73,33 @@ final class PhraseListener: @unchecked Sendable {
     /// 16 kHz mono samples.
     func hear(_ samples: [Float]) {
         work.async {
-            for phrase in self.segmenter.push(samples) { DispatchQueue.main.async { self.finished(phrase) } }
+            for phrase in self.segmenter.push(samples) {
+                let continued = self.segmenter.continued
+                DispatchQueue.main.async { self.finished(phrase, continued) }
+            }
         }
     }
 
-    private func finished(_ phrase: [Float]) {
+    private func finished(_ phrase: [Float], _ continued: Bool) {
         guard !stopped else { return }
         if waiting.count >= 4 { waiting.removeFirst() }
-        waiting.append(phrase)
+        waiting.append((phrase, continued))
         next()
     }
 
     private func next() {
         guard !busy, !stopped, !waiting.isEmpty else { return }
         busy = true
-        recognise(waiting.removeFirst()) { [weak self] result in
+        let (phrase, continued) = waiting.removeFirst()
+        recognise(phrase) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.busy, !self.stopped else { return }
                 self.busy = false
                 switch result {
-                case .success(let words): self.onPhrase?(words)
+                case .success(let words):
+                    self.continued = continued
+                    self.onPhrase?(words)
+                    self.continued = false
                 case .failure(let e): self.onProblem?(e.localizedDescription)  // and keep listening
                 }
                 self.next()

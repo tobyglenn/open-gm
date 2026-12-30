@@ -156,8 +156,9 @@ class LocalHttpServer(private val api: HelperApi, private val port: Int = PORT) 
                 if (!MediaBridge.audioActive) return sendJson(out, 503, unavailable("audio_off"))
                 return streamPcm(out, token)
             }
-            val reply = runCatching { api.handle(method, path, String(payload, Charsets.UTF_8)) }
+            val reply = runCatching { api.handle(method, path, String(payload, Charsets.UTF_8), encrypted = !original) }
                 .getOrElse { HelperApi.Reply(500, JSONObject().put("ok", false).put("error", "internal").put("detail", "The helper could not complete this request.")) }
+            if (!health && token != HelperState.pairingToken) return
             sendJson(out, reply.status, reply.body, keep)
             if (!keep) return
             s.soTimeout = 75000
@@ -254,7 +255,7 @@ class LocalHttpServer(private val api: HelperApi, private val port: Int = PORT) 
 
     private fun sendJson(out: BufferedOutputStream, status: Int, body: JSONObject, keep: Boolean = false) {
         val bytes = body.toString().toByteArray(Charsets.UTF_8)
-        val reason = when (status) { 200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 404 -> "Not Found"; 503 -> "Unavailable"; else -> "Error" }
+        val reason = when (status) { 200 -> "OK"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 404 -> "Not Found"; 409 -> "Conflict"; 503 -> "Unavailable"; else -> "Error" }
         val hdr = "HTTP/1.1 $status $reason\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: ${bytes.size}\r\nConnection: ${if (keep) "keep-alive\r\nKeep-Alive: timeout=75" else "close"}\r\n\r\n"
         out.write(hdr.toByteArray())
         out.write(bytes)

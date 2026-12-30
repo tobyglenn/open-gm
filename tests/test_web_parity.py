@@ -227,6 +227,38 @@ class MachineConnectionTest(WebCase):
         finally:
             store.save_helper_config({})
 
+    def test_helper_care_reaches_the_machine_and_debugging_stays_on_this_computer(self):
+        from gm_features import HelperClient
+        store = self.app.extensions["opengm_accounts"].get(None).store
+        sent = []
+        def request(client, method, path, data=None):
+            sent.append((method, path, data, client.timeout_sec))
+            return {"ok": True, "status": "ok", "state": "idle"}
+        try:
+            self.api("PUT", "/helper/config", {"host": "192.168.7.25", "token": secrets.token_urlsafe(24)})
+            with patch.object(HelperClient, "_request", request):
+                self.assertEqual(self.api("GET", "/helper/health")["status"], "ok")
+                self.api("POST", "/helper/debugging", {"enabled": True})
+                self.api("POST", "/helper/debugging", {"enabled": "yes"}, 502)
+                self.api("POST", "/helper/touch/start")
+                self.api("GET", "/helper/scan")
+                self.api("POST", "/helper/scan", {"only_current": False})
+                self.api("DELETE", "/helper/scan")
+                self.api("PUT", "/helper/auto-skip-rest", {"enabled": True})
+                self.api("PUT", "/helper/auto-skip-rest", {}, 502)
+                self.assertEqual([s[:3] for s in sent], [
+                    ("GET", "/health", None), ("POST", "/debugging", {"enabled": True}), ("POST", "/touch/start", {}),
+                    ("GET", "/scan", None), ("POST", "/scan", {"only_current": False}), ("DELETE", "/scan", None), ("PUT", "/auto-skip-rest", {"enabled": True})])
+                self.assertGreaterEqual(sent[2][3], 60, "the helper connects to itself for this")
+                token = store.create_api_token("Script", ["read", "write"])["token"]
+                before = len(sent)
+                for headers in ({"Authorization": f"Bearer {token}"}, {"X-Forwarded-For": "192.168.7.9"}):
+                    reply = self.c.post("/api/v1/helper/debugging", json={"enabled": True}, headers=headers)
+                    self.assertIn(reply.status_code, (401, 403))
+                self.assertEqual(len(sent), before)
+        finally:
+            store.save_helper_config({})
+
     def test_note_push_uses_bound_store_even_after_the_request_ends(self):
         import threading
         from gm_features import HelperClient

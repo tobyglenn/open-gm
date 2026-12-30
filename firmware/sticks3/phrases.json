@@ -1,0 +1,977 @@
+[
+  [
+    "weights off",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "turn weights off",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "turn the weights off",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "turn off the weights",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "turn the weight off",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "turn off the weight",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "turn off",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "turn it off",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "weight off",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "switch the weights off",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "weights on",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "turn weights on",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "turn the weights on",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "turn on the weights",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "turn the weight on",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "turn on the weight",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "turn on",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "turn it on",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "weight on",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "switch the weights on",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "stop",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "drop the weight",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "too heavy",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "release the weights",
+    "Weights off",
+    "turn_off"
+  ],
+  [
+    "switch it back on",
+    "Weights on",
+    "turn_on"
+  ],
+  [
+    "pause",
+    "Pause",
+    "pause"
+  ],
+  [
+    "hold on",
+    "Pause",
+    "pause"
+  ],
+  [
+    "pause workout",
+    "Pause",
+    "pause"
+  ],
+  [
+    "pause the workout",
+    "Pause",
+    "pause"
+  ],
+  [
+    "resume",
+    "Resume",
+    "resume"
+  ],
+  [
+    "keep going",
+    "Resume",
+    "resume"
+  ],
+  [
+    "resume workout",
+    "Resume",
+    "resume"
+  ],
+  [
+    "resume the workout",
+    "Resume",
+    "resume"
+  ],
+  [
+    "skip this set",
+    "Skip this set",
+    "skip_step"
+  ],
+  [
+    "skip",
+    "Skip this set",
+    "skip_step"
+  ],
+  [
+    "next exercise",
+    "Skip this set",
+    "skip_step"
+  ],
+  [
+    "skip this exercise",
+    "Skip this set",
+    "skip_step"
+  ],
+  [
+    "next screen",
+    "Next screen",
+    "next_screen"
+  ],
+  [
+    "go back",
+    "Go back",
+    "previous_screen"
+  ],
+  [
+    "previous screen",
+    "Go back",
+    "previous_screen"
+  ],
+  [
+    "more rest",
+    "Rest +15 sec",
+    "more_time_15s"
+  ],
+  [
+    "fifteen more seconds",
+    "Rest +15 sec",
+    "more_time_15s"
+  ],
+  [
+    "flip screen",
+    "Flip screen",
+    "flip_screen"
+  ],
+  [
+    "flip the screen",
+    "Flip screen",
+    "flip_screen"
+  ],
+  [
+    "flip",
+    "Flip screen",
+    "flip_screen"
+  ],
+  [
+    "continue training",
+    "Continue training",
+    "continue_training"
+  ],
+  [
+    "barbell",
+    "Barbell",
+    "set_barbell"
+  ],
+  [
+    "use the bar",
+    "Barbell",
+    "set_barbell"
+  ],
+  [
+    "use the barbell",
+    "Barbell",
+    "set_barbell"
+  ],
+  [
+    "dumbbells",
+    "Dumbbells",
+    "set_dumbbell"
+  ],
+  [
+    "handles",
+    "Dumbbells",
+    "set_dumbbell"
+  ],
+  [
+    "use dumbbells",
+    "Dumbbells",
+    "set_dumbbell"
+  ],
+  [
+    "use the handles",
+    "Dumbbells",
+    "set_dumbbell"
+  ],
+  [
+    "standard mode",
+    "Standard mode",
+    "mode_standard"
+  ],
+  [
+    "switch to standard",
+    "Standard mode",
+    "mode_standard"
+  ],
+  [
+    "chain mode",
+    "Chain mode",
+    "mode_chain"
+  ],
+  [
+    "switch to chains",
+    "Chain mode",
+    "mode_chain"
+  ],
+  [
+    "chains",
+    "Chain mode",
+    "mode_chain"
+  ],
+  [
+    "eccentric mode",
+    "Eccentric mode",
+    "mode_eccentric"
+  ],
+  [
+    "eccentric",
+    "Eccentric mode",
+    "mode_eccentric"
+  ],
+  [
+    "switch to eccentric",
+    "Eccentric mode",
+    "mode_eccentric"
+  ],
+  [
+    "constant speed",
+    "Constant speed",
+    "mode_constant_speed"
+  ],
+  [
+    "constant speed mode",
+    "Constant speed",
+    "mode_constant_speed"
+  ],
+  [
+    "spotter low",
+    "Spotter low",
+    "spotter_low"
+  ],
+  [
+    "spot me",
+    "Spotter low",
+    "spotter_low"
+  ],
+  [
+    "spotter high",
+    "Spotter high",
+    "spotter_high"
+  ],
+  [
+    "spotter off",
+    "Spotter off",
+    "spotter_zero"
+  ],
+  [
+    "turn left",
+    "Turn left",
+    "turn_left"
+  ],
+  [
+    "turn right",
+    "Turn right",
+    "turn_right"
+  ],
+  [
+    "level up",
+    "Level up",
+    "level_up"
+  ],
+  [
+    "harder",
+    "Level up",
+    "level_up"
+  ],
+  [
+    "add one level",
+    "Level up",
+    "level_up"
+  ],
+  [
+    "level down",
+    "Level down",
+    "level_down"
+  ],
+  [
+    "easier",
+    "Level down",
+    "level_down"
+  ],
+  [
+    "remove one level",
+    "Level down",
+    "level_down"
+  ],
+  [
+    "remove all bands",
+    "Remove all bands",
+    "bands_clear"
+  ],
+  [
+    "clear bands",
+    "Remove all bands",
+    "bands_clear"
+  ],
+  [
+    "add a yellow band",
+    "Add yellow",
+    "add_yellow"
+  ],
+  [
+    "yellow band",
+    "Add yellow",
+    "add_yellow"
+  ],
+  [
+    "take off the yellow band",
+    "Remove yellow",
+    "remove_yellow"
+  ],
+  [
+    "remove the yellow band",
+    "Remove yellow",
+    "remove_yellow"
+  ],
+  [
+    "add a blue band",
+    "Add blue",
+    "add_blue"
+  ],
+  [
+    "blue band",
+    "Add blue",
+    "add_blue"
+  ],
+  [
+    "take off the blue band",
+    "Remove blue",
+    "remove_blue"
+  ],
+  [
+    "remove the blue band",
+    "Remove blue",
+    "remove_blue"
+  ],
+  [
+    "add a pink band",
+    "Add pink",
+    "add_pink"
+  ],
+  [
+    "pink band",
+    "Add pink",
+    "add_pink"
+  ],
+  [
+    "take off the pink band",
+    "Remove pink",
+    "remove_pink"
+  ],
+  [
+    "remove the pink band",
+    "Remove pink",
+    "remove_pink"
+  ],
+  [
+    "add one pound",
+    "Add 1 lb",
+    "add_1"
+  ],
+  [
+    "increase the weight by one",
+    "Add 1 lb",
+    "add_1"
+  ],
+  [
+    "take off one pound",
+    "Remove 1 lb",
+    "remove_1"
+  ],
+  [
+    "drop one pound",
+    "Remove 1 lb",
+    "remove_1"
+  ],
+  [
+    "remove one pound",
+    "Remove 1 lb",
+    "remove_1"
+  ],
+  [
+    "add two pounds",
+    "Add 2 lb",
+    "add_2"
+  ],
+  [
+    "increase the weight by two",
+    "Add 2 lb",
+    "add_2"
+  ],
+  [
+    "take off two pounds",
+    "Remove 2 lb",
+    "remove_2"
+  ],
+  [
+    "drop two pounds",
+    "Remove 2 lb",
+    "remove_2"
+  ],
+  [
+    "remove two pounds",
+    "Remove 2 lb",
+    "remove_2"
+  ],
+  [
+    "add five pounds",
+    "Add 5 lb",
+    "add_5"
+  ],
+  [
+    "increase the weight by five",
+    "Add 5 lb",
+    "add_5"
+  ],
+  [
+    "take off five pounds",
+    "Remove 5 lb",
+    "remove_5"
+  ],
+  [
+    "drop five pounds",
+    "Remove 5 lb",
+    "remove_5"
+  ],
+  [
+    "remove five pounds",
+    "Remove 5 lb",
+    "remove_5"
+  ],
+  [
+    "set extra weight to five pounds",
+    "Extra 5 lb",
+    "extra_5"
+  ],
+  [
+    "extra five",
+    "Extra 5 lb",
+    "extra_5"
+  ],
+  [
+    "set weight to five pounds",
+    "Set 5 lb",
+    "set_5"
+  ],
+  [
+    "set the weight to five pounds",
+    "Set 5 lb",
+    "set_5"
+  ],
+  [
+    "add ten pounds",
+    "Add 10 lb",
+    "add_10"
+  ],
+  [
+    "increase the weight by ten",
+    "Add 10 lb",
+    "add_10"
+  ],
+  [
+    "take off ten pounds",
+    "Remove 10 lb",
+    "remove_10"
+  ],
+  [
+    "drop ten pounds",
+    "Remove 10 lb",
+    "remove_10"
+  ],
+  [
+    "remove ten pounds",
+    "Remove 10 lb",
+    "remove_10"
+  ],
+  [
+    "set extra weight to ten pounds",
+    "Extra 10 lb",
+    "extra_10"
+  ],
+  [
+    "extra ten",
+    "Extra 10 lb",
+    "extra_10"
+  ],
+  [
+    "set weight to ten pounds",
+    "Set 10 lb",
+    "set_10"
+  ],
+  [
+    "set the weight to ten pounds",
+    "Set 10 lb",
+    "set_10"
+  ],
+  [
+    "add fifteen pounds",
+    "Add 15 lb",
+    "add_15"
+  ],
+  [
+    "increase the weight by fifteen",
+    "Add 15 lb",
+    "add_15"
+  ],
+  [
+    "take off fifteen pounds",
+    "Remove 15 lb",
+    "remove_15"
+  ],
+  [
+    "drop fifteen pounds",
+    "Remove 15 lb",
+    "remove_15"
+  ],
+  [
+    "remove fifteen pounds",
+    "Remove 15 lb",
+    "remove_15"
+  ],
+  [
+    "set extra weight to fifteen pounds",
+    "Extra 15 lb",
+    "extra_15"
+  ],
+  [
+    "extra fifteen",
+    "Extra 15 lb",
+    "extra_15"
+  ],
+  [
+    "set weight to fifteen pounds",
+    "Set 15 lb",
+    "set_15"
+  ],
+  [
+    "set the weight to fifteen pounds",
+    "Set 15 lb",
+    "set_15"
+  ],
+  [
+    "add twenty pounds",
+    "Add 20 lb",
+    "add_20"
+  ],
+  [
+    "increase the weight by twenty",
+    "Add 20 lb",
+    "add_20"
+  ],
+  [
+    "take off twenty pounds",
+    "Remove 20 lb",
+    "remove_20"
+  ],
+  [
+    "drop twenty pounds",
+    "Remove 20 lb",
+    "remove_20"
+  ],
+  [
+    "remove twenty pounds",
+    "Remove 20 lb",
+    "remove_20"
+  ],
+  [
+    "set extra weight to twenty pounds",
+    "Extra 20 lb",
+    "extra_20"
+  ],
+  [
+    "extra twenty",
+    "Extra 20 lb",
+    "extra_20"
+  ],
+  [
+    "set weight to twenty pounds",
+    "Set 20 lb",
+    "set_20"
+  ],
+  [
+    "set the weight to twenty pounds",
+    "Set 20 lb",
+    "set_20"
+  ],
+  [
+    "set extra weight to twenty five pounds",
+    "Extra 25 lb",
+    "extra_25"
+  ],
+  [
+    "extra twenty five",
+    "Extra 25 lb",
+    "extra_25"
+  ],
+  [
+    "set weight to twenty five pounds",
+    "Set 25 lb",
+    "set_25"
+  ],
+  [
+    "set the weight to twenty five pounds",
+    "Set 25 lb",
+    "set_25"
+  ],
+  [
+    "set extra weight to thirty pounds",
+    "Extra 30 lb",
+    "extra_30"
+  ],
+  [
+    "extra thirty",
+    "Extra 30 lb",
+    "extra_30"
+  ],
+  [
+    "set weight to thirty pounds",
+    "Set 30 lb",
+    "set_30"
+  ],
+  [
+    "set the weight to thirty pounds",
+    "Set 30 lb",
+    "set_30"
+  ],
+  [
+    "set weight to thirty five pounds",
+    "Set 35 lb",
+    "set_35"
+  ],
+  [
+    "set the weight to thirty five pounds",
+    "Set 35 lb",
+    "set_35"
+  ],
+  [
+    "set weight to forty pounds",
+    "Set 40 lb",
+    "set_40"
+  ],
+  [
+    "set the weight to forty pounds",
+    "Set 40 lb",
+    "set_40"
+  ],
+  [
+    "set weight to forty five pounds",
+    "Set 45 lb",
+    "set_45"
+  ],
+  [
+    "set the weight to forty five pounds",
+    "Set 45 lb",
+    "set_45"
+  ],
+  [
+    "set weight to fifty pounds",
+    "Set 50 lb",
+    "set_50"
+  ],
+  [
+    "set the weight to fifty pounds",
+    "Set 50 lb",
+    "set_50"
+  ],
+  [
+    "set weight to fifty five pounds",
+    "Set 55 lb",
+    "set_55"
+  ],
+  [
+    "set the weight to fifty five pounds",
+    "Set 55 lb",
+    "set_55"
+  ],
+  [
+    "set weight to sixty pounds",
+    "Set 60 lb",
+    "set_60"
+  ],
+  [
+    "set the weight to sixty pounds",
+    "Set 60 lb",
+    "set_60"
+  ],
+  [
+    "set weight to sixty five pounds",
+    "Set 65 lb",
+    "set_65"
+  ],
+  [
+    "set the weight to sixty five pounds",
+    "Set 65 lb",
+    "set_65"
+  ],
+  [
+    "set weight to seventy pounds",
+    "Set 70 lb",
+    "set_70"
+  ],
+  [
+    "set the weight to seventy pounds",
+    "Set 70 lb",
+    "set_70"
+  ],
+  [
+    "set weight to seventy five pounds",
+    "Set 75 lb",
+    "set_75"
+  ],
+  [
+    "set the weight to seventy five pounds",
+    "Set 75 lb",
+    "set_75"
+  ],
+  [
+    "set weight to eighty pounds",
+    "Set 80 lb",
+    "set_80"
+  ],
+  [
+    "set the weight to eighty pounds",
+    "Set 80 lb",
+    "set_80"
+  ],
+  [
+    "set weight to eighty five pounds",
+    "Set 85 lb",
+    "set_85"
+  ],
+  [
+    "set the weight to eighty five pounds",
+    "Set 85 lb",
+    "set_85"
+  ],
+  [
+    "set weight to ninety pounds",
+    "Set 90 lb",
+    "set_90"
+  ],
+  [
+    "set the weight to ninety pounds",
+    "Set 90 lb",
+    "set_90"
+  ],
+  [
+    "set weight to ninety five pounds",
+    "Set 95 lb",
+    "set_95"
+  ],
+  [
+    "set the weight to ninety five pounds",
+    "Set 95 lb",
+    "set_95"
+  ],
+  [
+    "set weight to one hundred pounds",
+    "Set 100 lb",
+    "set_100"
+  ],
+  [
+    "set the weight to one hundred pounds",
+    "Set 100 lb",
+    "set_100"
+  ],
+  [
+    "set weight to one hundred five pounds",
+    "Set 105 lb",
+    "set_105"
+  ],
+  [
+    "set the weight to one hundred five pounds",
+    "Set 105 lb",
+    "set_105"
+  ],
+  [
+    "set weight to one hundred ten pounds",
+    "Set 110 lb",
+    "set_110"
+  ],
+  [
+    "set the weight to one hundred ten pounds",
+    "Set 110 lb",
+    "set_110"
+  ],
+  [
+    "set weight to one hundred fifteen pounds",
+    "Set 115 lb",
+    "set_115"
+  ],
+  [
+    "set the weight to one hundred fifteen pounds",
+    "Set 115 lb",
+    "set_115"
+  ],
+  [
+    "set weight to one hundred twenty pounds",
+    "Set 120 lb",
+    "set_120"
+  ],
+  [
+    "set the weight to one hundred twenty pounds",
+    "Set 120 lb",
+    "set_120"
+  ],
+  [
+    "set weight to one hundred twenty five pounds",
+    "Set 125 lb",
+    "set_125"
+  ],
+  [
+    "set the weight to one hundred twenty five pounds",
+    "Set 125 lb",
+    "set_125"
+  ],
+  [
+    "set weight to one hundred thirty pounds",
+    "Set 130 lb",
+    "set_130"
+  ],
+  [
+    "set the weight to one hundred thirty pounds",
+    "Set 130 lb",
+    "set_130"
+  ],
+  [
+    "set weight to one hundred thirty five pounds",
+    "Set 135 lb",
+    "set_135"
+  ],
+  [
+    "set the weight to one hundred thirty five pounds",
+    "Set 135 lb",
+    "set_135"
+  ],
+  [
+    "set weight to one hundred forty pounds",
+    "Set 140 lb",
+    "set_140"
+  ],
+  [
+    "set the weight to one hundred forty pounds",
+    "Set 140 lb",
+    "set_140"
+  ],
+  [
+    "set weight to one hundred forty five pounds",
+    "Set 145 lb",
+    "set_145"
+  ],
+  [
+    "set the weight to one hundred forty five pounds",
+    "Set 145 lb",
+    "set_145"
+  ],
+  [
+    "set weight to one hundred fifty pounds",
+    "Set 150 lb",
+    "set_150"
+  ],
+  [
+    "set the weight to one hundred fifty pounds",
+    "Set 150 lb",
+    "set_150"
+  ],
+  [
+    "heavier",
+    "Add 5 lb",
+    "add_5"
+  ],
+  [
+    "five more pounds",
+    "Add 5 lb",
+    "add_5"
+  ],
+  [
+    "lighter",
+    "Remove 5 lb",
+    "remove_5"
+  ],
+  [
+    "lower the weight by five",
+    "Remove 5 lb",
+    "remove_5"
+  ]
+]

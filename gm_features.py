@@ -812,7 +812,7 @@ class HelperClient:
                     if resp.status_code == 404:
                         raise RuntimeError("Check whether the helper requires encrypted Wi-Fi.")
                     if not 200 <= resp.status_code < 300:
-                        raise RuntimeError(f"The helper declined the request ({resp.status_code}).")
+                        raise RuntimeError(self._detail(resp) or f"The helper declined the request ({resp.status_code}).")
                     result = resp.json()
                     if not isinstance(result, dict):
                         raise RuntimeError("Invalid helper response.")
@@ -836,8 +836,32 @@ class HelperClient:
             raise RuntimeError(reply.get("detail") or f"The helper declined the request ({status}).")
         return reply
 
+    @staticmethod
+    def _detail(resp: Any) -> str:
+        try:
+            detail = resp.json().get("detail")
+        except (ValueError, AttributeError):
+            return ""
+        return detail[:300] if isinstance(detail, str) else ""
+
     def health(self) -> dict[str, Any]:
         return self._request("GET", "/health")
+
+    def set_debugging(self, enabled: bool) -> dict[str, Any]:
+        """Opens Android's Wireless debugging for a moment, or closes it again. Android still admits only paired computers."""
+        if type(enabled) is not bool:
+            raise ValueError("Send enabled as true or false.")
+        return self._request("POST", "/debugging", {"enabled": enabled})
+
+    def start_touch(self) -> dict[str, Any]:
+        """The helper connects to itself for this, which can take a minute."""
+        self.timeout_sec = max(self.timeout_sec, 90.0)
+        return self._request("POST", "/touch/start", {})
+
+    def scan(self, method: str = "GET", only_current: bool = True) -> dict[str, Any]:
+        if method not in {"GET", "POST", "DELETE"} or type(only_current) is not bool:
+            raise ValueError("Choose which languages to scan.")
+        return self._request(method, "/scan", {"only_current": only_current} if method == "POST" else None)
 
     def get_state(self) -> dict[str, Any]:
         return self._request("GET", "/state")
@@ -863,6 +887,11 @@ class HelperClient:
 
     def set_overlays(self, overlays: dict[str, Any]) -> dict[str, Any]:
         return self._request("PUT", "/overlays", overlays)
+
+    def set_auto_skip_rest(self, enabled: bool) -> dict[str, Any]:
+        if type(enabled) is not bool:
+            raise ValueError("Choose on or off.")
+        return self._request("PUT", "/auto-skip-rest", {"enabled": enabled})
 
     def set_auto_extra_weight(self, config: dict[str, Any]) -> dict[str, Any]:
         return self._request("PUT", "/auto-extra-weight", config)

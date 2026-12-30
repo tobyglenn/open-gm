@@ -176,7 +176,12 @@ fun main(args: Array<String>) {
         check(controller.run("turn_off", p()).ok && !m.on && adjustment.get().reason == "cancelled", "off preempts a slow adjustment")
     }
 
+    stickChecks(JSONObject(spec), ::check)
+    stickAudioChecks(JSONObject(spec), ::check)
+    stickStandbyChecks(JSONObject(spec), ::check)
     scanChecks(repo) { ok, what -> check(ok, what) }
+    careChecks(::check)
+    restChecks(JSONObject(spec), ::check)
 
     // Bluetooth link: framing, signature, replay
     val msg = LinkProtocol.request("secret-token", "n1", 1, "POST", "/command", "{\"action\":\"turn_on\",\"é\":\"${"x".repeat(900)}\"}")

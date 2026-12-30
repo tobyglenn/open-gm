@@ -6,6 +6,56 @@ using System.Windows.Media.Imaging;
 
 namespace OpenGM;
 
+static class WorkoutPreview
+{
+    public static Button Link(string code, string name, UIElement label)
+    {
+        var tip = $"View exercises in {name}";
+        var button = Ui.Bare(Ui.Row(8, label.Grow(), Ui.Icon(Ui.Right)), () => Show(code, name)).Name(tip).Tip(tip);
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.IsEnabled = code.Length > 0;
+        return button;
+    }
+
+    public static void Show(string code, string name)
+    {
+        var dialog = new Window
+        {
+            Owner = Application.Current.MainWindow, Title = name, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Theme.Get("Card"), Width = 500, Height = 520, MinWidth = 320, MinHeight = 250, ShowInTaskbar = false
+        };
+        var close = Ui.Btn("Done", dialog.Close);
+        close.IsCancel = true;
+        var header = Ui.Row(12, Ui.Heading(name, 18).Grow(), close);
+        header.Margin = new(0, 0, 0, 14);
+        DockPanel.SetDock(header, Dock.Top);
+        var list = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        dialog.Content = new DockPanel { Margin = new(22), Children = { header, list } };
+
+        async Task Load()
+        {
+            list.Content = Ui.Dim("Loading exercises…");
+            try
+            {
+                var rows = WorkoutPreviewRow.Rows(await Hub.Shared.Api("workouts/" + Hub.Esc(code)));
+                list.Content = Ui.Col(10, [
+                    Ui.Dim(rows.Count == 0 ? "No exercises in this workout." : Ui.Many(rows.Count, "exercise")),
+                    .. rows.Select((row, index) => Ui.Col(10, Ui.Rule(), Ui.Row(12,
+                        Ui.Dim((index + 1).ToString()).Wide(24), Ui.Strong(row.Name).Grow(),
+                        row.Sets > 0 ? Ui.Dim(Ui.Many(row.Sets, "set")) : null)))]);
+            }
+            catch (HubError e)
+            {
+                list.Content = Ui.Col(10, Ui.Text(e.Message), Ui.Btn("Try again", () => Hub.Shared.Run(Load)));
+            }
+        }
+        dialog.Loaded += (_, _) => Hub.Shared.Run(Load);
+        Hub.Shared.SessionChanged += dialog.Close;
+        try { dialog.ShowDialog(); }
+        finally { Hub.Shared.SessionChanged -= dialog.Close; }
+    }
+}
+
 sealed class WorkoutsPage : Section
 {
     private readonly Builder builder;
@@ -48,7 +98,8 @@ sealed class WorkoutsPage : Section
     private Border Card(J w)
     {
         string code = w["code"].Text, name = w["name"].Text;
-        return Ui.Card(name, $"{Ui.Many(w["exercises"].Int, "exercise")}, about {w["minutes"].Count} min", Ui.Row(8,
+        var heading = Ui.Col(3, Ui.Heading(name), Ui.Dim($"{Ui.Many(w["exercises"].Int, "exercise")}, about {w["minutes"].Count} min"));
+        return Ui.Card(null, null, WorkoutPreview.Link(code, name, heading), Ui.Row(8,
             Ui.Btn("Edit", () => Edit(() => WorkoutFiles.Edit(code)), Kind.Primary).Name("Edit " + name), Ui.Btn("Plan it", () => Open("calendar")).Tip("Opens the calendar, where you can drag it onto a day."),
             Ui.Menu("More", [
                 ("Keep a copy in the archive", () => Run(async () => { await hub.Api("workouts/archive/from-speediance", "POST", new { code }); hub.Say($"{name} is in the archive."); }), true),

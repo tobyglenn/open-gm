@@ -24,8 +24,8 @@ static class Program
         }
         var app = Start();
         app.DispatcherUnhandledException += (_, e) => { e.Handled = true; Note(e.Exception); Hub.Shared.Say("Something went wrong. Try that again.", true); };
-        app.Exit += (_, _) => Server.Stop();
-        var shell = new Shell(); app.MainWindow = shell; shell.Show();
+        app.Exit += (_, _) => { MachineCare.Stop(); Server.Stop(); };
+        var shell = new Shell(); app.MainWindow = shell; shell.Show(); MachineCare.Start();
         return app.Run();
     }
 

@@ -218,9 +218,22 @@ public final class UtteranceSegmenter {
     public private(set) var noiseFloor = 0.004
     public var speaking: Bool { active }
 
+    /// Called at a short pause, long before a phrase counts as over, so a command that must be quick can be recognised already.
+    public var onPause: (([Float]) -> Void)?
+    private let pause = 16
+    private var taken = false, resumed = false
+    /// True when the phrase returned last began with words that were already acted on.
+    public private(set) var continued = false
+    /// Call when the words up to this pause were acted on. They are not returned again unless more is said. False when speech has gone on.
+    public func take() -> Bool {
+        guard active, quiet >= pause else { return false }
+        taken = true
+        return true
+    }
+
     public init() {}
 
-    public func reset() { pending = []; history = []; current = []; active = false; loud = 0; quiet = 0; frames = 0 }
+    public func reset() { taken = false; resumed = false; continued = false; pending = []; history = []; current = []; active = false; loud = 0; quiet = 0; frames = 0 }
 
     /// Returns every utterance completed by these samples.
     public func push(_ samples: [Float]) -> [[Float]] {
@@ -245,7 +258,7 @@ public final class UtteranceSegmenter {
             history.append(f)
             if history.count > preRoll { history.removeFirst() }
             loud = isLoud ? loud + 1 : 0
-            if loud >= 3 { active = true; current = history.flatMap { $0 }; history = []; quiet = 0; frames = 0; loud = 0; level = rms; voice = 0; rest = 0 }
+            if loud >= 3 { active = true; current = history.flatMap { $0 }; history = []; quiet = 0; frames = 0; loud = 0; level = rms; voice = 0; rest = 0; taken = false; resumed = false }
             return nil
         }
         current += f
@@ -254,11 +267,15 @@ public final class UtteranceSegmenter {
         voice = max(voice * 0.995, level)
         rest = isLoud ? 0 : rest + rms
         quiet = isLoud ? 0 : quiet + 1
+        if isLoud, taken { taken = false; resumed = true }
+        if quiet == pause { onPause?(current) }
         guard quiet >= hangover || frames >= maxFrames else { return nil }
         if frames >= maxFrames { noiseFloor = max(noiseFloor, rms * 0.6) }  // steady noise, not speech
         else { noiseFloor = max(noiseFloor, rest / Double(quiet) * 0.6) }  // what is left when you stop
         let out = current
         active = false; current = []
+        continued = resumed
+        if taken { return nil }
         return out.count >= frame * (hangover + 8) ? out : nil
     }
 }

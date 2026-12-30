@@ -9,6 +9,7 @@
     "cancel_turn_off": { "texts": ["Cancel Turn Off", "Keep On"] },
     "flip_screen": { "texts": ["Flip Screen", "Flip", "Rotate"] },
     "skip_step": { "texts": ["Skip", "Skip Step", "Next Exercise"] },
+    "end_rest": { "texts": ["End Rest", "Skip Rest"] },
     "pause": { "texts": ["Pause"] },
     "resume": { "texts": ["Resume", "Continue"] },
     "next_screen": { "texts": ["Next", "Next Screen"] },

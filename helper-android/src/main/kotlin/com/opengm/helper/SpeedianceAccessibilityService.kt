@@ -26,13 +26,35 @@ class SpeedianceAccessibilityService : AccessibilityService(), MachineUi {
     private lateinit var worker: Handler
     val executor = CommandExecutor({ reader }, this) { HelperState.autoExtraWeight }
     private val pending = AtomicBoolean(false)
-    private val refresh = Runnable { pending.set(false); refreshNow() }
+    private val refresh = Runnable { pending.set(false); refreshNow(); skipRest() }
+    private val lookAgain = Runnable { refreshNow(); skipRest() }
+    val autoRest = AutoSkipRest { android.os.SystemClock.elapsedRealtime() }
     private val readLock = Any()
 
     /** GET /state and window changes must never replay a previous foreground screen. */
     fun refreshNow() = synchronized(readLock) {
         val reading = runCatching { nodes()?.let(::observe) }.getOrNull()
         if (reading == null || instance !== this) HelperState.clearObservation() else HelperState.update(reading)
+    }
+
+    fun autoSkipChanged() { if (::worker.isInitialized) worker.post(lookAgain) }
+
+    /** Ends a rest by itself while Auto Skip Rest is on. Runs only on the screen thread. */
+    private fun skipRest() {
+        if (instance !== this) return
+        if (!HelperState.autoSkipRest || scanning) { autoRest.look(null); return }
+        val nodes = runCatching { nodes() }.getOrNull()
+        val button = nodes?.let(reader::restButton)
+        if (nodes != null && button == null) autoRest.notice(reader.restLikeButtons(nodes))
+        val before = autoRest.skipped to autoRest.stuck
+        val step = autoRest.look(nodes?.let { button != null })
+        if (step == AutoSkipRest.Step.PRESS) {
+            // The guard stops the press if the mode is turned off meanwhile, and keeps this from waking a dark screen.
+            val r = executor.run("end_rest", JSONObject().put("touch", autoRest.tries > 0)) { HelperState.autoSkipRest }
+            if (r.reason != "busy") autoRest.pressed()
+        }
+        if (step != AutoSkipRest.Step.NONE) { worker.removeCallbacks(lookAgain); worker.postDelayed(lookAgain, 700) }
+        if (before != autoRest.skipped to autoRest.stuck) HelperState.notifyListeners()
     }
 
     override fun onServiceConnected() {

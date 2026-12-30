@@ -40,12 +40,21 @@ object HelperState {
     @Volatile var autoExtraWeight = AutoExtraWeightConfig()
         private set
 
+    /** Auto Skip Rest stays as it was left, also after the Gym Monster restarts. */
+    @Volatile var autoSkipRest = false
+        private set
+    fun saveAutoSkipRest(on: Boolean) {
+        prefs().edit().putBoolean("auto_skip_rest", on).apply()
+        autoSkipRest = on
+    }
+
     private fun prefs() = app.getSharedPreferences("opengm_helper", Context.MODE_PRIVATE)
 
     fun init(context: Context) = synchronized(lock) {
         if (::app.isInitialized) return@synchronized
         app = context.applicationContext
         encryptedOnly = prefs().getBoolean("encrypted_only", false)
+        autoSkipRest = prefs().getBoolean("auto_skip_rest", false)
         pairingToken = prefs().getString("pairing_token", null)?.takeIf { it.isNotBlank() } ?: newToken()
         read("notes.json")?.let { fill(notes, it) }
         read("names.json")?.let { fill(names, it) }
@@ -171,6 +180,7 @@ object HelperState {
             .put("power_watts", n(o.powerWatts))
             .put("calories", n(o.calories))
             .put("observed_at_ms", if (observedAt > 0) observedAt else JSONObject.NULL)
+            .put("auto_skip_rest", (SpeedianceAccessibilityService.instance?.autoRest ?: AutoSkipRest { 0 }).toJson(autoSkipRest))
             .put("controller_ready", SpeedianceAccessibilityService.instance != null)
             .put("timestamp_ms", System.currentTimeMillis())
     }

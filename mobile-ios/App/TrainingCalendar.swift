@@ -4,6 +4,7 @@ import SwiftUI
 struct TrainingCalendar: View {
     @ObservedObject var remote: Remote
     @State private var presented = false
+    @State private var workouts = false
 
     var body: some View {
         Button { presented = true } label: {
@@ -23,6 +24,63 @@ struct TrainingCalendar: View {
         }
         .buttonStyle(.plain).accessibilityIdentifier("calendar")
         .sheet(isPresented: $presented) { MonthView(remote: remote).preferredColorScheme(.dark) }
+        Button { workouts = true } label: {
+            GMCard {
+                HStack {
+                    SectionTitle("My workouts", "dumbbell.fill")
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(GMTheme.textMuted).accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("myWorkouts")
+        .sheet(isPresented: $workouts) { SavedWorkouts(remote: remote).preferredColorScheme(.dark) }
+    }
+}
+
+private struct SavedWorkouts: View {
+    @ObservedObject var remote: Remote
+    @Environment(\.dismiss) private var dismiss
+    @State private var items: [TrainingMonth.Item]?
+    @State private var failure = ""
+    @State private var retry = 0
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if remote.settings.demo { Text("Demo Mode · Sample workouts").foregroundStyle(GMTheme.amber) }
+                    if let items {
+                        if items.isEmpty { Text("No saved workouts yet.").foregroundStyle(GMTheme.textMuted) }
+                        ForEach(items) { item in
+                            NavigationLink { WorkoutDetail(remote: remote, item: item) } label: {
+                                GMCard {
+                                    HStack {
+                                        Text(item.title).font(.headline)
+                                        Spacer()
+                                        if item.detailPath != nil {
+                                            Image(systemName: "chevron.right").foregroundStyle(GMTheme.green).accessibilityHidden(true)
+                                        } else { Text("Unavailable").foregroundStyle(GMTheme.textMuted) }
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain).disabled(item.detailPath == nil).accessibilityIdentifier(item.id)
+                        }
+                    } else if !failure.isEmpty {
+                        Text(failure).foregroundStyle(GMTheme.amber)
+                        SmallBtn("Retry", GMTheme.surfaceAlt) { retry += 1 }
+                    } else { ProgressView("Loading workouts…") }
+                }.padding(16).frame(maxWidth: 620)
+            }
+            .background(GMTheme.bg).navigationTitle("My workouts").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("closeWorkouts") } }
+            .task(id: retry) {
+                guard items == nil else { return }
+                failure = ""
+                do { items = try await remote.savedWorkouts() }
+                catch { if !Task.isCancelled { failure = error.localizedDescription } }
+            }
+        }
     }
 }
 
@@ -84,7 +142,7 @@ private struct MonthView: View {
                     } else if let month {
                         if let items = month.days[dayKey], !items.isEmpty {
                             ForEach(items) { item in
-                                if item.sessionID != nil {
+                                if item.detailPath != nil {
                                     NavigationLink { WorkoutDetail(remote: remote, item: item) } label: { row(item, month.unit) }
                                         .buttonStyle(.plain).accessibilityIdentifier("workout-" + item.id)
                                 } else { row(item, month.unit) }
@@ -154,8 +212,8 @@ private struct MonthView: View {
                     }
                 }
                 Spacer()
-                if item.sessionID != nil {
-                    Label("Sets", systemImage: "chevron.right").font(.footnote.bold()).foregroundStyle(GMTheme.green)
+                if item.detailPath != nil {
+                    Label(item.workoutCode == nil ? "Sets" : "Exercises", systemImage: "chevron.right").font(.footnote.bold()).foregroundStyle(GMTheme.green)
                 }
             }
         }
@@ -176,40 +234,44 @@ private struct WorkoutDetail: View {
             VStack(alignment: .leading, spacing: 14) {
                 if remote.settings.demo { Text("Demo Mode · Sample workout").font(.footnote.bold()).foregroundStyle(GMTheme.amber) }
                 Text(item.title).font(.largeTitle.bold())
-                Text(item.date).font(.subheadline).foregroundStyle(GMTheme.textMuted)
+                if !item.date.isEmpty { Text(item.date).font(.subheadline).foregroundStyle(GMTheme.textMuted) }
                 if let data {
                     let exercises = data["exercises"] as? [[String: Any]] ?? []
-                    GMCard {
-                        HStack {
-                            Text("\(number(data["minutes"]) ?? "—") min")
-                            Spacer()
-                            Text("\(number(data["volume"]) ?? "—") \(unit)")
-                            Spacer()
-                            Text("\(number(data["calories"]) ?? "—") kcal")
-                        }.font(.subheadline.bold()).foregroundStyle(GMTheme.green)
-                    }
-                    if exercises.isEmpty { Text("No set details were recorded for this workout.").foregroundStyle(GMTheme.textMuted) }
-                    ForEach(Array(exercises.enumerated()), id: \.offset) { _, exercise in
-                        let sets = exercise["sets"] as? [[String: Any]] ?? []
+                    if item.workoutCode != nil {
+                        savedExercises(exercises)
+                    } else {
                         GMCard {
-                            SectionTitle(exercise["name"] as? String ?? "Exercise", "dumbbell.fill")
-                            ForEach(Array(sets.enumerated()), id: \.offset) { index, entry in
-                                HStack {
-                                    Text("Set \(index + 1)").foregroundStyle(GMTheme.textMuted)
-                                    if let side = entry["side"] as? String, !side.isEmpty { Text(side).foregroundStyle(GMTheme.sky) }
-                                    Spacer()
-                                    if let weight = number(entry["weight"]), weight != "0" { Text("\(weight) \(unit)") }
-                                    if let reps = number(entry["reps"]), reps != "0" { Text("\(reps) reps") }
-                                    if let seconds = number(entry["seconds"]), seconds != "0" { Text("\(seconds) sec") }
-                                }.font(.subheadline.monospacedDigit()).accessibilityElement(children: .combine)
-                                if index < sets.count - 1 { Divider() }
+                            HStack {
+                                Text("\(number(data["minutes"]) ?? "—") min")
+                                Spacer()
+                                Text("\(number(data["volume"]) ?? "—") \(unit)")
+                                Spacer()
+                                Text("\(number(data["calories"]) ?? "—") kcal")
+                            }.font(.subheadline.bold()).foregroundStyle(GMTheme.green)
+                        }
+                        if exercises.isEmpty { Text("No set details were recorded for this workout.").foregroundStyle(GMTheme.textMuted) }
+                        ForEach(Array(exercises.enumerated()), id: \.offset) { _, exercise in
+                            let sets = exercise["sets"] as? [[String: Any]] ?? []
+                            GMCard {
+                                SectionTitle(exercise["name"] as? String ?? "Exercise", "dumbbell.fill")
+                                ForEach(Array(sets.enumerated()), id: \.offset) { index, entry in
+                                    HStack {
+                                        Text("Set \(index + 1)").foregroundStyle(GMTheme.textMuted)
+                                        if let side = entry["side"] as? String, !side.isEmpty { Text(side).foregroundStyle(GMTheme.sky) }
+                                        Spacer()
+                                        if let weight = number(entry["weight"]), weight != "0" { Text("\(weight) \(unit)") }
+                                        if let reps = number(entry["reps"]), reps != "0" { Text("\(reps) reps") }
+                                        if let seconds = number(entry["seconds"]), seconds != "0" { Text("\(seconds) sec") }
+                                    }.font(.subheadline.monospacedDigit()).accessibilityElement(children: .combine)
+                                    if index < sets.count - 1 { Divider() }
+                                }
                             }
                         }
                     }
                 } else if !failure.isEmpty {
                     Text(failure).foregroundStyle(GMTheme.amber)
                     SmallBtn("Retry", GMTheme.surfaceAlt) { retry += 1 }
-                } else { ProgressView("Loading sets…") }
+                } else { ProgressView("Loading exercises…") }
             }.padding(16).frame(maxWidth: 620)
         }
         .background(GMTheme.bg)
@@ -223,6 +285,26 @@ private struct WorkoutDetail: View {
             failure = ""
             do { data = try await remote.workoutDetail(item) }
             catch { if !Task.isCancelled { failure = error.localizedDescription } }
+        }
+    }
+
+    @ViewBuilder private func savedExercises(_ exercises: [[String: Any]]) -> some View {
+        if exercises.isEmpty { Text("No exercises in this workout.").foregroundStyle(GMTheme.textMuted) }
+        else {
+            Text("\(exercises.count) \(exercises.count == 1 ? "exercise" : "exercises")").font(.subheadline.bold()).foregroundStyle(GMTheme.green)
+            GMCard {
+                ForEach(Array(exercises.enumerated()), id: \.offset) { index, exercise in
+                    if index > 0 { Divider() }
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(index + 1).").monospacedDigit().foregroundStyle(GMTheme.green)
+                        Text(exercise["name"] as? String ?? "Exercise").font(.headline)
+                        Spacer()
+                        if let sets = exercise["sets"] as? [[String: Any]], !sets.isEmpty {
+                            Text("\(sets.count) \(sets.count == 1 ? "set" : "sets")").font(.footnote).foregroundStyle(GMTheme.textMuted)
+                        }
+                    }.accessibilityElement(children: .combine).accessibilityIdentifier("exercise-\(index)")
+                }
+            }
         }
     }
 }

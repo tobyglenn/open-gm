@@ -9,6 +9,7 @@ struct ContentView: View {
     @AppStorage("opengm.appearanceMode") private var appearanceRaw: String = AppAppearanceMode.system.rawValue
     @AppStorage("opengm.sidebarHidden") private var railHidden = false
     @State private var compactRail = false
+    @ObservedObject private var stick = StickS3Setup.shared
 
     private var palette: AppBackgroundPalette { AppBackgroundPalette(rawValue: paletteRaw) ?? .original }
     private var appearance: AppAppearanceMode { AppAppearanceMode(rawValue: appearanceRaw) ?? .system }
@@ -54,6 +55,10 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await ctrl.restoreManagerWifiMode() }
         }
+        .task { await stick.watchQuietly() }
+        .onChange(of: StickSummary(setup: stick, ctrl: ctrl), initial: true) { _, now in
+            if now.isSetUp && now.place != .none { stick.remember(now.running) }
+        }
     }
 
     private var rail: some View {
@@ -97,6 +102,11 @@ struct ContentView: View {
             }.buttonStyle(.plain).help(hidden ? "Show sidebar" : "Hide sidebar").accessibilityLabel(hidden ? "Show sidebar" : "Hide sidebar")
             Text(Self.pages.first { $0.id == ctrl.selectedTab }?.title ?? "Overview").gmHeading(17)
             Spacer()
+            if ctrl.stickAvailable && !ctrl.stickPaused && ctrl.selectedTab != "voice" {
+                Button { ctrl.pauseStick(true) } label: {
+                    Label("Pause Stick mic", systemImage: "mic.fill")
+                }.buttonStyle(.gm(.danger))
+            }
             if ctrl.isListeningMic, ctrl.selectedTab != "voice" {
                 Button { ctrl.stopMicListening() } label: {
                     Label("Stop listening", systemImage: "mic.fill")
@@ -104,6 +114,15 @@ struct ContentView: View {
             }
             if ctrl.selectedTab == "hub", ctrl.webServerRunning {
                 Button("Open web version") { HubModel.shared.openWeb("/gm-hub") }.buttonStyle(.gm)
+            }
+            let summary = StickSummary(setup: stick, ctrl: ctrl)
+            if summary.place != .none {
+                Button { ctrl.selectedTab = "overview" } label: {
+                    HStack(spacing: 7) {
+                        Circle().fill(summary.update == nil ? MacTheme.green : MacTheme.amber).frame(width: 8, height: 8)
+                        Text(summary.barText).font(.callout.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Show the Stick’s status")
             }
             Button { ctrl.selectedTab = live ? "voice" : "pairing" } label: {
                 HStack(spacing: 7) {
@@ -188,6 +207,10 @@ struct OverviewView: View {
                     Button("Connect it") { ctrl.selectedTab = "pairing" }.buttonStyle(.gm(.primary))
                 }
             }
+
+            SkipRestCard(ctrl: ctrl)
+
+            StickCard(ctrl: ctrl)
 
             MacCard {
                 VStack(spacing: 0) {
@@ -334,8 +357,8 @@ struct PairingView: View {
                         open: openSection == n, toggle: { withAnimation(.easeInOut(duration: 0.2)) { openSection = openSection == n ? nil : n } }, content: content)
     }
 
-    private func extra<C: View>(_ id: Int, _ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        FoldCard(number: nil, title: title, state: "Optional", done: false, current: false, open: openSection == id,
+    private func extra<C: View>(_ id: Int, _ title: String, state: String = "Optional", @ViewBuilder _ content: () -> C) -> some View {
+        FoldCard(number: nil, title: title, state: state, done: false, current: false, open: openSection == id,
                  toggle: { withAnimation(.easeInOut(duration: 0.2)) { openSection = openSection == id ? nil : id } }, content: content)
     }
 
@@ -445,12 +468,17 @@ struct PairingView: View {
             .onChange(of: ctrl.gymModel) { ctrl.saveSettings() }
             .onChange(of: ctrl.firmwareTrack) { ctrl.saveSettings() }
 
+            StickCard(ctrl: ctrl)
+            .sheet(isPresented: $ctrl.showStickSetup) {
+                StickS3Sheet(ctrl: ctrl) { openSection = 1 }
+            }
+
             section(1, "Open the Gym Monster's settings") {
                 VStack(alignment: .leading, spacing: 8) {
                     stepRow("1", "Log out of Speediance, so the login screen shows. Have your password ready for signing back in.")
                     if ctrl.usesKeyboardRoute {
-                        stepRow("2", "Plug a USB keyboard into the Gym Monster. A wireless one works if it has its own USB dongle.")
-                        stepRow("3", "On the login screen, press **WIN + N**.")
+                        stepRow("2", "Plug a configured StickS3 or a USB keyboard into the Gym Monster. A new Stick needs setting up first, at the top of this page.")
+                        stepRow("3", "On the login screen, in practice mode hold the Stick’s **blue front button** for 1.5 seconds, or press **Windows + N** on a keyboard (**Command + N** on an Apple keyboard).")
                         stepRow("4", "Swipe down and tap the **gear icon**.")
                     } else {
                         stepRow("2", "Tap the **Speediance logo 5 times**.")
@@ -634,114 +662,34 @@ struct PairingView: View {
                 }
             }
 
+            Text("Voice control").gmHeading().padding(.top, 10)
+
+            extra(11, "Ways to talk to your Gym Monster", state: "Automatic") {
+                VoiceWays(ctrl: ctrl) { openSection = 5 }
+            }
+
+            extra(12, "Microphones", state: "Automatic") {
+                MicPicker(ctrl: ctrl)
+                Divider()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Microphones to buy").font(.system(size: 14, weight: .semibold))
+                    Text("You don’t need one. These work on this Mac and on a phone with USB-C.").font(.callout).foregroundStyle(MacTheme.muted)
+                }
+                micProduct("AirPods or other wireless earbuds", "Keeps the microphone close while you listen to music.",
+                           [("AirPods", "https://www.apple.com/airpods-5/")])
+                micProduct("Hollyland Lark M2 or M2S", "A tiny clip-on microphone with a USB-C receiver.",
+                           [("Lark M2S", "https://store.hollyland.com/products/lark-m2s"), ("Lark M2", "https://store.hollyland.com/products/lark-m2")])
+                micProduct("DJI Mic Mini or Mic 2", "A clip-on microphone that connects by USB-C receiver or Bluetooth.",
+                           [("Mic Mini", "https://www.dji.com/mic-mini"), ("Mic 2", "https://www.dji.com/mic-2")])
+                micProduct("BOYA mini or mini 2", "A thumb-sized clip-on microphone with a USB-C receiver.",
+                           [("BOYA mini 2", "https://store.boyamic.com/products/boya-mini"), ("BOYA mini", "https://www.boyamic.com/product/boya-mini")])
+            }
+
             Text("If you need them").gmHeading().padding(.top, 10)
 
             scanCard
 
-            extra(11, "Other ways to connect") {
-                hardwareOptionRow(
-                    badge: "Active Now",
-                    badgeColor: MacTheme.green,
-                    name: "Direct Wi-Fi (No Dongle)",
-                    detail: "Uses home Wi-Fi + Wireless Debugging + Helper APK. Unlocks Smart Overlays, custom exercise notes, Screen Mirror, Audio Passthrough, and Auto Extra Weight with zero extra hardware.",
-                    copyText: "Direct Wi-Fi (No Dongle)",
-                    primaryLabel: nil,
-                    primaryURL: nil,
-                    altLabel: nil,
-                    altURL: nil
-                )
-                hardwareOptionRow(
-                    badge: "Optional",
-                    badgeColor: MacTheme.blue,
-                    name: "M5Stack AtomS3U",
-                    detail: "Compact USB-A dongle with RGB LED (turns blue when ready). Adds offline BLE-to-USB HID control without shared Wi-Fi, lower latency, and ring actions (Skip/Long Press, Double Press). No screen or speaker.",
-                    copyText: "M5Stack AtomS3U",
-                    primaryLabel: "M5Stack Store",
-                    primaryURL: "https://shop.m5stack.com/products/atoms3u",
-                    altLabel: nil,
-                    altURL: nil
-                )
-                hardwareOptionRow(
-                    badge: "Recommended Dongle",
-                    badgeColor: MacTheme.amber,
-                    name: "M5Stack StickS3",
-                    detail: "Same BLE-to-USB bridge benefits as AtomS3U, plus a built-in LCD display and speaker for glanceable status and audio cues. Also helpful on v3.17+ to open the Android quick panel without a keyboard.",
-                    copyText: "M5Stack StickS3",
-                    primaryLabel: "M5Stack Store",
-                    primaryURL: "https://shop.m5stack.com/products/m5sticks3-esp32s3-mini-iot-dev-kit",
-                    altLabel: nil,
-                    altURL: nil
-                )
-            }
-
-            extra(12, "Microphones") {
-                hardwareOptionRow(
-                    badge: "Free",
-                    badgeColor: MacTheme.green,
-                    name: "Built-in Phone Microphone",
-                    detail: "Zero extra gear. Works best when your phone sits on a stand within a few feet of you in a quiet room.",
-                    copyText: "Built-in Phone Microphone",
-                    primaryLabel: nil,
-                    primaryURL: nil,
-                    altLabel: nil,
-                    altURL: nil
-                )
-                hardwareOptionRow(
-                    badge: "Hands-Free",
-                    badgeColor: MacTheme.blue,
-                    name: "Wireless Earbuds / Headphones (e.g. AirPods)",
-                    detail: "Keeps the microphone close to your mouth while letting you listen to music or Gym Monster audio passthrough.",
-                    copyText: "Apple AirPods",
-                    primaryLabel: "Apple Product Page",
-                    primaryURL: "https://www.apple.com/airpods-5/",
-                    altLabel: nil,
-                    altURL: nil
-                )
-                hardwareOptionRow(
-                    badge: "Best Open-Ear",
-                    badgeColor: MacTheme.amber,
-                    name: "Hollyland Lark M2 / Lark M2S (USB-C Wireless Mic)",
-                    detail: "Ultra-light button/clip wireless lav mic (USB-C RX plugs right into Motorola Razr Ultra, iPhone 17 Pro Max, or Mac). Auto-detected by OpenGM on all 3 platforms with live input routing & level check.",
-                    copyText: "Hollyland Lark M2S USB-C wireless microphone",
-                    primaryLabel: "Hollyland Lark M2S",
-                    primaryURL: "https://store.hollyland.com/products/lark-m2s",
-                    altLabel: "Hollyland Lark M2",
-                    altURL: "https://store.hollyland.com/products/lark-m2"
-                )
-                hardwareOptionRow(
-                    badge: "Open-Ear Pro",
-                    badgeColor: MacTheme.blue,
-                    name: "DJI Mic Mini / DJI Mic 2 (USB-C RX or Bluetooth)",
-                    detail: "Compact magnetic clip-on wireless mics. Works via USB-C receiver or direct Bluetooth connection to your phone/Mac (OpenGM routes BT/BLE mic audio automatically).",
-                    copyText: "DJI Mic Mini wireless microphone",
-                    primaryLabel: "DJI Mic Mini",
-                    primaryURL: "https://www.dji.com/mic-mini",
-                    altLabel: "DJI Mic 2",
-                    altURL: "https://www.dji.com/mic-2"
-                )
-                hardwareOptionRow(
-                    badge: "Compact Alt",
-                    badgeColor: MacTheme.amber,
-                    name: "BOYA mini / BOYA mini 2 (USB-C Wireless Lav Mic)",
-                    detail: "Thumb-sized clip-on wireless mic that plugs into your phone's USB-C port (works on both Motorola Razr Ultra and iPhone 17 Pro Max). Ideal if you don't want earbuds in a loud gym.",
-                    copyText: "BOYA mini 2 USB-C wireless microphone",
-                    primaryLabel: "BOYA mini 2 Store",
-                    primaryURL: "https://store.boyamic.com/products/boya-mini",
-                    altLabel: "BOYA mini 1",
-                    altURL: "https://www.boyamic.com/product/boya-mini"
-                )
-                hardwareOptionRow(
-                    badge: "v3.17+ Setup",
-                    badgeColor: MacTheme.muted,
-                    name: "Logitech K120 Wired USB Keyboard",
-                    detail: "Only needed once if you update to Speediance v3.17+ without a dongle — press WIN + N on the login screen to open Android Settings and turn on Wireless Debugging.",
-                    copyText: "Logitech K120 Wired USB Keyboard",
-                    primaryLabel: "Logitech Store",
-                    primaryURL: "https://www.logitech.com/en-us/shop/p/k120-usb-standard-computer",
-                    altLabel: nil,
-                    altURL: nil
-                )
-            }
+            extra(13, "Keyboard for opening settings") { KeyboardHelp() }
         }
         .onAppear { ctrl.startLooking(); openSection = currentStep }
         .onChange(of: currentStep) { withAnimation(.easeInOut(duration: 0.25)) { openSection = currentStep } }
@@ -760,75 +708,17 @@ struct PairingView: View {
         }.padding(.leading, 30)
     }
 
-    private func hardwareOptionRow(
-        badge: String,
-        badgeColor: Color,
-        name: String,
-        detail: String,
-        copyText: String,
-        primaryLabel: String?,
-        primaryURL: String?,
-        altLabel: String?,
-        altURL: String?
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(name)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.primary)
-                    .textSelection(.enabled)
-                StatusPill(label: badge, color: badgeColor)
-                Spacer(minLength: 0)
+    private func micProduct(_ name: String, _ detail: String, _ links: [(String, String)]) -> some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.callout.weight(.semibold))
+                Text(detail).font(.callout).foregroundStyle(MacTheme.muted)
             }
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(MacTheme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-            if let primaryURL {
-                Text(primaryURL)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(MacTheme.blue.opacity(0.9))
-                    .textSelection(.enabled)
-            }
-            if let altURL {
-                Text(altURL)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(MacTheme.muted)
-                    .textSelection(.enabled)
-            }
-            HStack(spacing: 8) {
-                Button("Copy Name") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(copyText, forType: .string)
-                }
-                .buttonStyle(.gm)
-                .controlSize(.small)
-                if let primaryURL {
-                    Button("Copy Link") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(primaryURL, forType: .string)
-                    }
-                    .buttonStyle(.gm)
-                    .controlSize(.small)
-                }
-                if let primaryLabel, let primaryURL {
-                    Button(primaryLabel) { ctrl.openInBrowser(primaryURL) }
-                        .buttonStyle(.gm(.primary))
-                        .controlSize(.small)
-                }
-                if let altLabel, let altURL {
-                    Button(altLabel) { ctrl.openInBrowser(altURL) }
-                        .buttonStyle(.gm)
-                        .controlSize(.small)
-                }
-                Spacer(minLength: 0)
+            Spacer(minLength: 16)
+            ForEach(links, id: \.1) { link in
+                Button(link.0) { ctrl.openInBrowser(link.1) }.buttonStyle(.gm).controlSize(.small)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.cardSurfaceAlt)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
     private func stepRow(_ num: String, _ text: String, highlight: Color = .primary, done: Bool = false) -> some View {
@@ -901,6 +791,10 @@ struct VoiceRemoteView: View {
                 }
             }
 
+            if s.reachable, let reading = s.stick {
+                MacCard { StickStatus(reading: reading, ctrl: ctrl) }
+            }
+
             MacCard(title: "Say or type a command") {
                 Text(ctrl.useMockTarget ? "Practice mode. Commands go only to the pretend Gym Monster." : "Commands can change real resistance. Keep the machine’s own off control within reach.")
                     .font(.callout.weight(.medium)).foregroundStyle(ctrl.useMockTarget ? MacTheme.muted : MacTheme.amber)
@@ -915,7 +809,7 @@ struct VoiceRemoteView: View {
                     TextField("Fred, change 5 to 10 pounds and then turn on", text: $ctrl.commandInput)
                         .gmField().onSubmit { ctrl.parseAndSendUtterance(ctrl.commandInput) }
                     Button("Run") { ctrl.parseAndSendUtterance(ctrl.commandInput) }.buttonStyle(.gm(.primary))
-                    Button { ctrl.toggleMicListening() } label: { Label(ctrl.isListeningMic ? "Stop listening" : "Listen", systemImage: ctrl.isListeningMic ? "stop.fill" : "mic.fill") }
+                    Button { ctrl.toggleMicListening() } label: { Label(ctrl.isListeningMic ? "Stop listening" : (ctrl.stickAvailable ? "Use Mac mic instead" : "Listen"), systemImage: ctrl.isListeningMic ? "stop.fill" : "mic.fill") }
                         .buttonStyle(.gm(ctrl.isListeningMic ? .danger : .plain))
                 }
                 if ctrl.isListeningMic {
@@ -930,12 +824,9 @@ struct VoiceRemoteView: View {
                     FieldBlock(label: "Microphone") {
                         HStack(spacing: 8) {
                             Menu {
-                                Picker("Microphone", selection: $ctrl.selectedInputDeviceID) {
-                                    Text("Mac's choice").tag(UInt32(0))
-                                    ForEach(ctrl.availableInputDevices) { dev in Text(dev.name).tag(dev.id) }
-                                }.pickerStyle(.inline).labelsHidden()
+                                MicOptions(ctrl: ctrl).pickerStyle(.inline).labelsHidden()
                             } label: {
-                                Text("\(ctrl.availableInputDevices.first { $0.id == ctrl.selectedInputDeviceID }?.name ?? "Mac's choice")  \(Image(systemName: "chevron.up.chevron.down"))")
+                                Text("\(ctrl.micName)  \(Image(systemName: "chevron.up.chevron.down"))")
                             }.menuStyle(.button).buttonStyle(.gm).menuIndicator(.hidden).fixedSize()
                             Button { ctrl.refreshInputDevices() } label: { Image(systemName: "arrow.clockwise") }
                                 .buttonStyle(.gm).help("Look for microphones again").accessibilityLabel("Look for microphones again")
@@ -948,6 +839,8 @@ struct VoiceRemoteView: View {
                     SwitchRow("Only listen after the wake word", isOn: $ctrl.wakeWordEnabled).frame(maxWidth: 280).padding(.bottom, 6)
                 }
             }
+
+            SkipRestCard(ctrl: ctrl)
 
             MacCard(title: "Controls") {
                 controlRow("Accessory") {

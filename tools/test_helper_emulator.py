@@ -221,6 +221,41 @@ time.sleep(.5)
 check(any(n["text"] == "pink + purple" for n in call("GET", "/debug/ui-tree")[1]["nodes"]), "bands on screen are pink + purple")
 r = cmd("remove_all_bands"); check(r["ok"], "remove all bands", r)
 
+def rest():
+    return call("GET", "/state")[1]["auto_skip_rest"]
+
+
+def words():
+    return [n["text"] for n in call("GET", "/debug/ui-tree")[1]["nodes"]]
+
+
+# Auto Skip Rest works by itself: from here on nothing is asked of the helper until the page is checked.
+check(call("GET", "/health")[1]["capabilities"]["auto_skip_rest"] and rest()["enabled"] is False, "Auto Skip Rest is off until it is chosen")
+show("rest")
+time.sleep(3)
+check("End Rest" in words(), "a rest is left alone while it is off")
+check(call("PUT", "/auto-skip-rest", {"enabled": "yes"})[0] == 400, "Auto Skip Rest needs true or false")
+r = call("PUT", "/auto-skip-rest", {"enabled": True})[1]; check(r["ok"] and r["config"]["enabled"], "Auto Skip Rest on", r)
+time.sleep(3)
+check("Set started" in words() and rest()["skipped"] == 1, "turning it on ends the rest that is showing", rest())
+for i in (2, 3):
+    show("rest"); time.sleep(2.5)
+    check("Set started" in words() and rest()["skipped"] == i, f"rest {i} ended by itself", rest())
+show("guided"); time.sleep(3)
+check(rest()["skipped"] == 3, "nothing pressed during a set", rest())
+show("rest_stuck"); time.sleep(11)
+check("Presses 2" in words() and rest()["stuck"], "a button that does nothing is pressed twice, then left alone", (words(), rest()))
+shot("rest-stuck")
+show("rest_other"); time.sleep(2.5)
+check("fertig" in rest()["unknown_buttons"] and "Presses 0" in words(), "an unknown rest button is reported, not pressed", rest())
+box = next(n["bounds"] for n in call("GET", "/debug/ui-tree")[1]["nodes"] if n["text"] == "Fertig")
+r = call("POST", "/selectors/teach", {"action": "end_rest", "nx": (box[0] + box[2]) / 2, "ny": (box[1] + box[3]) / 2})[1]
+time.sleep(3)
+check(r["ok"] and "Set started" in words() and not rest()["unknown_buttons"], "a taught End rest works from then on", (r, rest()))
+call("PUT", "/auto-skip-rest", {"enabled": False}); show("rest"); time.sleep(3)
+check("Presses 0" in words(), "off again means no more presses")
+call("DELETE", "/selectors")
+
 # Screen capture, through the real consent flow (auto-allowed above by appops)
 adb("shell", "am", "start", "-n", "com.opengm.helper/.SetupActivity")
 time.sleep(1.5)

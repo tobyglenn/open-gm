@@ -7,11 +7,6 @@ import AVFoundation
 import CoreAudio
 import AudioToolbox
 
-struct AudioInputDevice: Identifiable, Equatable {
-    let id: AudioDeviceID
-    let name: String
-}
-
 struct DiscoveredDevice: Identifiable, Equatable {
     let id: String
     let serviceName: String
@@ -42,6 +37,8 @@ struct MachineStateSnapshot: Equatable {
     var reachable: Bool = false
     var controllerReady: Bool = false
     var touchReady: Bool = true   // older helpers do not say
+    var stick: StickReading?
+    var skipRest: SkipRest?
     var isMock: Bool = false
 }
 
@@ -50,6 +47,7 @@ final class AppController: ObservableObject {
     // Repo & binary paths
     @Published var repoPath: String = ""
     @Published var selectedTab: String = "overview"
+    @Published var showStickSetup = false
 
     // Managed background servers
     @Published var webServerRunning = false
@@ -139,12 +137,59 @@ final class AppController: ObservableObject {
     @Published var lastVoiceResult: String = ""
     @Published var commandWarning = false
     private let commands = MachineCommands()
+    private let stickRelay = StickRelay()
+    @Published private(set) var stickStatus = ""
+    @Published private(set) var stickPaused = false
+    var stickAvailable: Bool { machineState.reachable && machineState.stick?.mic == true && !useMockTarget }
+
+    func openStick(_ request: StickS3Setup.Request? = nil) {
+        if request == .practice, isListeningMic { stopMicListening() }
+        StickS3Setup.shared.request = request
+        selectedTab = "pairing"
+        showStickSetup = true
+    }
+
+    func pauseStick(_ pause: Bool) {
+        stickPaused = pause
+        if !pause { stopMicListening() }
+        syncStick()
+    }
+
+    private func syncStick() {
+        guard stickAvailable, !activeToken.isEmpty, let parser else {
+            if machineState.reachable && machineState.stick == nil { stickPaused = false }
+            stickRelay.stop()
+            stickStatus = ""
+            return
+        }
+        guard !stickPaused else {
+            stickRelay.stop()
+            stickStatus = "Stick microphone paused"
+            return
+        }
+        guard !stickRelay.running else { return }
+        stopMicListening()
+        let link = HelperClient(host: activeHost, port: activePort, token: activeToken, encrypted: true)
+        stickRelay.start(link, status: { [weak self] in self?.stickStatus = $0 }, parse: { [weak self] ears in
+            guard let self, self.stickAvailable else { return StickMatch(text: "Disconnected", actions: []) }
+            return StickMatch.decide(ears, parser: parser, mode: self.machineState.mode,
+                                     unit: self.machineState.unit, band: self.bandKeyword)
+        }, send: { [weak self] origin in
+            guard let self, self.stickRelay.current(origin) else { return }
+            self.commandInput = origin.match.text
+            self.runCommands(origin.match.actions.map(MachineCommands.Step.init), origin: origin)
+        })
+    }
+
     private var targetGeneration = 0
     private var stateReading = 0
     private var micGeneration = 0
     @Published var isListeningMic: Bool = false
     @Published var availableInputDevices: [AudioInputDevice] = []
-    @Published var selectedInputDeviceID: AudioDeviceID = 0 // 0 = System Default
+    @Published private(set) var micChoice = MicChoice.load()
+    @Published private var systemInputID: AudioDeviceID = 0
+    private var capturingMicID: AudioDeviceID = 0
+    private var micPinned = false
     @Published var micLevel: Float = 0
 
     // Smart Overlays & Auto Extra Weight
@@ -212,6 +257,9 @@ final class AppController: ObservableObject {
     }
 
     private func targetChanged() {
+        stickRelay.stop()
+        stickStatus = ""
+        stickPaused = false
         warmHelper?.close()
         warmHelper = nil
         pendingWifiRestore = false
@@ -304,14 +352,10 @@ final class AppController: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.refreshInputDevices()
-                if self.isListeningMic {
-                    self.stopMicListening()
-                    let generation = self.micGeneration
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                    if self.micGeneration == generation { self.beginAudioCapture() }
-                }
+                if self.isListeningMic { self.restartListening() }
             }
         }
+        MicHardware.watch { [weak self] in Task { @MainActor in self?.refreshInputDevices() } }
         startHealthPolling()
         DispatchQueue.main.async { [weak self] in
             self?.startWebManager()
@@ -688,6 +732,7 @@ final class AppController: ObservableObject {
     }
 
     func shutdownAll() {
+        stickRelay.stop()
         commands.cancel()
         warmHelper?.close()
         warmHelper = nil
@@ -783,6 +828,7 @@ final class AppController: ObservableObject {
     @discardableResult func refreshMachineState() async -> Bool {
         stateReading &+= 1
         let reading = stateReading, target = targetGeneration
+        defer { if reading == stateReading && target == targetGeneration { syncStick() } }
         guard let url = helperURL("/state") else { machineState.reachable = false; return false }
         var req = URLRequest(url: url)
         req.timeoutInterval = 1.8
@@ -812,6 +858,8 @@ final class AppController: ObservableObject {
                 reachable: true,
                 controllerReady: obj["controller_ready"] as? Bool ?? false,
                 touchReady: obj["touch_ready"] as? Bool ?? true,
+                stick: useMockTarget ? nil : StickReading(obj["sticks3"]),
+                skipRest: SkipRest(obj["auto_skip_rest"]),
                 isMock: useMockTarget
             )
             return true
@@ -828,7 +876,22 @@ final class AppController: ObservableObject {
                               "turn on", "turn off", "pounds", "kilos"]
 
     /// Each recogniser offers several readings.
-    func heard(_ ears: [[String]]) {
+    /// "turn_on" or "turn_off" when these words are only that.
+    private func quick(_ ears: [[String]]) -> String? {
+        guard case .use(let text) = Hearing.decide(ears, command: does) else { return nil }
+        return parse(text).flatMap { StickMatch.quick($0.actions) }
+    }
+
+    /// `did` was already sent at a pause in the same phrase.
+    func heard(_ ears: [[String]], after did: String? = nil) {
+        if let did {
+            var match = StickMatch(text: "", actions: [])
+            if case .use(let text) = Hearing.decide(ears, command: does) { match = StickMatch(text: text, actions: parse(text)?.actions ?? []) }
+            guard let rest = match.after(did, ears), !rest.actions.isEmpty else { return }
+            commandInput = rest.text
+            runCommands(rest.actions.map(MachineCommands.Step.init))
+            return
+        }
         switch Hearing.decide(ears, command: does) {
         case .use(let text), .nothing(let text?):
             commandInput = text
@@ -841,9 +904,10 @@ final class AppController: ObservableObject {
         }
     }
 
-    private func does(_ text: String) -> String? {
-        parser?.parse(text, mode: voiceMode, wakeWordEnabled: wakeWordEnabled, wakeWord: wakeWord, bandKeyword: bandKeyword, defaultUnit: machineState.unit).does
+    private func parse(_ text: String) -> ParseResult? {
+        parser?.parse(text, mode: voiceMode, wakeWordEnabled: wakeWordEnabled, wakeWord: wakeWord, bandKeyword: bandKeyword, defaultUnit: machineState.unit)
     }
+    private func does(_ text: String) -> String? { parse(text)?.does }
 
     #if DEBUG
     func wouldDo(_ ears: [[String]]) -> String {
@@ -888,7 +952,7 @@ final class AppController: ObservableObject {
         runCommands([.init(action, params)])
     }
 
-    private func runCommands(_ steps: [MachineCommands.Step]) {
+    private func runCommands(_ steps: [MachineCommands.Step], origin: StickOrigin? = nil) {
         let client = helperClient, target = targetGeneration
         guard client.baseURL.scheme == "http", !client.token.isEmpty else {
             lastVoiceResult = "Connect to your Gym Monster first."
@@ -909,13 +973,25 @@ final class AppController: ObservableObject {
                     }
                 }
                 guard stillCurrent() else { throw CancellationError() }
-                let data = try await client.sendCommand(step.action, params: step.params)
+                let data: Data
+                if let origin {
+                    guard stickAvailable, stickRelay.current(origin) else { throw CancellationError() }
+                    stickRelay.report("sent", origin)
+                    data = try await origin.send(step)
+                } else {
+                    data = try await client.sendCommand(step.action, params: step.params)
+                }
                 guard target == targetGeneration else { throw CancellationError() }
                 guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     throw LinkError("No confirmation from the machine. Check its screen.")
                 }
                 return reply
             }, message: { line, warning in
+                if let origin {
+                    guard stickRelay.current(origin) else { return }
+                    stickRelay.report(warning ? "failed" : "done", origin)
+                    stickStatus = "“\(origin.match.text)” · " + line
+                }
                 lastVoiceResult = line
                 commandWarning = warning
                 appendLog(&appLogs, line)
@@ -961,6 +1037,16 @@ final class AppController: ObservableObject {
         await updateHelper("Overlays", request: req)
     }
 
+    func setSkipRest(_ on: Bool) async {
+        guard let url = helperURL("/auto-skip-rest") else { lastVoiceResult = "Connect to your Gym Monster first."; commandWarning = true; return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "PUT"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data("{\"enabled\":\(on)}".utf8)
+        await updateHelper("Auto Skip Rest", request: req)
+        await refreshMachineState()
+    }
+
     func pushAutoExtraWeight() async {
         guard let url = helperURL("/auto-extra-weight") else { lastVoiceResult = "Connect to your Gym Monster first."; commandWarning = true; return }
         var req = URLRequest(url: url)
@@ -985,56 +1071,43 @@ final class AppController: ObservableObject {
     // MARK: - Live Mac Microphone (Speech Framework + CoreAudio Input Selection)
 
     func refreshInputDevices() {
-        var propAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &propAddr, 0, nil, &size) == noErr,
-              size > 0 else {
-            availableInputDevices = []
-            return
+        let found = MicHardware.devices()
+        var choice = micChoice
+        choice.noticed(found, before: availableInputDevices)
+        if found != availableInputDevices { availableInputDevices = found }
+        if choice != micChoice {
+            micChoice = choice
+            choice.save()
         }
-        let count = Int(size) / MemoryLayout<AudioDeviceID>.size
-        var ids = [AudioDeviceID](repeating: 0, count: count)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &propAddr, 0, nil, &size, &ids) == noErr else {
-            availableInputDevices = []
-            return
-        }
-        var found: [AudioInputDevice] = []
-        for id in ids {
-            var streamAddr = AudioObjectPropertyAddress(
-                mSelector: kAudioDevicePropertyStreamConfiguration,
-                mScope: kAudioDevicePropertyScopeInput,
-                mElement: kAudioObjectPropertyElementMain
-            )
-            var sSize: UInt32 = 0
-            if AudioObjectGetPropertyDataSize(id, &streamAddr, 0, nil, &sSize) == noErr, sSize > 0 {
-                let ptr = UnsafeMutableRawPointer.allocate(byteCount: Int(sSize), alignment: MemoryLayout<AudioBufferList>.alignment)
-                defer { ptr.deallocate() }
-                if AudioObjectGetPropertyData(id, &streamAddr, 0, nil, &sSize, ptr) == noErr {
-                    let list = UnsafeMutableAudioBufferListPointer(ptr.assumingMemoryBound(to: AudioBufferList.self))
-                    let channels = list.reduce(0) { $0 + Int($1.mNumberChannels) }
-                    if channels > 0 {
-                        var nameAddr = AudioObjectPropertyAddress(
-                            mSelector: kAudioObjectPropertyName,
-                            mScope: kAudioObjectPropertyScopeGlobal,
-                            mElement: kAudioObjectPropertyElementMain
-                        )
-                        var cfName: Unmanaged<CFString>?
-                        var nSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-                        if AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &nSize, &cfName) == noErr,
-                           let str = cfName?.takeRetainedValue() as String? {
-                            found.append(AudioInputDevice(id: id, name: str))
-                        }
-                    }
-                }
-            }
-        }
-        availableInputDevices = found
-        if selectedInputDeviceID != 0 && !found.contains(where: { $0.id == selectedInputDeviceID }) {
-            selectedInputDeviceID = 0
+        let standard = MicHardware.defaultInput
+        if standard != systemInputID { systemInputID = standard }
+        followMic()
+    }
+
+    /// nil goes back to automatic.
+    func chooseMic(_ device: AudioInputDevice?) {
+        micChoice.choose(device)
+        micChoice.save()
+        followMic()
+    }
+
+    var micName: String {
+        micChoice.active(availableInputDevices)?.name ??
+            availableInputDevices.first { $0.id == systemInputID }?.name ?? "No microphone connected"
+    }
+
+    private var micID: AudioDeviceID { micChoice.active(availableInputDevices)?.id ?? systemInputID }
+
+    private func followMic() {
+        if isListeningMic, capturingMicID != micID { restartListening() }
+    }
+
+    private func restartListening() {
+        stopMicListening()
+        let generation = micGeneration
+        Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if micGeneration == generation { beginAudioCapture() }
         }
     }
 
@@ -1047,6 +1120,7 @@ final class AppController: ObservableObject {
     }
 
     private func startMicListening() {
+        if stickAvailable { pauseStick(true) }
         micGeneration &+= 1
         let generation = micGeneration
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
@@ -1067,6 +1141,7 @@ final class AppController: ObservableObject {
     }
 
     private func beginAudioCapture() {
+        guard !stickRelay.running else { return }
         refreshInputDevices()
         let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
         guard let recognizer, recognizer.isAvailable else {
@@ -1082,9 +1157,14 @@ final class AppController: ObservableObject {
         phrases?.stop()
         let listener = PhraseListener(recognise: PhraseListener.onDevice(recognizer, hints: [wakeWord] + Self.speechHints))
         let generation = micGeneration
-        listener.onPhrase = { [weak self] words in
+        var did = ""
+        listener.onEarly = { [weak self] words in
+            guard let self, self.isListeningMic, self.micGeneration == generation, let command = self.quick(words) else { return nil }
+            return { did = command; self.heard(words) }
+        }
+        listener.onPhrase = { [weak self, weak listener] words in
             guard let self, self.isListeningMic, self.micGeneration == generation else { return }
-            self.heard(words)
+            self.heard(words, after: listener?.continued == true ? did : nil)
         }
         listener.onProblem = { [weak self] text in
             guard let self, self.isListeningMic, self.micGeneration == generation else { return }
@@ -1094,9 +1174,12 @@ final class AppController: ObservableObject {
         phrases = listener
 
         let inputNode = audioEngine.inputNode
-        if selectedInputDeviceID != 0, let unit = inputNode.audioUnit {
-            var devID = selectedInputDeviceID
-            AudioUnitSetProperty(
+        capturingMicID = micID
+        // Leave macOS's own input alone until a different one was needed.
+        if capturingMicID != 0, micPinned || micChoice.active(availableInputDevices) != nil, let unit = inputNode.audioUnit {
+            var devID = capturingMicID
+            micPinned = true
+            let set = AudioUnitSetProperty(
                 unit,
                 kAudioOutputUnitProperty_CurrentDevice,
                 kAudioUnitScope_Global,
@@ -1104,6 +1187,12 @@ final class AppController: ObservableObject {
                 &devID,
                 UInt32(MemoryLayout<AudioDeviceID>.size)
             )
+            guard set == noErr else {
+                phrases = nil
+                lastVoiceResult = "This Mac couldn’t use \(micName). Connect it again or pick another microphone."
+                commandWarning = true
+                return
+            }
         }
         let format = inputNode.outputFormat(forBus: 0)
         // Guard against 0 Hz / 0 ch transient format during USB-C RX hot-plug (Hollyland / DJI / BOYA)
@@ -1128,7 +1217,6 @@ final class AppController: ObservableObject {
         do {
             try audioEngine.start()
             isListeningMic = true
-            let micName = availableInputDevices.first(where: { $0.id == selectedInputDeviceID })?.name ?? "System Default"
             lastVoiceResult = "Listening on \(micName)…"
         } catch {
             stopMicListening()
@@ -1213,8 +1301,43 @@ final class AppController: ObservableObject {
         runningHelperVersion = h["version"] as? String ?? ""
         helperInstalled = true
         return .init(version: runningHelperVersion, accessibility: on["accessibility"] == true, touch: on["touch"] == true,
-                     canOpen: on["remote_care"] == true, page: state["page"] as? String, weightOn: state["weight_on"] as? Bool,
+                     canOpen: on["remote_care"] == true, selfCare: on["self_care"] == true, page: state["page"] as? String, weightOn: state["weight_on"] as? Bool,
                      scanning: scan?["state"] as? String == "running")
+    }
+
+    private func makeCare() -> HelperCare {
+        let host = activeHost, target = targetGeneration
+        return HelperCare(machine: .init(
+            adb: { await self.gymADB($0, timeout: $1) },
+            open: { on in
+                guard target == self.targetGeneration else { return false }
+                return await self.helperRequest("POST", "/debugging", ["enabled": on])?["ok"] as? Bool == true
+            },
+            endpoints: { target == self.targetGeneration ? self.debuggableDevices.filter { $0.host == host }.map(\.endpoint).reversed() : [] },
+            read: { target == self.targetGeneration ? await self.readForCare() : nil }
+        ), apk: helperApkPath, packed: Self.helperVersion, startTouch: Self.startTouch, turnOnScreenControl: Self.turnOnScreenControl)
+    }
+
+    func showStickSetupOnMachine() async -> String {
+        guard !useMockTarget, !activeToken.isEmpty, !isBusyADB else {
+            return "Connect your real Gym Monster in Wi-Fi Pairing and wait for any update to finish."
+        }
+        let target = targetGeneration
+        isBusyADB = true
+        defer {
+            isBusyADB = false
+            if !lookingForPairing { browser.stop() }
+        }
+        guard let current = await readForCare(), target == targetGeneration, current.canOpen,
+              current.page == "home", current.safeToUpdate, !current.scanning,
+              current.version.compare("1.4.5", options: .numeric) != .orderedAscending else {
+            return "Wake the machine and return to Speediance home with resistance off. Wait for Helper 1.4.5 and try again."
+        }
+        if !browser.running { browser.start() }
+        do {
+            try await makeCare().run(.showStickSetup)
+            return "Plug in your Stick. If Android asks, allow Open GM Helper to access it."
+        } catch { return error.localizedDescription }
     }
 
     /// Runs with the polling, whichever tab is open.
@@ -1231,15 +1354,7 @@ final class AppController: ObservableObject {
         if !browser.running { browser.start() }
         careFailed = false
         careStatus = job == .update ? "Updating the helper on your Gym Monster…" : job == .touch ? "Starting touch control again…" : ""
-        let care = HelperCare(machine: .init(
-            adb: { await self.gymADB($0, timeout: $1) },
-            open: { on in
-                guard target == self.targetGeneration else { return false }
-                return await self.helperRequest("POST", "/debugging", ["enabled": on])?["ok"] as? Bool == true
-            },
-            endpoints: { target == self.targetGeneration ? self.debuggableDevices.filter { $0.host == host }.map(\.endpoint).reversed() : [] },
-            read: { target == self.targetGeneration ? await self.readForCare() : nil }
-        ), apk: helperApkPath, packed: Self.helperVersion, startTouch: Self.startTouch, turnOnScreenControl: Self.turnOnScreenControl)
+        let care = makeCare()
         do {
             try await care.run(job)
             careFailures = 0
@@ -1517,10 +1632,11 @@ final class AppController: ObservableObject {
     }
 
     /// Switches screen control on without Android's accessibility page, keeping any other service that is on.
+    /// Android can undo it while it is still noticing a new app, so this looks again and repeats.
     private static let turnOnScreenControl = "s=com.opengm.helper/com.opengm.helper.SpeedianceAccessibilityService; "
-        + "c=$(settings get secure enabled_accessibility_services); "
+        + "for i in 1 2 3 4; do c=$(settings get secure enabled_accessibility_services); "
         + "case \"$c\" in *com.opengm.helper/*) ;; null|'') settings put secure enabled_accessibility_services $s;; *) settings put secure enabled_accessibility_services \"$c:$s\";; esac; "
-        + "settings put secure accessibility_enabled 1"
+        + "settings put secure accessibility_enabled 1; sleep 2; case \"$(settings get secure enabled_accessibility_services)\" in *com.opengm.helper/*) exit 0;; esac; done; exit 1"
     /// Speediance's Android does not let the helper touch the screen, so a small part of the helper runs with this
     /// connection's rights and does it. It ends when the machine restarts; running this again replaces it.
     private static let startTouch = "u=$(pm list packages -U com.opengm.helper | sed -n 's/^package:com.opengm.helper uid://p'); "
@@ -1534,7 +1650,7 @@ final class AppController: ObservableObject {
     }
     private var lastTouchStart = Date.distantPast
 
-    static let helperVersion = Bundle.main.object(forInfoDictionaryKey: "OpenGMHelperVersion") as? String ?? "1.4.3"
+    static let helperVersion = Bundle.main.object(forInfoDictionaryKey: "OpenGMHelperVersion") as? String ?? "1.4.12"
     /// Too old to be updated from here, so it needs Wireless debugging turned on by hand one last time.
     var helperIsOld: Bool {
         helperInstalled && !runningHelperVersion.isEmpty && helperParts["remote_care"] != true

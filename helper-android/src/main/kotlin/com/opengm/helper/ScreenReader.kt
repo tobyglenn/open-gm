@@ -15,6 +15,8 @@ class UiNode(
     val cy get() = (top + bottom) / 2
     val area get() = (right - left) * (bottom - top)
     fun contains(x: Double, y: Double) = x in left..right && y in top..bottom
+    internal val tidyText by lazy(LazyThreadSafetyMode.PUBLICATION) { tidy(text) }
+    internal val tidyDesc by lazy(LazyThreadSafetyMode.PUBLICATION) { tidy(desc) }
 }
 
 /** Where a command should press: an element, or a taught position. */
@@ -46,16 +48,31 @@ data class Observation(
         else copy(weight = set.weight, weightRight = set.weightRight, extraWeight = set.extraWeight, implement = set.implement)
 }
 
+private val SPACES = Regex("\\s+")
+private val COUNTDOWN = Regex("\\d+[:.,\\d]*\\s*(?:(?:s|secs?|seconds?|min)\\b)?|[()›»>→|·]", RegexOption.IGNORE_CASE)
+private val CLOCK = Regex("\\d{1,2}:\\d{2}|\\d{1,3}\\s*s?")
+private val AMOUNT = Regex("\\d+(?:[.,]\\d+)?")
+private val UNIT = Regex("lb|kg", RegexOption.IGNORE_CASE)
+
+/** Lower case with single spaces. Every screen check does this thousands of times and building the pattern anew
+ * each time took the Gym Monster a third of a second, so the pattern is kept and used only when it is needed. */
+internal fun tidy(s: String): String {
+    val t = s.trim()
+    val plain = t.indices.none { t[it].isWhitespace() && (t[it] != ' ' || t[it + 1] == ' ') }
+    return (if (plain) t else t.replace(SPACES, " ")).lowercase()
+}
+
 /** Finds controls and values using selectors.json. No Android types, so it runs in plain JVM tests. */
 class ScreenReader(val selectors: JSONObject) {
     private fun JSONObject?.strings(key: String): List<String> =
         this?.optJSONArray(key)?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty().filter { it.isNotBlank() }
 
-    private fun norm(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
+    private val wanted = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun norm(s: String) = tidy(s)
 
     private fun matches(node: UiNode, label: String): Boolean {
-        val want = norm(label.removeSuffix("*"))
-        return listOf(norm(node.text), norm(node.desc)).any { if (label.endsWith("*")) it.contains(want) else it == want }
+        val want = wanted.getOrPut(label) { norm(label.removeSuffix("*")) }
+        return if (label.endsWith("*")) node.tidyText.contains(want) || node.tidyDesc.contains(want) else node.tidyText == want || node.tidyDesc == want
     }
 
     fun find(key: String, nodes: List<UiNode>): Target? {
@@ -69,9 +86,28 @@ class ScreenReader(val selectors: JSONObject) {
         return Target(null, tap.optDouble(0), tap.optDouble(1))
     }
 
+    /** A button's words without its countdown: "End Rest (0:45)" is "end rest". */
+    private fun plain(line: String) = norm(line.replace(COUNTDOWN, " "))
+
+    /** The button that ends a rest. Its own words must be on screen, and a taught position alone never counts, as nobody is watching when it is pressed. */
+    fun restButton(nodes: List<UiNode>): UiNode? {
+        val want = selectors.optJSONObject("actions")?.optJSONObject("end_rest").strings("texts").map(::plain).filter { it.isNotEmpty() }
+        return nodes.filter { n -> n.area < .25 && n.label.lineSequence().any { plain(it) in want } }
+            .minWithOrNull(compareBy({ !it.clickable }, { it.area }))
+    }
+
+    /** Button names on a page that says it is a rest and has a countdown; empty on any other page. */
+    fun restLikeButtons(nodes: List<UiNode>): List<String> {
+        val rest = nodes.any { n -> n.label.lineSequence().any { plain(it) in setOf("rest", "resting", "rest time", "take a rest", "break") } }
+        val clock = nodes.any { n -> n.label.lineSequence().any { CLOCK.matches(it.trim()) } }
+        return if (!rest || !clock) emptyList() else nodes.filter { it.clickable && it.area < .25 && it.label.isNotBlank() }
+            .map { norm(it.label).take(40) }.distinct().take(8)
+    }
+
     /** Like [find], but only for elements really on screen; taught positions prove nothing about the current state. */
     private fun shows(key: String, nodes: List<UiNode>) = find(key, nodes)?.node != null
 
+    private val patterns = java.util.concurrent.ConcurrentHashMap<String, Regex>()
     private val number = Regex("^(\\d+(?:[.,]\\d+)?)(?:\\s*(lbs?|kg))?$", RegexOption.IGNORE_CASE)
 
     private fun readText(name: String, nodes: List<UiNode>): String? {
@@ -92,7 +128,7 @@ class ScreenReader(val selectors: JSONObject) {
             }
         }
         spec.optString("pattern").takeIf { it.isNotEmpty() }?.let { p ->
-            val re = Regex(p, RegexOption.IGNORE_CASE)
+            val re = patterns.getOrPut(p) { Regex(p, RegexOption.IGNORE_CASE) }
             val hits = nodes.filter { re.matches(it.text.trim()) }
             if (hits.size == 1) return hits[0].text  // two candidates would be a guess
         }
@@ -105,7 +141,7 @@ class ScreenReader(val selectors: JSONObject) {
     }
 
     private fun value(name: String, nodes: List<UiNode>) =
-        readText(name, nodes)?.let { Regex("\\d+(?:[.,]\\d+)?").find(it)?.value?.replace(',', '.')?.toDoubleOrNull() }
+        readText(name, nodes)?.let { AMOUNT.find(it)?.value?.replace(',', '.')?.toDoubleOrNull() }
 
     private fun chosen(prefix: String, options: List<String>, nodes: List<UiNode>) =
         options.filter { find("$prefix$it", nodes)?.node?.selected == true }.singleOrNull()
@@ -121,7 +157,7 @@ class ScreenReader(val selectors: JSONObject) {
             mode = mode,
             weightOn = if (on == off) null else on,
             weight = if (mode == "rowing") null else value("weight", nodes),
-            unit = weightText?.let { Regex("lb|kg", RegexOption.IGNORE_CASE).find(it)?.value?.lowercase() }?.let { if (it == "lb") "lbs" else it }
+            unit = weightText?.let { UNIT.find(it)?.value?.lowercase() }?.let { if (it == "lb") "lbs" else it }
                 ?: nodes.map { norm(it.text) }.filter { it == "lbs" || it == "lb" || it == "kg" }.distinct().singleOrNull()?.let { if (it == "lb") "lbs" else it },
             extraWeight = value("extra_weight", nodes),
             rowingLevel = if (mode == "rowing") value("rowing_level", nodes)?.toInt() else null,
@@ -145,6 +181,11 @@ class ScreenReader(val selectors: JSONObject) {
             val node = hits.firstOrNull { it.text.isNotBlank() } ?: return null
             if (unique(node, nodes)) spec.put("view_ids", JSONArray().put(node.viewId))
             spec.put("region", JSONArray(listOf(node.left - 0.01, node.top - 0.01, node.right + 0.01, node.bottom + 0.01)))
+        } else if (key == "end_rest") {
+            val turns = listOf("turn_on", "turn_off").flatMap { selectors.optJSONObject("actions")?.optJSONObject(it).strings("texts") }.map(::plain)
+            val words = hits.filter { it.area < .25 }.firstNotNullOfOrNull { n -> n.label.lineSequence().map(::plain).firstOrNull { l -> l.any(Char::isLetter) } }
+            if (words == null || words in turns) return null
+            spec.put("texts", JSONArray((spec.strings("texts") + words).distinct()))
         } else {
             hits.firstOrNull { it.viewId.isNotEmpty() && it.area < 0.25 && unique(it, nodes) }?.let { spec.put("view_ids", JSONArray().put(it.viewId)) }
             spec.put("tap", JSONArray(listOf(x, y)))

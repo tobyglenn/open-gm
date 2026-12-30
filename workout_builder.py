@@ -1,6 +1,7 @@
 """Subscription-backed interpretation. Only Manager resolves history and writes workouts."""
 from __future__ import annotations
 
+from collections import defaultdict, deque
 import json
 import math
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 import re
 import secrets
 import signal
+from statistics import median
 import subprocess
 import tempfile
 import threading
@@ -331,6 +333,92 @@ def build(client, store, plan):
     title = f"{pct}% · {label}"[:60].strip()
     return {"name": title, "unit": unit, "exercises": exercises, "warnings": warnings,
             "summary": f"Custom · {pct}% of each recorded set · {when}. Standard mode. Review before saving."}
+
+
+def _set_resistance(record, barbell, side):
+    """Typical load per handle, or both cables together for a bar."""
+    info = record.get("trainingInfoDetail") or {}
+    if isinstance(info, str):
+        info = json.loads(info)
+    left, right = info.get("leftWeights") or [], info.get("rightWeights") or []
+    if barbell:
+        if not left or len(left) != len(right):
+            raise ValueError("Missing paired barbell readings.")
+        values = [float(l) + float(r) for l, r in zip(left, right)]
+    elif side:
+        # A cross-body move may use the opposite cable. Ignore stray pulls on the other handle.
+        active, other = (left, right) if side == 1 else (right, left)
+        values = max((active, other), key=len) or info.get("weights") or []
+    else:
+        # Aggregate weights can contain force spikes during alternating exercises.
+        values = left + right
+    readings = [float(v) for v in values]
+    if not readings or any(not math.isfinite(v) or v <= 0 for v in readings):
+        raise ValueError("Missing or invalid recorded cable resistance.")
+    return median(readings)
+
+
+def preview_deload(client, store, code, training_id, percent, *, mode=None, whole_units=False):
+    """Rebuild a saved circuit in template order, consuming each recorded set once."""
+    if type(percent) is not int or not 1 <= percent <= 100:
+        raise ValueError("Choose a whole percentage from 1 to 100.")
+    if mode is not None and (type(mode) is not int or mode not in (1, 2, 3)):
+        raise ValueError("Choose Standard, Chains or Eccentric mode.")
+    if not isinstance(whole_units, bool):
+        raise ValueError("whole_units must be true or false.")
+    if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", code):
+        raise ValueError("Choose a workout code from list_workouts.")
+    services.need_account(client)
+    session = next((s for s in store.list_sessions() if s["training_id"] == training_id and s["kind"] == 5), None)
+    if not session:
+        raise ValueError("Select a custom session from your synced training history.")
+    template = client.get_workout_detail(code)
+    if not template or template.get("name") != session["title"]:
+        raise ValueError("Choose a session with the same name as the saved workout.")
+    unit = history.unit_of(client)
+    plan = services.portable(template, unit)
+    if not 1 <= len(plan["exercises"]) <= 50:
+        raise ValueError("Choose a saved workout with 1–50 exercises.")
+    # Session summaries merge repeated moves. Raw detail retains skipped slots and cable readings.
+    recorded = defaultdict(deque)
+    for move in client.get_training_detail(training_id, "custom"):
+        for record in move.get("finishedReps") or []:
+            recorded[str(move["actionLibraryGroupId"])].append((move, record))
+    step = 0.5 if unit == "kg" and not whole_units else 1
+    for ex, action in zip(plan["exercises"], template["actionLibraryList"]):
+        name = ex["name"]
+        if ex.get("level") or action.get("isUseDevice") == 0 or not ex["sets"]:
+            raise ValueError(f"{name} needs recorded resistance sets.")
+        bar = action.get("isBarbell") == 1
+        single = action.get("isLeftRight") == 1
+        sides = str(action.get("leftRight") or "").split(",")
+        if single and (len(ex["sets"]) % 2 or sides != ["1", "2"] * (len(ex["sets"]) // 2)):
+            raise ValueError(f"Check paired left and right sets for {name}.")
+        low, high = ((7 if bar else 3.5, 50 if single else 100) if unit == "kg"
+                     else (8 if single else 15, 110 if single else 220))
+        ex["preset_id"] = -1
+        ex.pop("one_side_at_a_time", None)
+        sets = recorded[ex["exercise_id"]]
+        for index, target in enumerate(ex["sets"]):
+            if not sets:
+                raise ValueError(f"Missing sets for {name}. Choose a complete session.")
+            move, record = sets.popleft()
+            side = index % 2 + 1 if single else 0
+            if (int(record.get("leftRight") or 0) != side or (move.get("isBarbell") == 1) != bar
+                    or (move.get("isLeftRight") == 1) != single or int(move.get("completionMethod") or 0) != 1
+                    or target["unit"] != "reps" or record.get("targetCount") != target["reps"]
+                    or (record.get("finishedCount") or 0) < target["reps"]):
+                raise ValueError(f"Incomplete or mismatched sets for {name}. Choose a complete matching session.")
+            base = _set_resistance(record, bar, side)
+            load = math.floor(base * percent / (100 * step)) * step
+            if not low <= load <= high:
+                raise ValueError(f"{name} falls outside the supported weight range at {percent}%.")
+            target.update(weight=load, mode=mode or target["mode"])
+    if any(recorded.values()):
+        raise ValueError("The session has extra sets that do not match this template.")
+    resistance = {None: "Original modes", 1: "Standard", 2: "Chains", 3: "Eccentric"}[mode]
+    return {**plan, "source": template["name"], "date": session["session_date"], "percent": percent,
+            "summary": f"Custom weights. {resistance}. Base loads use {percent}% of each set's median resistance, rounded down to {step} {unit} increments. Extra resistance is set on the machine."}
 
 
 class Drafts:

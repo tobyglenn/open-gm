@@ -382,6 +382,17 @@ final class Remote: ObservableObject {
         }
     }
 
+    func setSkipRest(_ on: Bool) {
+        let route = link!, stamp = sessionID
+        Task {
+            let r = try? await route.request("PUT", "/auto-skip-rest", body: ["enabled": on])
+            guard stamp == sessionID else { return }
+            let ok = r?["ok"] as? Bool == true
+            say(ok ? "Auto Skip Rest is \(on ? "on" : "off")." : "Auto Skip Rest could not be changed. Check the connection.", ok)
+            poll()
+        }
+    }
+
     func send(_ action: String, _ params: [String: Any] = [:]) {
         lastHeard = ""
         submit([(action, params)])
@@ -720,11 +731,19 @@ final class Remote: ObservableObject {
         return try TrainingMonth(data, expected: month)
     }
 
+    func savedWorkouts() async throws -> [TrainingMonth.Item] {
+        let stamp = sessionID
+        let data: [String: Any] = settings.demo ? SampleTraining.workouts : try await manager.request("GET", "api/v1/workouts")
+        guard stamp == sessionID else { throw CancellationError() }
+        try Task.checkCancellation()
+        return try TrainingMonth.savedWorkouts(data)
+    }
+
     func workoutDetail(_ item: TrainingMonth.Item) async throws -> [String: Any] {
         let stamp = sessionID
-        guard let key = item.sessionID else { throw LinkError("This session has no set details.") }
+        guard let path = item.detailPath else { throw LinkError("This workout has no details.") }
         let data = settings.demo ? SampleTraining.session(item) :
-            try await manager.request("GET", "api/v1/history/sessions/\(key)")
+            try await manager.request("GET", path)
         guard stamp == sessionID else { throw CancellationError() }
         try Task.checkCancellation()
         guard data["exercises"] is [[String: Any]] else { throw LinkError("Open Manager did not send set details.") }

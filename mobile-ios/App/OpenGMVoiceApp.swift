@@ -27,7 +27,7 @@ struct OpenGMVoiceApp: App {
     }
 }
 
-enum Sheet: String, Identifiable { case devices, voice, guardian, connection, overlays, typing, mic, help; var id: String { rawValue } }
+enum Sheet: String, Identifiable { case devices, machine, voice, guardian, connection, overlays, typing, mic, help; var id: String { rawValue } }
 
 struct RootView: View {
     @ObservedObject var remote: Remote
@@ -115,7 +115,8 @@ struct RootView: View {
         }
         .onAppear { remote.becameActive() }
         .onChange(of: scenePhase) { if scenePhase == .active { remote.becameActive() } }
-        .onChange(of: remote.sessionID) { mirror = false; sheet = nil; listenRequest = false; confirmDemoChange = false }
+        .onChange(of: remote.sessionID) { mirror = false; if sheet != .machine { sheet = nil };   // setup makes the new pairing itself
+            listenRequest = false; confirmDemoChange = false }
         .onOpenURL { url in
             if url.scheme == "opengm", url.host == "listen", !remote.listening {
                 requestSession = remote.sessionID
@@ -138,6 +139,7 @@ struct RootView: View {
                 Group {
                     switch selection {
                     case .devices: DevicesSheet(remote: remote, discovery: discovery, sheet: $sheet)
+                    case .machine: MachineSetupSheet(remote: remote)
                     case .voice: VoiceSheet(remote: remote)
                     case .guardian: GuardSheet(remote: remote)
                     case .connection: ConnectionSheet(remote: remote)
@@ -269,8 +271,12 @@ private struct Welcome: View {
             VStack(spacing: 14) {
                 GMCard {
                     SectionTitle("Connect your gym", "link")
-                    Text("Install Open GM Helper on the machine using a computer. Then pair over your home Wi-Fi or use the code from the helper.")
+                    Text(PackedHelper.version == nil ? "Install Open GM Helper on the machine using a computer. Then pair over your home Wi-Fi or use the code from the helper." :
+                            "New machine? Set it up from here. If the helper is already on it, connect with its code.")
                         .font(.subheadline).foregroundStyle(GMTheme.textMuted)
+                    if PackedHelper.version != nil {
+                        BigBtn("Set up a Gym Monster", GMTheme.surfaceAlt, icon: "wrench.and.screwdriver") { sheet = .machine }.accessibilityIdentifier("setUpMachine")
+                    }
                     BigBtn("Set up a connection", GMTheme.surfaceAlt, icon: "wifi") { sheet = .devices }
                     Link("Setup guide", destination: URL(string: "https://github.com/tobyglenn/open-gm/blob/main/docs/SETUP_WIFI_PAIRING.md")!)
                         .font(.footnote.bold()).foregroundStyle(GMTheme.sky).frame(minHeight: 38)
@@ -413,6 +419,9 @@ private struct DevicesSheet: View {
                 if remote.pairing.needsSecurePairing { Text("Update Open Manager and pair again to use HTTPS.") }
             }
 
+            if PackedHelper.version != nil {
+                Section { Button("Machine setup and care", systemImage: "wrench.and.screwdriver") { sheet = .machine }.accessibilityIdentifier("machineCare") }
+            }
             if remote.pairing != Pairing() {
                 Section { Button("Forget this pairing", role: .destructive) { forget = true } }
             }
