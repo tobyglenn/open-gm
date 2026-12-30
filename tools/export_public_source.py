@@ -95,7 +95,13 @@ TEXT_EXTENSIONS = set("""
 .cjs .cs .csproj .css .entitlements .html .js .json .kt .manifest .md .mjs .pbxproj .plist
 .ps1 .py .sh .strings .swift .txt .xaml .xcprivacy .xcscheme .xml .yml .yaml
 """.split())
-SPECIAL_FILES = {".gitignore", ".dockerignore", ".env.example", "LICENSE", "Dockerfile",
+# The M5 Stick's own source. Exact paths, so these file types stay blocked elsewhere.
+STICK = "firmware/sticks3/"
+STICK_IMAGE = STICK + "opengm-sticks3.bin"
+SPECIAL_FILES = {*(STICK + name for name in (
+                     "OpenGMStickS3/GMUSB.h", "OpenGMStickS3/OpenGMStickS3.ino", "OpenGMStickS3/Phrases.inc",
+                     "OpenGMStickS3/Speech.h", "OpenGMStickS3/partitions.csv", "tests/voice.cpp")),
+                 ".gitignore", ".dockerignore", ".env.example", "LICENSE", "Dockerfile",
                  "mobile-ios/Signing.xcconfig", "static/.gitkeep"}
 PRIVATE_DIRS = set("""
 .git .aws .ssh .claude .codex .idea .vscode .build .gradle .swiftpm .venv .pytest_cache
@@ -152,7 +158,7 @@ def validate_name(name: str) -> None:
         raise Blocked("Unsafe source path.")
     if any(part.lower() in PRIVATE_DIRS or part.lower().endswith((".app", ".xcarchive")) for part in p.parts[:-1]):
         raise Blocked(f"{name}: private or generated directory")
-    if name in SPECIAL_FILES or name in BINARY_ASSETS:
+    if name in SPECIAL_FILES or name in BINARY_ASSETS or name == STICK_IMAGE:
         return
     if p.suffix.lower() not in TEXT_EXTENSIONS:
         raise Blocked(f"{name}: unreviewed file type")
@@ -167,6 +173,13 @@ def validate_content(name: str, body: bytes) -> None:
         magic = {".ico": b"\x00\x00\x01\x00", ".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff"}
         if not body.startswith(magic[PurePosixPath(name).suffix]):
             raise Blocked(f"{name}: unexpected asset type")
+        return
+    if name == STICK_IMAGE:
+        # Only the build that the Mac installer accepts, and nothing personal inside it.
+        if body[:1] != b"\xe9" or hashlib.sha256(body).hexdigest() not in (ROOT / "macos-app/sticks3_setup.py").read_text("utf-8"):
+            raise Blocked(f"{name}: not the reviewed Stick software")
+        if b"/Users/" in body or b"/home/" in body:
+            raise Blocked(f"{name}: local path")
         return
     try:
         text = body.decode("utf-8-sig")

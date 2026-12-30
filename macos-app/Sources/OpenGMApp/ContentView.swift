@@ -470,7 +470,7 @@ struct PairingView: View {
 
             StickCard(ctrl: ctrl)
             .sheet(isPresented: $ctrl.showStickSetup) {
-                StickS3Sheet(ctrl: ctrl) { openSection = 1 }
+                StickS3Sheet(ctrl: ctrl) { openSection = 1 }.background { QuitsWhileOpen() }
             }
 
             section(1, "Open the Gym Monster's settings") {

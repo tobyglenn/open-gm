@@ -291,7 +291,7 @@ struct WorkoutPreviewLink<Label: View>: View {
         }
         .buttonStyle(.plain).disabled(code.isEmpty)
         .help("View exercises in \(name)").accessibilityLabel("View exercises in \(name)")
-        .sheet(isPresented: $showing) { WorkoutPreview(hub: hub, code: code, name: name) }
+        .sheet(isPresented: $showing) { WorkoutPreview(hub: hub, code: code, name: name).background { QuitsWhileOpen() } }
     }
 }
 

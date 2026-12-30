@@ -45,7 +45,7 @@ struct HubView: View {
                 await hub.attempt { try await hub.refreshAccount() }
                 await hub.watchForSignIn()
             }
-            .sheet(isPresented: $hub.signingIn) { SignInSheet(hub: hub).environment(\.gmPalette, palette).tint(palette.accent) }
+            .sheet(isPresented: $hub.signingIn) { SignInSheet(hub: hub).background { QuitsWhileOpen() }.environment(\.gmPalette, palette).tint(palette.accent) }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 hub.run { try await hub.refreshAccount() }
             }

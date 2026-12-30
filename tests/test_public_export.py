@@ -100,6 +100,16 @@ class ExportTest(unittest.TestCase):
         with self.assertRaises(public.Blocked):
             public.export(files, self.checkout, self.checkout / "dist", None)
 
+    def test_only_the_reviewed_stick_software_is_published(self):
+        image = (ROOT / public.STICK_IMAGE).read_bytes()
+        public.validate_name(public.STICK_IMAGE)
+        public.validate_content(public.STICK_IMAGE, image)
+        with self.assertRaises(public.Blocked):
+            public.validate_content(public.STICK_IMAGE, image + b"x")
+        for name in ("firmware/other.bin", "firmware/sticks3/other.h", "tools/notes.csv"):
+            with self.subTest(name=name), self.assertRaises(public.Blocked):
+                public.validate_name(name)
+
     def test_missing_inputs_are_reported(self):
         with self.assertRaisesRegex(public.Blocked, "Missing release inputs"):
             public.collect(self.checkout, required={"app.py", "absent.py"})

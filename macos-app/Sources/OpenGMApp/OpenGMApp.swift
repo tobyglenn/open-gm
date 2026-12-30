@@ -20,6 +20,19 @@ private final class OpenGMDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) { controller?.shutdownAll() }
 }
 
+/// macOS refuses to quit while a panel is open, without saying why. This lets the app quit anyway;
+/// a running Stick update or an unsaved workout is still protected by applicationShouldTerminate.
+struct QuitsWhileOpen: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.preventsApplicationTerminationWhenModal = false
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
+}
+
 #if DEBUG
 /// Test builds only: OPENGM_PROBE="/dir/a.wav;/dir/b.wav" plays files into the listener in place of the microphone, writes what
 /// each would do to OPENGM_PROBE_OUT, and ends. No helper, no commands and no window.

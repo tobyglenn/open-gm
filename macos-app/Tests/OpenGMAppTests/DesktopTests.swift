@@ -3,6 +3,13 @@ import XCTest
 @testable import OpenGMApp
 
 final class DesktopTests: XCTestCase {
+    @MainActor func testAnOpenPanelDoesNotStopQuitting() {
+        let window = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: true)
+        XCTAssertTrue(window.preventsApplicationTerminationWhenModal)
+        window.contentView?.addSubview(QuitsWhileOpen.Probe())
+        XCTAssertFalse(window.preventsApplicationTerminationWhenModal)
+    }
+
     func testWorkoutPreviewKeepsEveryOccurrence() throws {
         let exercises: [[String: Any]] = (0..<34).map { i in
             ["exercise_id": i % 17, "name": "Move \(i % 17)", "sets": Array(repeating: ["reps": 8], count: i % 4)]
