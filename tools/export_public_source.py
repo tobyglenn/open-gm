@@ -94,7 +94,7 @@ BINARY_ASSETS = {
     "mobile-ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
     "mobile-android/res/drawable-nodpi/ic_launcher_foreground.png",
     *("docs/store/google-play/" + name + ".jpg" for name in (
-        "1-remote", "2-commands", "3-voice-guard", "4-pilates", "5-coach", "6-health", "feature-graphic")),
+        "1-set", "2-voice", "3-rest", "4-pilates", "5-dashboard", "6-session", "7-coach", "8-health", "feature-graphic")),
 }
 TEXT_EXTENSIONS = set("""
 .cjs .cs .csproj .css .entitlements .html .js .json .kt .manifest .md .mjs .pbxproj .plist

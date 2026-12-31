@@ -5,39 +5,52 @@ Draft for Android phones. No submission has been made.
 | Field | Suggested value |
 |---|---|
 | App name | Open GM Voice |
-| Short description | Control your cable gym by voice and review your training with Open Manager. |
+| Short description | Control your Speediance Gym Monster by voice and see all your training. |
 | Category | Health & Fitness |
 | Language | English (U.S.) |
-| Support website | https://github.com/tobyglenn/open-gm/issues |
+| Website | https://tobyonfitnesstech.com/projects/open-gm/ |
+| Contact email | admin@tobyonfitnesstech.com |
 | Privacy policy | https://tobyonfitnesstech.com/projects/open-gm/privacy/ |
 
 ## Full description
 
 ```text
-Use your phone as a remote for a compatible Speediance Gym Monster. Tap Try Demo Mode to explore controls, training history and a sample workout without an account, equipment or health permissions.
+Use your phone as a hands-free remote for a compatible Speediance Gym Monster, and keep your training in one place. Tap Try Demo Mode to explore the controls, training history and a sample workout without an account, equipment or health permissions.
 
-During a set, say “add five pounds” or “turn off.” Browse example commands, choose a wake word, or type what you want to do. See controls for Free Lift, guided workouts, Pilates and rowing. Commands depend on the screen and equipment you’re using.
+VOICE CONTROL
+During a set, say “add five pounds” or “turn off.” Browse example commands, choose a wake word, or type what you want to do. There are controls for Free Lift, guided workouts, Pilates and rowing. Commands depend on the screen and equipment you’re using.
 
-• Hands-free listening uses an on-device English recognizer on Android 12 or later. Install the offline English speech pack if prompted.
-• Start listening in the app. You can stop it in the app or from the Android notification while training.
-• Optional Voice Guard on Android 13 or later learns a voice profile for the microphone you use.
-• Use Wi-Fi or compatible Bluetooth for commands. Screen mirroring and machine audio require Wi-Fi and permission on the machine.
+• Hands-free listening recognizes English on your phone, on Android 12 or later. Install the offline English speech pack if prompted.
+• Listening starts only when you start it, and carries on while another app is open. Stop it in the app or from the notification.
+• Optional Voice Guard on Android 13 or later learns your voice for the microphone you use.
+• Auto Skip Rest can end each rest and move on for you.
+• See and tap the machine’s screen from your phone over Wi-Fi, with permission on the machine.
 
-Wi-Fi to your Gym Monster is encrypted and needs an up-to-date Open GM Helper. You can turn encryption off for machine controls on a network you trust. Notes and workout details stay encrypted.
+YOUR TRAINING
+Sign in with the Speediance account you already have, on this phone or through Open GM on your computer.
 
-With a connected desktop subscription to ChatGPT, Claude or Google Antigravity, you can dictate a workout based on completed sets. Review the request before sharing its text with your provider. Check the weights and confirm before saving a new workout to Speediance.
+• See today’s plan, your calendar, records and every set of a completed workout.
+• Build and edit workouts, and keep extra copies in an archive with no limit.
+• Ask Coach to adjust your plan, and keep notes for each exercise.
+• Log food against daily targets.
 
-Connect your own Open Manager over HTTPS to see progress, review the training calendar and inspect the sets in a completed workout. Coach saves your conversation on your Manager and can update your plan and exercise notes. If you choose Claude, the app asks each time before sharing your message, recent conversation, Coach settings and plan details with Anthropic.
+With Open GM on your computer and your own ChatGPT, Claude or Google Antigravity subscription, you can also dictate a workout. Review the request before it goes to your provider. Check the weights and confirm before the workout is saved to Speediance. If you choose Claude for Coach, the app asks before each message is shared with Anthropic.
 
-On Android 14 or later, choose whether to share records from Health Connect with your Manager. Sync reads the categories you allow from the last 30 days. Workouts, steps, distance and active calories show your activity. Sleep duration, resting heart rate and heart rate variability help estimate readiness. Weight, body fat and VO₂ max show fitness trends. Open GM never writes to Health Connect.
+HEALTH CONNECT
+On Android 14 or later, you can choose to sync records from the last 30 days: workouts, steps, distance, active calories, sleep, resting heart rate, heart rate variability, weight, body fat and VO₂ max. They add to your training history, trends and a readiness estimate. Open GM reads only when you tap Sync, and never writes to Health Connect.
 
-Real control requires Open GM Helper 1.4 or later installed separately on a compatible Gym Monster using a computer. Some software versions need the computer again after a restart. Features can change with machine software updates.
+PRIVACY
+No ads and no tracking. The people who make Open GM receive none of your data. Wi-Fi to your Gym Monster is encrypted. You can turn that off for machine controls on a network you trust. Notes and workout details stay encrypted.
 
-Check resistance at the machine and keep its own off control within reach. Never rely on voice or a network connection alone to release the weight. Voice Guard cannot guarantee who issued a command.
+WHAT YOU NEED
+Controlling a real machine needs the free Open GM Helper on a compatible Gym Monster. This app doesn’t install it. Install it with Open GM for Mac or Windows, from tobyonfitnesstech.com. Features can change when the machine’s software updates.
 
-Open GM is not a medical device and does not diagnose, treat, cure, or prevent any medical condition. Consult a healthcare professional for medical advice, diagnosis or treatment.
+SAFETY
+Check the weight at the machine and keep its own off control within reach. Never rely on voice or a network connection alone to release the weight. Voice Guard cannot guarantee who gave a command.
 
-Open GM is an independent open-source project, unaffiliated with Speediance.
+Open GM is not a medical device and does not diagnose, treat, cure or prevent any medical condition. Ask a healthcare professional for medical advice.
+
+Open GM is an independent open-source project. It is not affiliated with Speediance.
 ```
 
 ## App access and foreground service review
@@ -46,7 +59,7 @@ No account is needed to review the sample screens. Choose **Try Demo Mode**, try
 
 For `FOREGROUND_SERVICE_MICROPHONE`, describe **user-initiated voice commands during a workout**. Users start listening while the app is visible and approve microphone and notification access. The service keeps listening when the screen turns off or another app is visible. Interrupting it would prevent hands-free commands during a set. The ongoing notification includes **Stop**. The app can also stop listening. Field Debug recording is a separate opt-in.
 
-Provide Google a working link to the current microphone demonstration through the approved review channel. The local 39-second video shows consent, permissions, background listening and notification Stop. A file on the build computer cannot serve as the review link.
+Provide Google a working link to the current microphone demonstration through the approved review channel. It shows permission, background listening and notification Stop, with a computer voice in Demo Mode.
 
 ## Health apps declaration
 
@@ -66,5 +79,5 @@ The user starts each sync and can grant a subset. The app requests no Health Con
 ## Owner checklist
 
 - Confirm the Play account, app ID `com.opengm.voice`, unused version code, public support email, audience, ads, age rating and testing requirements. Sign and verify the current Android App Bundle with the account's registered upload key.
-- Use the current eight 1080 × 1920 Demo Mode screenshots from release evidence. The six [older screenshots](google-play) predate the current screens. Check the [icon](play-icon-512.png) and [feature graphic](google-play/feature-graphic.jpg) against the shipping app.
+- The [pictures](google-play) come from 1.0.0 build 16 in Demo Mode on a Motorola Razr, with the phone's status icons covered. Take new ones when a screen changes. The [icon](play-icon-512.png) is current.
 - Resolve the [compliance checklist](COMPLIANCE.md) before answering Data safety. Do not declare zero collection just because a user controls the receiving Manager.
