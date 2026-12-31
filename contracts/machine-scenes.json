@@ -1,0 +1,21 @@
+{
+  "about": "Which layout the phone apps show for what the Gym Monster reports. Both apps are tested against these cases. Every layout has a way to turn the weight off.",
+  "cases": [
+    { "scene": "offline", "state": null },
+    { "scene": "offline", "state": { "controller_ready": false, "page": "lift", "mode": "free_lift", "weight_on": false } },
+    { "scene": "home", "state": { "page": "home", "mode": null, "weight_on": null } },
+    { "scene": "lift", "state": { "page": "lift", "mode": "free_lift", "weight_on": false } },
+    { "scene": "set", "state": { "page": "lift", "mode": "free_lift", "weight_on": true } },
+    { "scene": "set", "state": { "page": "lift", "mode": "free_lift", "weight_on": null } },
+    { "scene": "rest", "state": { "page": "rest", "mode": null, "weight_on": null } },
+    { "scene": "rest", "state": { "page": "rest", "mode": "guided", "weight_on": false } },
+    { "scene": "pilates", "state": { "page": "lift", "mode": "pilates", "weight_on": false } },
+    { "scene": "pilates", "state": { "page": "workout", "mode": "pilates", "weight_on": true } },
+    { "scene": "rowing", "state": { "page": "lift", "mode": "rowing", "weight_on": true } },
+    { "scene": "workout", "state": { "page": null, "mode": "guided", "weight_on": true } },
+    { "scene": "workout", "state": { "page": "workout", "mode": "guided", "weight_on": false } },
+    { "scene": "other", "state": { "page": null, "mode": null, "weight_on": null } },
+    { "scene": "other", "state": { "page": "something_new", "mode": null, "weight_on": true } },
+    { "scene": "other", "state": {} }
+  ]
+}

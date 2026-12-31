@@ -375,16 +375,62 @@ def create_api_v1_blueprint(speediance_client: Any = None, store: GMStore | None
         return jsonify({"connected": bool(speediance_client and speediance_client.credentials.get("token")),
                         "session_revision": getattr(speediance_client, "session_revision", ""), "unit": _unit(), "hosted": accounts.hosted()})
 
+    def _own_phone():
+        """The token of a phone paired over the secure Wi-Fi listener, when it may make changes."""
+        token = getattr(g, "token", None)
+        return token if token and "write" in token["scopes"] and request.is_secure and request.environ.get("opengm.lan") else None
+
+    @bp.route("/account/session", methods=["GET", "POST"])
+    def account_session():
+        """Shares the Speediance sign-in between a computer and the phone paired with it, so signing in on one is enough.
+
+        Never the password, which is not kept. A sign-out on the computer is respected until someone signs in again.
+        """
+        phone = _own_phone()
+        if not _managed() or accounts.hosted() or not (phone or accounts.on_this_computer() and not request.headers.get("Authorization")):
+            return jsonify({"error": "Use a phone paired with this computer."}), 403
+        signed_in = bool(speediance_client.credentials.get("token"))
+        if request.method == "GET":
+            keep = {k: speediance_client.credentials.get(k) for k in ("user_id", "token", "region", "unit")} if signed_in else {}
+            return jsonify({"connected": signed_in, **keep})
+        if signed_in:
+            return jsonify({"error": "Already signed in."}), 409
+        if db.get_setting("signed_out"):
+            return jsonify({"error": "This device was signed out. Sign in again to use it."}), 409
+        if phone and accounts.too_many_attempts("phone-sign-in"):
+            return jsonify({"error": "Too many tries. Wait ten minutes, then sign in again."}), 429
+        account, message = current_app.extensions["opengm_accounts"].share_sign_in(_body(), only=g.account if phone else None)
+        if not account:
+            return jsonify({"error": message}), 400
+        return jsonify({"connected": True})
+
+    @bp.route("/account/logout", methods=["POST"])
+    def account_logout():
+        """Forgets the sign-in on this device only. Another device that shares it stays signed in."""
+        if not _managed() or accounts.hosted() or not accounts.on_this_computer() or request.headers.get("Authorization"):
+            return jsonify({"error": "Sign out on the device running Open Manager."}), 403
+        speediance_client.update_settings(user_id="", token="")
+        db.set_setting("signed_out", True)
+        return account_info()
+
     @bp.route("/account/login", methods=["POST"])
     def account_login():
-        """Signs in to Speediance from the desktop app. The web pages on this computer use the same account."""
-        if not _managed() or accounts.hosted() or not accounts.on_this_computer() or request.headers.get("Authorization"):
+        """Signs in to Speediance from the desktop app, or from a phone paired over the secure Wi-Fi listener.
+
+        The web pages on this computer use the same account. A phone can sign the computer in, not switch its account.
+        """
+        phone = _own_phone()
+        local = accounts.on_this_computer() and not request.headers.get("Authorization")
+        if not _managed() or accounts.hosted() or not (local or phone):
             return jsonify({"error": "Sign in on the computer running Open Manager."}), 403
+        if phone and accounts.too_many_attempts("phone-sign-in"):
+            return jsonify({"error": "Too many tries. Wait ten minutes, then sign in again."}), 429
         data = _body()
         email, password = str(data.get("email") or "").strip(), str(data.get("password") or "")
         if not email or not password:
             return jsonify({"error": "Enter your email and password."}), 400
-        account, message = current_app.extensions["opengm_accounts"].sign_in(email, password, "EU" if data.get("region") == "EU" else "Global")
+        account, message = current_app.extensions["opengm_accounts"].sign_in(email, password, "EU" if data.get("region") == "EU" else "Global",
+                                                                                   only=g.account if phone else None)
         if not account:
             vague = message in {"Login failed", "Verify failed"}
             return jsonify({"error": "Speediance did not accept this sign-in. Check your email, password and region." if vague else message}), 401

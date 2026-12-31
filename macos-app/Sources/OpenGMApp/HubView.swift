@@ -1,6 +1,7 @@
 import Charts
 import SwiftUI
 
+#if os(macOS)
 /// GM Hub: workouts, coach, community, notes, food and access, as a Mac screen.
 struct HubView: View {
     @Environment(\.gmPalette) private var palette
@@ -90,7 +91,31 @@ struct HubView: View {
     }
 }
 
+#endif
+
 // MARK: - Shared pieces
+
+extension View {
+    /// No capitals or corrections while typing an email address on a phone.
+    func emailEntry() -> some View {
+        #if os(iOS)
+        textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
+        #else
+        self
+        #endif
+    }
+}
+
+/// The clipboard on either system.
+enum Clipboard {
+    static var text: String? {
+        #if os(macOS)
+        NSPasteboard.general.string(forType: .string)
+        #else
+        UIPasteboard.general.string
+        #endif
+    }
+}
 
 struct SignInButton: View {
     let hub: HubModel
@@ -100,6 +125,7 @@ struct SignInButton: View {
 }
 
 struct SignInSheet: View {
+    @Environment(\.gmCompact) private var compact
     @Environment(\.gmPalette) private var palette
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var hub: HubModel
@@ -115,15 +141,16 @@ struct SignInSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Sign in to Speediance").gmHeading(18)
             Empty("Use the email and password for your Speediance app.")
-            FieldBlock(label: "Email") { TextField("Email", text: $email, prompt: Text(verbatim: "you@example.com")).textContentType(.username).gmField().focused($focus, equals: "email") }
-            FieldBlock(label: "Password") { SecureField("Password", text: $password).textContentType(.password).gmField().focused($focus, equals: "password") }
+            FieldBlock(label: "Email") { TextField("Email", text: $email, prompt: Text(verbatim: "you@example.com")).textContentType(.username).emailEntry().gmField().focused($focus, equals: "email").accessibilityLabel("Email") }
+            FieldBlock(label: "Password") { SecureField("Password", text: $password).textContentType(.password).gmField().focused($focus, equals: "password").accessibilityLabel("Password") }
             FieldBlock(label: "Account region") {
                 Choice(label: "Account region", selection: $region, options: [("Global", "Global (including US and Asia)"), ("EU", "Europe")])
             }
             if !problem.isEmpty {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(MacTheme.amber).fixedSize(horizontal: false, vertical: true)
             }
-            Empty("Your password goes to Speediance and is not saved. The web version uses the same sign-in.")
+            Empty(compact ? "This goes to Speediance over an encrypted connection. Open GM doesn’t save your password."
+                    : "Your password goes to Speediance and is not saved. The web version uses the same sign-in.")
             HStack(spacing: 10) {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
@@ -131,7 +158,7 @@ struct SignInSheet: View {
                 Button(busy ? "Signing in…" : "Sign in", action: signIn).buttonStyle(.gm(.primary)).keyboardShortcut(.defaultAction).disabled(!ready)
             }
         }
-        .disabled(busy).padding(24).frame(width: 400).background(palette.cardSurface).interactiveDismissDisabled(busy)
+        .disabled(busy).padding(24).columnWidth(400).frame(maxHeight: compact ? .infinity : nil, alignment: .top).background(palette.cardSurface).interactiveDismissDisabled(busy)
         .onAppear { focus = email.isEmpty ? "email" : "password" }
     }
 
@@ -157,22 +184,23 @@ struct Empty: View {
 
 /// One entry in a list, with its actions on the right.
 struct Entry<Actions: View>: View {
+    @Environment(\.gmCompact) private var compact
     @Environment(\.gmPalette) private var palette
     let title: String
     var detail = ""
     var more = ""
     @ViewBuilder let actions: Actions
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        Columns(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.callout.weight(.semibold)).foregroundStyle(.primary)
                 if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(MacTheme.muted) }
                 if !more.isEmpty { Text(more).font(.callout).foregroundStyle(.primary) }
             }.fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            Spacer(minLength: 0)
+            if !compact { Spacer(minLength: 0) }
             HStack(spacing: 6) { actions }.controlSize(.small).fixedSize()
         }
-        .padding(12).background(palette.cardSurfaceAlt.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+        .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(palette.cardSurfaceAlt.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -229,7 +257,7 @@ struct ExerciseField: View {
 
 // MARK: - Today
 
-private struct TodaySection: View {
+struct TodaySection: View {
     @Environment(\.gmPalette) private var palette
     @ObservedObject var hub: HubModel
     let open: (String) -> Void
@@ -258,12 +286,12 @@ private struct TodaySection: View {
             if hub.syncing { Empty(hub.syncNote.isEmpty ? "Checking for new sessions…" : hub.syncNote) }
             if hub.loaded("account"), !hub.connected {
                 MacCard {
-                    HStack(spacing: 12) {
+                    Columns(spacing: 12, align: .center) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Bring in your Speediance workouts").gmHeading(16)
                             Empty("Sign in with your Speediance account. You can also log activities and measurements here without signing in.")
                         }
-                        Spacer()
+                        Spacer(minLength: 0)
                         SignInButton(hub: hub)
                     }
                 }
@@ -280,9 +308,9 @@ private struct TodaySection: View {
                     if ready["label"].exists { Text(ready["label"].text).font(.callout.weight(.semibold)) }
                     Empty(ready["reasons"].texts.joined(separator: "\n")).lineSpacing(3)
                     Empty("A rule of thumb from sleep, heart signals and recent training. Not medical advice.")
-                }.frame(maxWidth: 340)
+                }.columnWidth(max: 340)
                 MacCard(title: "Last 7 days") {
-                    HStack(alignment: .top) {
+                    FigureRow {
                         figure("Sessions", s["sessions_this_week"].count)
                         figure("Minutes", s["duration_min_this_week"].count)
                         figure("Volume (\(unit.isEmpty ? "kg" : unit))", s["volume_this_week"].count)
@@ -398,7 +426,7 @@ func decimal(_ s: String) -> Double {
 
 // MARK: - Coach
 
-private struct CoachSection: View {
+struct CoachSection: View {
     @Environment(\.gmPalette) private var palette
     @ObservedObject var hub: HubModel
     @State private var message = ""
@@ -443,12 +471,14 @@ private struct CoachSection: View {
     var body: some View {
         let c = hub["coach"], chat = hub["coach/chat"]["messages"].list
         Page {
-            HStack(alignment: .top, spacing: 16) {
+            Columns {
                 MacCard(title: "Coach") {
+                    #if os(macOS)
                     Button("Connect AI for voice workouts") {
                         if let url = URL(string: HubModel.web + "/gm-hub#voice-builder") { NSWorkspace.shared.open(url) }
                     }.buttonStyle(.gm).disabled(HubModel.web.isEmpty)
                     Empty("Choose a provider in Open Manager on this Mac to build workouts by voice on your phone.")
+                    #endif
                     ScrollViewReader { reader in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 10) {
@@ -469,7 +499,7 @@ private struct CoachSection: View {
                         TextField("I slept badly, make tomorrow lighter", text: $message).gmField().onSubmit { tell(message) }
                         Button("Send") { tell(message) }.buttonStyle(.gm(.primary)).disabled(message.isEmpty || !waiting.isEmpty)
                     }
-                    Empty("Send uses the built-in coach on this Mac.")
+                    Empty("Send uses the coach built into Open GM.")
                     if c["claude"]["available"].bool && c["claude"]["on"].bool && c["claude"]["requires_consent"].bool {
                         Button("Send this message to Claude…") {
                             let text = message
@@ -482,7 +512,7 @@ private struct CoachSection: View {
                     if !chat.isEmpty {
                         Button("Clear chat") { hub.ask("Clear the whole chat?", "Clear") { _ = try await hub.api("coach/chat", "DELETE"); await reload() } }.buttonStyle(.gm).controlSize(.small)
                     }
-                }.frame(maxWidth: 420)
+                }.columnWidth(max: 420)
 
                 VStack(spacing: 16) {
                     plan(c)
@@ -571,7 +601,7 @@ private struct PlanDay: View {
 
 // MARK: - Community
 
-private struct CommunitySection: View {
+struct CommunitySection: View {
     @ObservedObject var hub: HubModel
     @State private var search = ""
     @State private var kind = ""
@@ -595,14 +625,15 @@ private struct CommunitySection: View {
     var body: some View {
         let items = hub[list]["items"].list
         Page {
-            HStack(spacing: 10) {
-                TextField("Search workouts and exercises", text: $search).gmField().frame(maxWidth: 320)
-                GMSegment(selection: $kind, options: [("", "All"), ("workout", "Workouts"), ("exercise", "Exercises")]).frame(width: 270)
-                GMSegment(selection: $sort, options: [("new", "Newest"), ("popular", "Most copied"), ("mine", "Mine")]).frame(width: 330)
+            Columns(spacing: 10, align: .center) {
+                TextField("Search workouts and exercises", text: $search).gmField().columnWidth(max: 320)
+                GMSegment(selection: $kind, options: [("", "All"), ("workout", "Workouts"), ("exercise", "Exercises")]).columnWidth(270)
+                GMSegment(selection: $sort, options: [("new", "Newest"), ("popular", "Most copied"), ("mine", "Mine")]).columnWidth(330)
             }
             if hub.loaded(list), items.isEmpty { MacCard { Empty(search.isEmpty ? "Nothing here yet. Be the first to share a workout." : "Nothing matches “\(search)”.") } }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16, alignment: .top)], spacing: 16) { ForEach(items, id: \.["id"].int) { item($0) } }
-            MacCard(title: "Share something", subtitle: "Everyone who uses this Open Manager can see and copy it. Your account name and email are never shown.") {
+            MacCard(title: "Share something", subtitle: hub.onPhone ? "This device is its own Hub, so only you see what you put here. Connect to a computer or a shared Open Manager to share with others."
+                    : "Everyone who uses this Open Manager can see and copy it. Your account name and email are never shown.") {
                 if shareable.isEmpty { Empty("You have nothing to share yet. Make a workout, or save one of your own exercises, first.") } else {
                     Choice(label: "Pick a workout or exercise", selection: $what, options: shareable)
                     TextField("Title", text: $title).gmField()
@@ -673,7 +704,7 @@ private struct CommunitySection: View {
 
 // MARK: - Notes and my own exercises
 
-private struct ExercisesSection: View {
+struct ExercisesSection: View {
     @ObservedObject var hub: HubModel
     @State private var noteName = ""
     @State private var note = ""
@@ -753,15 +784,15 @@ private struct ExercisesSection: View {
 
 // MARK: - Archive
 
-private struct ArchiveSection: View {
+struct ArchiveSection: View {
     @ObservedObject var hub: HubModel
     private func reload() async { await hub.attempt { try await hub.load("workouts/archive") } }
 
     var body: some View {
         let all = hub["workouts/archive"]["workouts"].list
         Page {
-            MacCard(title: "Archive", subtitle: "Speediance keeps 50 workouts. The archive has no limit. Add one from the dashboard on the web, and bring it back here.") {
-                if all.isEmpty { Empty("The archive is empty."); Button("Open the dashboard on the web") { hub.openWeb("/") }.buttonStyle(.gm) }
+            MacCard(title: "Archive", subtitle: "Speediance keeps 50 workouts. The archive has no limit. Keep a copy with More on the Workouts page, and bring it back here.") {
+                if all.isEmpty { Empty("The archive is empty.") }
                 ForEach(all, id: \.["id"].int) { w in
                     let id = w["id"].int
                     Entry(title: w["name"].text, detail: w["exercises"].list.map { e in e["name"].exists ? e["name"].text : e["title"].exists ? e["title"].text : "#" + e["groupId"].text }.joined(separator: ", ")) {
@@ -776,7 +807,7 @@ private struct ArchiveSection: View {
 
 // MARK: - Food
 
-private struct FoodSection: View {
+struct FoodSection: View {
     @Environment(\.gmPalette) private var palette
     @ObservedObject var hub: HubModel
     @State private var text = ""
@@ -799,7 +830,7 @@ private struct FoodSection: View {
         let r = hub[path], t = r["totals"], g = r["targets"]
         Page {
             MacCard(title: "Food today") {
-                HStack(spacing: 28) {
+                FigureRow(spacing: 28) {
                     goal("Calories", t["calories"], g["calories"], "")
                     goal("Protein", t["protein_g"], g["protein_g"], " g")
                     goal("Carbs", t["carbs_g"], g["carbs_g"], " g")
@@ -831,13 +862,60 @@ private struct FoodSection: View {
 
 // MARK: - Gym Monster
 
-private struct MachineSection: View {
+/// Files to keep or open elsewhere. A phone hands them to its share sheet.
+struct ExportsCard: View {
     @ObservedObject var hub: HubModel
-    @ObservedObject var ctrl: AppController
+    private static let exports = [("exports/sets.csv", "Every set", "sets.csv"), ("exports/history.csv", "Sessions", "history.csv"), ("exports/workouts.csv", "Archive", "workouts.csv"), ("exports/nutrition.csv", "Food", "nutrition.csv"),
+                                  ("exports/garmin.tcx", "Garmin", "garmin.tcx"), ("exports/home-assistant", "Home Assistant", "home-assistant.json"), ("calendar.ics", "Calendar", "calendar.ics"), ("openapi.json", "API description", "openapi.json")]
+
+    var body: some View {
+        MacCard(title: "Take your data with you") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(Self.exports, id: \.0) { path, name, file in Button { hub.export(path, as: file) } label: { Text(name).frame(maxWidth: .infinity) }.buttonStyle(.gm).help("Saves \(file)") }
+            }
+        }
+    }
+}
+
+/// Shows how a sentence is understood, without sending it.
+struct VoiceCheckCard: View {
+    @ObservedObject var hub: HubModel
     @State private var sentence = ""
     @State private var mode = "free_lift"
     @State private var wake = false
     @State private var understood: J?
+
+    var body: some View {
+        MacCard(title: "Check a voice command", subtitle: "Shows how a sentence is understood. Nothing is sent to the machine.") {
+            Columns(spacing: 12, align: .center) {
+                GMSegment(selection: $mode, options: [("free_lift", "Free Lift"), ("guided", "Guided"), ("pilates", "Pilates"), ("rowing", "Rowing")]).columnWidth(max: 380)
+                SwitchRow("Needs “Fred” first", isOn: $wake).columnWidth(max: 200)
+            }
+            HStack(spacing: 8) {
+                TextField("Change 5 to 10 pounds and then turn on", text: $sentence).gmField().onSubmit(parse)
+                Button("Check", action: parse).buttonStyle(.gm(.primary)).disabled(sentence.isEmpty)
+            }
+            if let u = understood {
+                let list = u["actions"].exists ? u["actions"].list : u["commands"].list
+                if list.isEmpty { Text(u["reason"].text == "too_many_actions" ? "That is too many commands in one sentence." : wake && !sentence.localizedCaseInsensitiveContains("fred") ? "Say “Fred” first." : "Not understood. The Gym Monster would do nothing.").font(.callout).foregroundStyle(MacTheme.amber) }
+                ForEach(Array(list.enumerated()), id: \.offset) { i, a in
+                    let extra = a["params"].dict.filter { $0.value.exists && !$0.value.text.isEmpty }.sorted { $0.key < $1.key }.map { "\($0.key.replacingOccurrences(of: "_", with: " ")) \($0.value.text)" }.joined(separator: ", ")
+                    Text("\(i + 1). \(a["action"].text.replacingOccurrences(of: "_", with: " "))" + (extra.isEmpty ? "" : " (\(extra))")).font(.callout)
+                }
+            }
+        }
+    }
+
+    private func parse() {
+        guard !sentence.isEmpty else { return }
+        hub.run { understood = try await hub.api("voice/parse", "POST", ["utterance": sentence, "mode": mode, "wake_word_enabled": wake]) }
+    }
+}
+
+#if os(macOS)
+private struct MachineSection: View {
+    @ObservedObject var hub: HubModel
+    @ObservedObject var ctrl: AppController
 
     private static let overlays = [("stats_bar", "Stats bar"), ("exercise_card", "Current exercise card"), ("progress_panel", "Progress panel with weight and volume trends"), ("custom_note_banner", "Your notes")]
 
@@ -857,30 +935,8 @@ private struct MachineSection: View {
                     }
                 }
             }
-            MacCard(title: "Check a voice command", subtitle: "Shows how a sentence is understood. Nothing is sent to the machine.") {
-                HStack(spacing: 12) {
-                    GMSegment(selection: $mode, options: [("free_lift", "Free Lift"), ("guided", "Guided"), ("pilates", "Pilates"), ("rowing", "Rowing")]).frame(maxWidth: 380)
-                    SwitchRow("Needs “Fred” first", isOn: $wake).frame(maxWidth: 200)
-                }
-                HStack(spacing: 8) {
-                    TextField("Change 5 to 10 pounds and then turn on", text: $sentence).gmField().onSubmit(parse)
-                    Button("Check", action: parse).buttonStyle(.gm(.primary)).disabled(sentence.isEmpty)
-                }
-                if let u = understood {
-                    let list = u["actions"].exists ? u["actions"].list : u["commands"].list
-                    if list.isEmpty { Text(u["reason"].text == "too_many_actions" ? "That is too many commands in one sentence." : wake && !sentence.localizedCaseInsensitiveContains("fred") ? "Say “Fred” first." : "Not understood. The Gym Monster would do nothing.").font(.callout).foregroundStyle(MacTheme.amber) }
-                    ForEach(Array(list.enumerated()), id: \.offset) { i, a in
-                        let extra = a["params"].dict.filter { $0.value.exists && !$0.value.text.isEmpty }.sorted { $0.key < $1.key }.map { "\($0.key.replacingOccurrences(of: "_", with: " ")) \($0.value.text)" }.joined(separator: ", ")
-                        Text("\(i + 1). \(a["action"].text.replacingOccurrences(of: "_", with: " "))" + (extra.isEmpty ? "" : " (\(extra))")).font(.callout)
-                    }
-                }
-            }
+            VoiceCheckCard(hub: hub)
         }.task(id: ctrl.hubConnected) { if ctrl.hubConnected { await reload() } }
-    }
-
-    private func parse() {
-        guard !sentence.isEmpty else { return }
-        hub.run { understood = try await hub.api("voice/parse", "POST", ["utterance": sentence, "mode": mode, "wake_word_enabled": wake]) }
     }
 }
 
@@ -896,8 +952,6 @@ private struct AccessSection: View {
 
     private static let kinds = [("calendar", "Calendar feed, for Apple or Google Calendar"), ("full", "Script: read and change"), ("read", "Script: read only"),
                                 ("link", "AI assistant by private address: read and change"), ("link_read", "AI assistant by private address: read only")]
-    private static let exports = [("exports/sets.csv", "Every set", "sets.csv"), ("exports/history.csv", "Sessions", "history.csv"), ("exports/workouts.csv", "Archive", "workouts.csv"), ("exports/nutrition.csv", "Food", "nutrition.csv"),
-                                  ("exports/garmin.tcx", "Garmin", "garmin.tcx"), ("exports/home-assistant", "Home Assistant", "home-assistant.json"), ("calendar.ics", "Calendar", "calendar.ics"), ("openapi.json", "API description", "openapi.json")]
 
     private func reload() async { await hub.attempt { try await hub.load("tokens", "coach") } }
     private func copy(_ s: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string); hub.say("Copied.") }
@@ -949,11 +1003,7 @@ private struct AccessSection: View {
                     if let url = URL(string: HubModel.web + "/gm-hub#access") { NSWorkspace.shared.open(url) }
                 }.buttonStyle(.gm)
             }
-            MacCard(title: "Take your data with you") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], alignment: .leading, spacing: 8) {
-                    ForEach(Self.exports, id: \.0) { path, name, file in Button { hub.export(path, as: file) } label: { Text(name).frame(maxWidth: .infinity) }.buttonStyle(.gm).help("Saves \(file)") }
-                }
-            }
+            ExportsCard(hub: hub)
             CardRow {
                 MacCard(title: "Connect Claude or ChatGPT") {
                     Text("Claude Desktop can start Open GM's own server on this Mac. Copy the setup text on the Overview page; it needs no token.").font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -980,3 +1030,4 @@ private struct AccessSection: View {
         }.task { await reload() }
     }
 }
+#endif

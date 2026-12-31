@@ -288,8 +288,17 @@ final class AppController: ObservableObject {
     private static let packed = Bundle.main.resourceURL?.path ?? ""
     var hasProject: Bool { !repoPath.isEmpty }
     private var projectPython: String? {
-        let p = "\(repoPath)/.venv/bin/python"
-        return hasProject && FileManager.default.isExecutableFile(atPath: p) ? p : nil
+        hasProject && Self.complete("\(repoPath)/.venv") ? "\(repoPath)/.venv/bin/python" : nil
+    }
+    /// Without every package the Hub still opens, but phones can't reach it. The copy inside the app has them all.
+    nonisolated static func complete(_ venv: String) -> Bool {
+        let files = FileManager.default
+        guard files.isExecutableFile(atPath: venv + "/bin/python") else { return false }
+        return (try? files.contentsOfDirectory(atPath: venv + "/lib"))?.contains { version in
+            version.hasPrefix("python") && ["flask", "requests", "cryptography"].allSatisfy {
+                files.fileExists(atPath: "\(venv)/lib/\(version)/site-packages/\($0)/__init__.py")
+            }
+        } ?? false
     }
     var managerPath: String { projectPython != nil || !FileManager.default.fileExists(atPath: "\(Self.packed)/OpenManager/app.py") ? repoPath : "\(Self.packed)/OpenManager" }
     var pythonBin: String {

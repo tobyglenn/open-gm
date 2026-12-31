@@ -37,7 +37,6 @@ class Remote private constructor(private val app: Context) {
 
     // Settings
     var mode by Setting("mode", "free_lift") { demo.setMode(it) }
-    var followMachine by Flag("follow_machine", true)
     var wakeRequired by Flag("wake_required", false)
     var wakeWord by Setting("wake_word", "fred") { updateHints() }
     var ringMode by Flag("ring_mode", false)
@@ -130,6 +129,7 @@ class Remote private constructor(private val app: Context) {
         feedback = ""
         passedOn = ""
         passedAt = 0L
+        away = false
         link = router(next)
         changed()
         poll()
@@ -170,7 +170,58 @@ class Remote private constructor(private val app: Context) {
     }
 
     val isSetUp: Boolean get() = demoMode || target.hasHelper
-    fun managerBase(): String? = if (demoMode || !target.hasManager) null else target.managerUrl
+    fun managerBase(): String? = if (demoMode || away || !target.hasManager) null else target.managerUrl
+
+    /** The paired computer can't be reached, so this phone's own Hub stands in until the app closes or the pairing changes. */
+    @Volatile var away = false
+        set(on) { field = on; changed() }
+    /** True when the Hub inside this app answers, because there is no computer to ask. */
+    val onPhone: Boolean get() = !demoMode && managerBase() == null && PhoneHub.available(app)
+    val hasHub: Boolean get() = managerBase() != null || onPhone
+    @Volatile private var hubMachine: Pairing? = null
+
+    /** One request to the Hub inside this app. Never on the main thread. */
+    fun askPhone(method: String, path: String, body: JSONObject? = null, revision: String = ""): Pair<Int, String> {
+        val machine = target
+        if (machine.hasHelper && hubMachine !== machine) {   // so its notes reach the Gym Monster this phone is paired with
+            PhoneHub.send(app, "PUT", "/api/v1/helper/config", JSONObject().put("host", machine.helperHost).put("port", machine.helperPort)
+                .put("token", machine.helperToken).put("encrypted", machine.helperEncrypted), "")
+            hubMachine = machine
+        }
+        return PhoneHub.send(app, method, path, body, revision)
+    }
+
+    /** One JSON request to the Hub in use: the paired computer's, or this phone's own. Never on the main thread. */
+    fun askHub(method: String, path: String, body: JSONObject? = null, current: () -> Boolean = { true }): JSONObject {
+        val base = managerBase(); val to = target
+        if (base != null) return managerCall(method, base + path, body, to.managerToken, to.managerPin, current)
+        if (!onPhone) throw java.io.IOException("Connect to Open GM on a Mac or PC first.")
+        checkCurrent(current)
+        val (code, text) = askPhone(method, path, body)
+        checkCurrent(current)
+        val answer = runCatching { JSONObject(text) }.getOrNull() ?: throw java.io.IOException("The Hub on this phone did not return data.")
+        return if (code in 200..299 || answer.has("error")) answer else answer.put("error", "The Hub on this phone answered $code.")
+    }
+
+    @Volatile private var shared: LinkRouter? = null
+
+    /**
+     * Signing in on one is enough: whichever of the paired computer and this phone is signed in to Speediance signs in the other.
+     * The session is passed over the pinned connection, never a password. True when the computer was signed in. Not on the main thread.
+     */
+    fun shareSignIn(): Boolean {
+        val route = link; val base = managerBase() ?: return false
+        if (shared === route || !target.hasManager || !PhoneHub.available(app)) return false
+        val theirs = askHub("GET", "/api/v1/account/session") { route === link }
+        if (!theirs.has("connected")) return false   // an older Open Manager
+        val ours = JSONObject(askPhone("GET", "/api/v1/account/session").second)
+        shared = route
+        if (theirs.optBoolean("connected") == ours.optBoolean("connected") || base != managerBase()) return false
+        if (theirs.optBoolean("connected")) { askPhone("POST", "/api/v1/account/session", theirs); return false }
+        return askHub("POST", "/api/v1/account/session", ours) { route === link }.optBoolean("connected")
+    }
+    /** After someone signs in, the other device is told again. */
+    fun signedIn() { shared = null }
 
     fun stream(path: String): StreamEndpoint? {
         val p = target
@@ -216,7 +267,7 @@ class Remote private constructor(private val app: Context) {
                 publish(next)
                 if (previouslyUncertain != checkResistance) changed()
                 val m = next?.takeUnless { it.isNull("mode") }?.optString("mode")
-                if (followMachine && !demoMode && !opening && m in MODES && m != mode) mode = m!!
+                if (!demoMode && !opening && m in MODES && m != mode) mode = m!!
                 if (old != next?.let { signature(it) } + route.active) changed()
                 if (next != null) passOnNotes()
             }
@@ -231,16 +282,15 @@ class Remote private constructor(private val app: Context) {
      * one at home may have changed while the machine was off. Wi-Fi only, because Bluetooth is slow and kept for commands.
      */
     private fun passOnNotes() {
-        val base = managerBase() ?: return
         val route = link
         val p = target
-        if (route.active != "Wi-Fi" || demoMode || !p.hasManager) return
+        if (route.active != "Wi-Fi" || demoMode || !hasHub) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (passedAt != 0L && now - passedAt < 120_000) return
         passedAt = now
         Thread {
             runCatching {
-                val r = managerCall("GET", "$base/api/v1/helper/payload", null, p.managerToken, p.managerPin) { route === link && !demoMode }
+                val r = askHub("GET", "/api/v1/helper/payload") { route === link && !demoMode }
                 val exercises = r.optJSONObject("exercises") ?: return@runCatching
                 val text = "${p.helperHost} $r"
                 if (text == passedOn) return@runCatching
@@ -290,11 +340,21 @@ class Remote private constructor(private val app: Context) {
         send(r.actions, fromMic = !typed, queued = completedAt)
     }
 
-    /** The Free Lift, Guided, Pilates and Rowing buttons. The machine has no page to open for a guided workout; that starts from its own list. */
+    /** Practice has no machine to follow, so its pretend one is switched here. */
+    fun showDemo(screen: String) {
+        if (!demoMode) return
+        if (screen in MODES) mode = screen
+        demo.show(screen)
+        say("")
+        poll()
+    }
+
+    /** Opens Free Lift, Pilates or Rowing on the machine. A guided workout starts from its own list there. */
     fun open(mode: String) {
+        if (demoMode) return showDemo(mode)
         this.mode = mode
         val page = state?.optString("page")
-        if (!isSetUp || demoMode || mode == "guided" || (page != "home" && page != "lift")) { changed(); return poll() }
+        if (!isSetUp || mode == "guided" || (page != "home" && page != "lift")) { changed(); return poll() }
         opening = true  // until the machine has switched, it would only switch the phone back
         changed()
         send("open_mode", mapOf("mode" to mode))

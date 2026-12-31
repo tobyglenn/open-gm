@@ -271,8 +271,8 @@ sealed class AccessPage : Section
     {
         J claude = hub["coach"]["claude"]; var tokens = hub["tokens"]["tokens"].List; var mcp = Server.Web + "/mcp";
         UIElement give = Ui.Card("Give something access", null,
-            Ui.Dim("To pair a phone on the same Wi-Fi, use the secure HTTPS address and phone token in Open Manager."),
-            Ui.Btn("Open secure phone setup", () => Hub.OpenWeb("/gm-hub#access")),
+            Ui.Dim("Open the phone app on the same Wi-Fi and tap this PC's name. A card appears here for the code the phone shows. If the phone does not find this PC, enter the address by hand."),
+            Ui.Btn("Enter the address by hand", () => Hub.OpenWeb("/gm-hub#access")),
             Ui.Choice("Kind of access", kinds, kind, v => { kind = v; Draw(); }),
             Ui.Row(8, Field("label", "What is it for?").Grow(), Btn("Create", () => Run(async () =>
             {

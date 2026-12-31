@@ -12,6 +12,12 @@
 
 To update a Stick that already runs Open GM, connect it to the Mac with a data cable and choose **Update Stick software** on the voice check screen. The Mac checks the USB device before and after restarting it. Follow the side button instructions only if prompted. When it finishes, the screen shows the version that was on the Stick, the version it installed and the version the Stick reports after restarting. The Stick also shows its version while it waits for the Mac.
 
+### With an Android phone
+
+Open GM 1.4.23 or later on Android can install and update the Stick without a computer. The phone needs USB host support, which most have. Plug the Stick into the phone with a USB-C data cable and open **Connection → M5 Stick**, or **Set up a Gym Monster → M5 Stick**. Follow the prompts, and tap **OK** each time Android asks about USB: the Stick restarts during an update, and Android asks again after every restart. The phone makes the same checks as the Mac, saves a private copy of the old software first, and reads everything back afterwards. It also shows the battery and whether the microphone works. Recognizing speech during workouts still needs the Mac.
+
+An iPhone cannot do this, because iOS does not let apps use USB devices like the Stick.
+
 ## Connect the machine
 
 1. Turn resistance off, clear the handles and keep the machine's physical off control in reach. Check **Open GM Helper** on the machine. If already running 1.4.8 or later with screen and touch control, skip to step 3.

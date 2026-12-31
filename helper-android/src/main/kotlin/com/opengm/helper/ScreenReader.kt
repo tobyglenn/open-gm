@@ -39,13 +39,51 @@ data class Observation(
     val powerWatts: Double? = null,
     val calories: Double? = null,
     val volume: Double? = null,
-    /** "home" or "lift" (Free Lift, with its Pilates and rowing modes); null for any other page. */
-    val page: String? = null
+    /** "home", "rest" or "lift" (Free Lift, with its Pilates and rowing modes); null for any other page. */
+    val page: String? = null,
+    val workout: WorkoutReading? = null
 ) {
+    /** The clock moves every second and is no news by itself. */
+    fun sameAs(other: Observation) = copy(workout = workout?.copy(seconds = null)) == other.copy(workout = other.workout?.copy(seconds = null))
+
     /** Speediance hides the weights while the weight is on, and they cannot be changed then, so what was set just before still holds. */
     fun keepWeight(set: Observation?): Observation =
         if (weightOn != true || weight != null || set == null || resistanceMode == null || mode != set.mode || resistanceMode != set.resistanceMode) this
         else copy(weight = set.weight, weightRight = set.weightRight, extraWeight = set.extraWeight, implement = set.implement)
+}
+
+/** Where a workout stands, as Speediance shows it. For the phone apps only; notes and overlays do not use it. */
+data class WorkoutReading(
+    val exercise: String? = null, val set: Int? = null, val sets: Int? = null, val reps: Int? = null, val repsTarget: Int? = null,
+    val volume: Double? = null, val output: Double? = null, val calories: Double? = null, val seconds: Int? = null, val next: String? = null
+) {
+    fun toJson(): JSONObject = JSONObject().put("exercise", exercise).put("set", set).put("sets", sets).put("reps", reps).put("reps_target", repsTarget)
+        .put("volume", volume).put("output_kj", output).put("calories", calories).put("seconds", seconds).put("next_exercise", next)
+
+    companion object {
+        private val AMOUNT = Regex("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?")
+        private val TIME = Regex("(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{2})")
+
+        /** Speediance names the whole page with one long text: "5016.5", "lbs", "Volume", ... "Reps", ..., "7", "13". Null when none of it is there. */
+        fun of(nodes: List<UiNode>): WorkoutReading? {
+            val texts = nodes.map { n -> n.label.lines().map(String::trim).filter(String::isNotEmpty) }
+            val page = texts.firstOrNull { "Volume" in it && "Duration" in it }.orEmpty()
+            fun amount(name: String) = page.getOrNull(page.indexOf(name) - 2)?.takeIf { name in page && AMOUNT.matches(it) }?.replace(",", "")?.toDoubleOrNull()
+            // After "Reps" come the speeds of one or both sides, then the reps done and the reps to do.
+            val counted = page.indexOf("Reps").takeIf { it >= 0 }?.let { page.drop(it + 1).take(8) }.orEmpty()
+            val counts = if ("m/s" in counted) counted.drop(counted.lastIndexOf("m/s") + 1).map { it.toIntOrNull() } else emptyList()
+            // "Seated Row", "1", "/", "3", "Sets"
+            val title = texts.firstOrNull { it.size == 5 && it[2] == "/" && it[4] == "Sets" && it[1].toIntOrNull() != null }
+            val found = WorkoutReading(
+                exercise = title?.get(0)?.take(120), set = title?.get(1)?.toIntOrNull(), sets = title?.get(3)?.toIntOrNull(),
+                reps = counts.getOrNull(0), repsTarget = counts.getOrNull(0)?.let { counts.getOrNull(1) }?.takeIf { it > 0 },
+                volume = amount("Volume"), output = amount("Output"), calories = amount("Calories"),
+                seconds = page.getOrNull(page.indexOf("Duration") - 1)?.let(TIME::matchEntire)?.destructured?.let { (h, m, s) -> (h.toIntOrNull() ?: 0) * 3600 + m.toInt() * 60 + s.toInt() },
+                next = page.indexOf("Upcoming Movement").takeIf { it >= 0 }?.let { page.getOrNull(it + 1) }?.take(120)
+            )
+            return found.takeIf { it != WorkoutReading() }
+        }
+    }
 }
 
 private val SPACES = Regex("\\s+")
@@ -168,7 +206,9 @@ class ScreenReader(val selectors: JSONObject) {
             assistance = chosen("assistance_", listOf("zero", "low", "high"), nodes),
             powerWatts = value("power_watts", nodes),
             calories = value("calories", nodes),
-            volume = value("volume", nodes)
+            volume = value("volume", nodes),
+            page = if (restButton(nodes) != null) "rest" else null,
+            workout = WorkoutReading.of(nodes)
         )
     }
 

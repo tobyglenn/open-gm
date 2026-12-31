@@ -5,6 +5,12 @@ using OpenGM;
 
 // Pure model and transport checks, runnable on any .NET 10 host. All requests
 // are intercepted in memory. The Windows-only WPF checks live in SelfTest.cs.
+if (args is ["announce", var announcedPort, var seconds])
+{
+    // A manual check from another device: dns-sd -L "OpenGM-PC test" _opengm._tcp
+    using var live = new PhoneBeacon("PC test", int.Parse(announcedPort), new string('a', 64), PhoneBeacon.Addresses());
+    live.Start(); await Task.Delay(TimeSpan.FromSeconds(int.Parse(seconds))); return;
+}
 int checks = 0;
 void Check(bool ok, string label)
 {
@@ -109,6 +115,24 @@ var attempts = handler.Calls;
 await RejectRequest(() => client.Api("disconnected", "PUT", draft.Body, "rev"), 0);
 Check(handler.Calls == attempts + 1, "Replayed an ambiguous write");
 await MachineChecks.Run(Check);
+
+var asking = PhoneRequest.Read(J.Of(new { requests = new object[] {
+    new { id = "one", name = "iPhone", address = "192.168.1.9", requires_code = true }, new { id = "two", name = "No code", address = "192.168.1.8", requires_code = false } } }));
+Check(asking is [{ Id: "one", Name: "iPhone" }], "A phone without a code was offered");
+Check(PhoneRequest.Code(" 12ab-34cd ") == "12AB34CD" && PhoneRequest.Code("12AB34C") == null && PhoneRequest.Code("12AB34CG") == null, "Pairing code format");
+var yes = asking[0].Decision(true, "12ab 34cd", true);
+Check((string)yes["verification_code"] == "12AB34CD" && !yes.ContainsKey("manager_only") && !yes.Keys.Any(k => k.StartsWith("helper")), "Approval must use the saved Gym Monster");
+Check((bool)asking[0].Decision(true, "12AB34CD", false)["manager_only"], "Approval without a Gym Monster");
+Check(asking[0].Decision(false, "", true).Count == 2, "Denial carries nothing else");
+Reject(() => asking[0].Decision(true, "", true), "Approved without a code");
+Reject(() => { _ = new PhoneBeacon("PC", 5002, "not a pin", []); }, "Announced without a certificate");
+using var quiet = new PhoneBeacon(new string('é', 60), 5002, new string('b', 64), []);
+byte[] Question(string name, byte flags = 0) => [0, 0, flags, 0, 0, 1, 0, 0, 0, 0, 0, 0, .. name.Split('.').SelectMany(p => (byte[])[(byte)p.Length, .. Encoding.UTF8.GetBytes(p)]), 0, 0, 12, 0, 1];
+Check(quiet.Asks(Question("_OpenGM._tcp.local")) && !quiet.Asks(Question("_http._tcp.local")) && !quiet.Asks(Question("_opengm._tcp.local", 0x84)), "Answered the wrong question");
+Check(!quiet.Asks([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xC0, 12]) && !quiet.Asks([1, 2, 3]) && !quiet.Asks([0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 60, 1]), "Malformed question");
+var said = quiet.Reply(IPAddress.Parse("192.168.1.20"), 120);
+Check(said.Length < 1200 && Encoding.UTF8.GetString(said) is var words && words.Contains("manager_port=5002") && words.Contains("pairing=2") && words.Contains("ipv4=192.168.1.20") && !words.Contains('\uFFFD'.ToString() + "manager"), "Announcement is incomplete");
+Check(PhoneBeacon.Local(IPAddress.Parse("172.16.0.4")) && !PhoneBeacon.Local(IPAddress.Parse("8.8.8.8")) && !PhoneBeacon.Local(IPAddress.IPv6Loopback), "Announced a public address");
 Console.WriteLine($"{checks} desktop model and transport checks passed");
 
 sealed class FixtureHandler : HttpMessageHandler

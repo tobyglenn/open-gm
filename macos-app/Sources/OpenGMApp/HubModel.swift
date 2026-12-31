@@ -1,5 +1,7 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// A value from the Web Manager's answers. Missing pieces read as empty, never crash.
 struct J {
@@ -51,7 +53,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// Reads and changes what GM Hub shows, through the Web Manager running on this Mac.
+/// Reads and changes what GM Hub shows, through the Web Manager running on this Mac. On a phone, through the Hub it is paired with.
 @MainActor
 final class HubModel: ObservableObject {
     static private(set) var web = ""
@@ -69,6 +71,19 @@ final class HubModel: ObservableObject {
         shared.resetSession()
     }
 
+    /// How a phone reaches its Hub: path, method, body and the session it belongs to. Nil on the Mac, which asks its own Web Manager.
+    typealias Sender = (_ path: String, _ method: String, _ body: [String: Any]?, _ revision: String) async throws -> (Data, Int)
+    private static var sender: Sender?
+    /// The Hub runs inside the phone app itself, with no computer.
+    private(set) var onPhone = false
+    static func connect(_ sender: Sender?, onPhone: Bool = false) {
+        self.sender = sender
+        shared.onPhone = onPhone
+        shared.resetSession()
+    }
+    /// A finished export or file on a phone, ready for the share sheet.
+    @Published var shared: URL?
+
     static let shared = HubModel()
 
     @Published private var answers: [String: J] = [:]
@@ -80,6 +95,7 @@ final class HubModel: ObservableObject {
 
     func confirmClosingEditor(_ action: String) -> Bool {
         guard savingWorkout || (draft != nil && draft != savedDraft) else { return true }
+        #if os(macOS)
         let alert = NSAlert()
         alert.messageText = savingWorkout ? "A workout is being saved." : "\(action) without saving your workout?"
         alert.informativeText = savingWorkout
@@ -88,6 +104,11 @@ final class HubModel: ObservableObject {
         alert.addButton(withTitle: "Cancel")
         if !savingWorkout { alert.addButton(withTitle: action).hasDestructiveAction = true }
         return alert.runModal() == .alertSecondButtonReturn
+        #else
+        if savingWorkout { say("Wait for Speediance to confirm the save first.", bad: true) }
+        else { ask("Your open workout has changes that aren’t saved.", "Discard them") { self.draft = nil; self.savedDraft = nil } }
+        return false
+        #endif
     }
 
     private func resetSession() {
@@ -107,7 +128,7 @@ final class HubModel: ObservableObject {
     func refreshAccount() async throws {
         let account = try await api("account")
         guard account["connected"].exists, ["kg", "lbs"].contains(account["unit"].text) else {
-            throw HubError(errorDescription: "Web Manager did not return account settings. Restart it on the Overview page.")
+            throw HubError(errorDescription: "Open GM did not return account settings. Close it and open it again.")
         }
         if loaded("account"), revision != account["session_revision"].text ||
             connected != account["connected"].bool || self["account"]["unit"].text != account["unit"].text {
@@ -173,6 +194,13 @@ final class HubModel: ObservableObject {
     func api(_ path: String, _ method: String = "GET", _ body: [String: Any]? = nil) async throws -> J {
         if method != "GET", !loaded("account") { try await refreshAccount() }
         let current = generation
+        if let sender = Self.sender {
+            if let body, !JSONSerialization.isValidJSONObject(body) { throw HubError(errorDescription: "Check the values and try again.") }
+            let (data, code) = try await sender(path.hasPrefix("/") ? path : "/api/v1/" + path, method, body, method == "GET" ? "" : revision)
+            guard current == generation else { throw CancellationError() }
+            if code == 409, method != "GET" { try? await refreshAccount() }
+            return try Self.decode(data, status: code)
+        }
         guard !Self.web.isEmpty, let url = URL(string: Self.web + (path.hasPrefix("/") ? "" : "/api/v1/") + path) else {
             throw HubError(errorDescription: "Start Web Manager on the Overview page.")
         }
@@ -275,10 +303,22 @@ final class HubModel: ObservableObject {
 
     static func escape(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
 
+    #if os(macOS)
     func openWeb(_ page: String) { if !Self.web.isEmpty, let u = URL(string: Self.web + page) { NSWorkspace.shared.open(u) } }
+    #endif
 
     /// Asks where to save an export, then saves it.
     func export(_ path: String, as name: String) {
+        #if os(iOS)
+        run {
+            guard let sender = Self.sender else { return }
+            let current = self.generation
+            let (data, code) = try await sender("/api/v1/" + path, "GET", nil, "")
+            guard current == self.generation else { return }
+            guard code == 200 else { _ = try Self.decode(data, status: code); return }
+            try self.share(data, as: name)
+        }
+        #else
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
         guard panel.runModal() == .OK, let file = panel.url, let url = URL(string: Self.web + "/api/v1/" + path) else { return }
@@ -293,5 +333,17 @@ final class HubModel: ObservableObject {
             try data.write(to: file, options: .atomic)
             self.say("Saved \(file.lastPathComponent).")
         }
+        #endif
     }
+
+    #if os(iOS)
+    func share(_ data: Data, as name: String) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
+        try data.write(to: file, options: [.atomic, .completeFileProtection])
+        shared = file
+    }
+    #endif
 }

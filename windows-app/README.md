@@ -26,6 +26,10 @@ helper using the same address and port. Select **Connect** to save.
 If verification fails, the app stops. Enter the pairing code again when
 you change the address or port.
 
+A phone on the same Wi-Fi finds this PC by itself. When it asks to connect,
+a card appears at the top of Open GM. Type the code shown on the phone and
+select **Allow**.
+
 Choose **Coach → Connect AI for voice workouts** to select a provider in
 the local browser on this PC. The phone connects to Open Manager using
 verified HTTPS regardless of the selected helper mode.

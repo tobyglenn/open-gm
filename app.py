@@ -290,6 +290,7 @@ def logout():
         session.clear()  # this browser only; tokens and calendar feeds work until they are revoked
     else:
         client.logout()
+        gm_store.set_setting("signed_out", True)  # a paired phone must not quietly sign this computer in again
     flash("Logged out successfully", "success")
     return redirect(url_for('settings'))
 

@@ -89,6 +89,6 @@ fun runVoiceGuard(repo: File, voices: File): Int {
 
 fun main(args: Array<String>) {
     val repo = File(args[0])
-    val failures = runParserVectors(repo) + runVoiceGuard(repo, File(args[1])) + runLinks() + runPolicyTests(repo, File(args[1])) + runTransportTests() + runHelperReading()
+    val failures = runParserVectors(repo) + runVoiceGuard(repo, File(args[1])) + runLinks() + runPolicyTests(repo, File(args[1])) + runTransportTests() + runHelperReading() + runMachineScenes(repo) + runHubData(args.getOrNull(2)?.toIntOrNull()?.takeIf { it > 0 }) + runStick(repo, args.getOrNull(3)?.toIntOrNull())
     if (failures > 0) kotlin.system.exitProcess(1)
 }

@@ -52,23 +52,28 @@ mobile-ios/OpenGMVoice.xcodeproj/xcshareddata/xcschemes/OpenGMVoice.xcscheme
 mobile-ios/Tests/OpenGMVoiceCoreTests/SafetyTests.swift
 mobile-ios/UITests/AppUITests.swift mobile-ios/UITests/run_simulator.sh
 mobile-ios/export_store.sh mobile-ios/verify_release.py
+contracts/machine-scenes.json mobile-android/tests/HubDataTest.kt mobile-android/tests/MachineSceneTest.kt mobile-ios/UITests/hub_fixture.py
 """.split())
 for _folder, _names in {
     "macos-app/Sources/OpenGMApp": """
         CalendarSection.swift Components.swift HubModel.swift HubView.swift MachineCommands.swift
         ManagerProcess.swift ProgressSection.swift WorkoutsSection.swift""",
     "macos-app/Tests/OpenGMAppTests": "DesktopTests.swift ManagerIntegrationTests.swift",
-    "mobile-android/src/main/kotlin/com/opengm/voice": "AppPolicy.kt DemoData.kt HelperReading.kt MachineInstaller.kt MachineSetupActivity.kt SecureTransport.kt TrainingCalendar.kt TrainingPages.kt",
-    "mobile-ios/App": "MachineSetup.swift MachineSetupView.swift RemoteTab.swift TrainingCalendar.swift TrainingTabs.swift",
-    "mobile-ios/Tests/OpenGMVoiceCoreTests": "MachineSetupTests.swift",
-    "mobile-ios/Sources/OpenGMVoiceCore": "AdbConnection.swift AdbPairing.swift Connection.swift SampleTraining.swift TrainingMonth.swift WorkoutCommands.swift",
+    "mobile-android/src/main/kotlin/com/opengm/voice": "HubActivity.kt HubCharts.kt HubData.kt HubTraining.kt HubWorkouts.kt MachineScene.kt PhoneHub.kt AppPolicy.kt DemoData.kt HelperReading.kt MachineInstaller.kt MachineSetupActivity.kt StickInstaller.kt StickSetup.kt StickSetupActivity.kt SecureTransport.kt TrainingCalendar.kt TrainingPages.kt",
+    "mobile-ios/App": "HubPhone.swift PhoneHub.swift MachineSetup.swift MachineSetupView.swift RemoteTab.swift TrainingCalendar.swift TrainingTabs.swift",
+    "mobile-ios/Tests/OpenGMVoiceCoreTests": "MachineSceneTests.swift MachineSetupTests.swift",
+    "mobile-ios/Sources/OpenGMVoiceCore": "MachineScene.swift AdbConnection.swift AdbPairing.swift Connection.swift SampleTraining.swift TrainingMonth.swift WorkoutCommands.swift",
     "helper-android": """
         src/main/kotlin/com/opengm/helper/CarePlan.kt src/main/kotlin/com/opengm/helper/SelfCare.kt tests/CareTest.kt""",
     "windows-app": """
+        PhoneCare.cs PhonePairing.cs
         MachineCare.cs MachineSetup.cs MachineSetupView.cs Tests/MachineChecks.cs AndroidSetup.txt CalendarPage.cs Charts.cs CoachPages.cs DailyPages.cs Hub.cs ManagerClient.cs
         OpenGM.csproj OpenGM.ico Program.cs ProgressPage.cs README.md SelfTest.cs Server.cs Shell.cs
         Tests/Checks.csproj Tests/Program.cs Tests/fixture.py Theme.cs Theme.xaml Ui.cs WorkoutFiles.cs
         WorkoutPages.cs Workouts.cs app.manifest build.ps1""",
+    "mobile-android/tests": "StickTest.kt fake_sticks3.py",
+    "firmware/sticks3/loader": "LICENSE-MIT.txt README.md esp32s3.json",
+    "phone-hub": "README.md build_android.sh hub_jni.c hub_python.c hub_python.h install_ios.sh pack.py phone_hub.py",
 }.items():
     ADDITIONS.update(f"{_folder}/{name}" for name in _names.split())
 
@@ -101,6 +106,7 @@ STICK_IMAGE = STICK + "opengm-sticks3.bin"
 SPECIAL_FILES = {*(STICK + name for name in (
                      "OpenGMStickS3/GMUSB.h", "OpenGMStickS3/OpenGMStickS3.ino", "OpenGMStickS3/Phrases.inc",
                      "OpenGMStickS3/Speech.h", "OpenGMStickS3/partitions.csv", "tests/voice.cpp")),
+                 "phone-hub/hub_python.c", "phone-hub/hub_python.h", "phone-hub/hub_jni.c",
                  ".gitignore", ".dockerignore", ".env.example", "LICENSE", "Dockerfile",
                  "mobile-ios/Signing.xcconfig", "static/.gitkeep"}
 PRIVATE_DIRS = set("""

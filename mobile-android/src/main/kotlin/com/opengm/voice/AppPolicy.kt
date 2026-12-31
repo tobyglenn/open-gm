@@ -39,10 +39,17 @@ object AddressPolicy {
         return u.scheme.equals("https", true)
     }
 
-    /** Input addresses never have a query. Requests may append the one calendar filter the app generates. */
-    fun request(url: String): Boolean = if ('?' !in url) valid(url) else
-        valid(url.substringBefore('?')) && url.substringBefore('?').endsWith("/api/v1/calendar") &&
-            url.substringAfter('?').matches(Regex("month=[0-9]{4}-(0[1-9]|1[0-2])"))
+    private val filters = Regex("[a-z_]{1,30}=[A-Za-z0-9._~%+-]{0,300}(&[a-z_]{1,30}=[A-Za-z0-9._~%+-]{0,300}){0,7}")
+
+    /** Input addresses never have a query. Requests may append the filters the app's own pages use, never a token. */
+    fun request(url: String): Boolean {
+        val at = url.substringBefore('?')
+        if ('?' !in url) return valid(url)
+        val query = url.substringAfter('?')
+        if (!valid(at) || "/api/v1/" !in at) return false
+        if (at.endsWith("/api/v1/calendar")) return query.matches(Regex("month=[0-9]{4}-(0[1-9]|1[0-2])"))
+        return query.matches(filters) && query.split('&').none { it.startsWith("token=") }
+    }
 
     fun secret(value: String) = value.length in 1..2048 && value.all { it.code in 33..126 }
 }

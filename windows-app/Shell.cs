@@ -103,7 +103,8 @@ sealed class Shell : Window
         FontFamily = new("Segoe UI Variable Text, Segoe UI"); FontSize = 13; UseLayoutRounding = true; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
         foreach (var p in pages) p.Page.Open = Go;
-        var right = new Grid(); right.Children.Add(body); right.Children.Add(busy); right.Children.Add(message);
+        var main = new DockPanel(); DockPanel.SetDock(PhoneCare.Panel, Dock.Top); main.Children.Add(PhoneCare.Panel); main.Children.Add(body);
+        var right = new Grid(); right.Children.Add(main); right.Children.Add(busy); right.Children.Add(message);
         var frame = new Grid(); frame.Children.Add(Ui.Row(0, side, right.Grow())); frame.Children.Add(ask); Content = frame;
         hub.Changed += Draw; hub.Chrome += Over; Theme.Changed += Paint;
         SourceInitialized += (_, _) => Theme.PaintTitleBar(this);

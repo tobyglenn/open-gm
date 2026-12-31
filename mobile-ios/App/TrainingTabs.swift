@@ -45,9 +45,10 @@ private struct ManagerMessage: View {
     }
 }
 
-struct DashboardTab: View {
+struct DashboardTab<Nearby: View>: View {
     @ObservedObject var remote: Remote
     let wide: Bool
+    @ViewBuilder let nearby: Nearby
     @Environment(\.dynamicTypeSize) private var size
     private var today: [String: Any] { remote.dashboard?["today"] as? [String: Any] ?? [:] }
     private var stats: [String: Any] { remote.dashboard?["stats"] as? [String: Any] ?? [:] }
@@ -60,6 +61,12 @@ struct DashboardTab: View {
         }
         .task { await remote.refreshDashboard() }
         ManagerMessage(message: remote.dashboardNote)
+        if !remote.settings.demo {
+            if !remote.dashboardNote.isEmpty, remote.pairing.managerReady, !remote.away, PhoneHub.available {
+                BigBtn("Use this device instead", GMTheme.green, icon: "iphone") { remote.usePhone(true) }.accessibilityIdentifier("usePhone")
+            }
+            HubLinks(remote: remote) { if remote.onPhone { nearby } }
+        }
         if remote.dashboard != nil {
             let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 18)) : AnyLayout(VStackLayout(spacing: 14))
             layout {
@@ -179,12 +186,12 @@ struct CoachTab: View {
     }
 
     var body: some View {
-        TrainingHeader(title: "Coach", subtitle: remote.settings.demo ? "Try a conversation with sample replies" : "Your Open Manager conversation",
+        TrainingHeader(title: "Coach", subtitle: remote.settings.demo ? "Try a conversation with sample replies" : remote.onPhone ? "Your conversation on this device" : "Your Open Manager conversation",
                        loading: remote.loadingCoach || remote.sendingCoach, refresh: remote.settings.demo ? nil : {
                            Task { await remote.refreshCoach() }
                        })
         .task { await remote.refreshCoach() }
-        if !remote.settings.demo { WorkoutBuilderEntry(remote: remote) }
+        if !remote.settings.demo, !remote.onPhone { WorkoutBuilderEntry(remote: remote) }
         let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 18)) : AnyLayout(VStackLayout(spacing: 14))
         layout {
             if remote.coach.isEmpty || wide { suggestions }
@@ -233,7 +240,7 @@ struct CoachTab: View {
     private var composer: some View {
         GMCard {
             if !remote.settings.demo {
-                Text("Send saves your message to Open Manager and can change your plan. It does not contact Claude.")
+                Text("Send saves your message \(remote.onPhone ? "on this device" : "to Open Manager") and can change your plan. It does not contact Claude.")
                     .font(.footnote).foregroundStyle(GMTheme.textMuted)
             }
             TextField("Ask about your week…", text: $remote.coachDraft, axis: .vertical).focused($editing).lineLimit(2...6)
@@ -281,7 +288,7 @@ struct HealthTab: View {
     private var busy: Bool { remote.loadingHealth || remote.uploadingHealth }
 
     var body: some View {
-        TrainingHeader(title: "Health", subtitle: remote.settings.demo ? "Example readings from the past week" : "Your Open Manager summary",
+        TrainingHeader(title: "Health", subtitle: remote.settings.demo ? "Example readings from the past week" : remote.onPhone ? "Kept on this device" : "Your Open Manager summary",
                        loading: busy) { Task { await remote.refreshHealth() } }
             .task { await remote.refreshHealth() }
         ManagerMessage(message: remote.healthNote)
@@ -296,14 +303,14 @@ struct HealthTab: View {
                 if !wide { sync }
             }
         }
-        .alert("Share with Open Manager?", isPresented: $confirmSync) {
+        .alert(remote.onPhone ? "Read Apple Health?" : "Share with Open Manager?", isPresented: $confirmSync) {
             Button("Cancel", role: .cancel) {}
-            Button("Read and send") {
+            Button(remote.onPhone ? "Read" : "Read and send") {
                 let id = syncSession
                 Task { await remote.syncHealth(to: id) }
             }
         } message: {
-            Text("Send the last 30 days of allowed Health data to \(remote.managerBase ?? "your selected manager")? This server will store the imported data.")
+            Text(remote.onPhone ? "The last 30 days of allowed Health data are kept in Open GM on this device." : "Send the last 30 days of allowed Health data to \(remote.managerBase ?? "your selected manager")? This server will store the imported data.")
         }
     }
 
@@ -370,9 +377,9 @@ struct HealthTab: View {
                 Text("No Health data is read or sent in Demo Mode. Connect Open Manager to choose what to import.")
                     .font(.subheadline).foregroundStyle(GMTheme.textMuted)
             } else {
-                Text("Read workouts, sleep, steps, distance, active calories, heart and body measurements from the last 30 days. Only data you allow is sent to your Open Manager. Nothing is written to Apple Health.")
+                Text("Read workouts, sleep, steps, distance, active calories, heart and body measurements from the last 30 days. Only data you allow is \(remote.onPhone ? "read, and it stays on this device" : "sent to your Open Manager"). Nothing is written to Apple Health.")
                     .font(.footnote).foregroundStyle(GMTheme.textMuted)
-                Text(remote.managerBase ?? "").font(.footnote.monospaced()).textSelection(.enabled)
+                if !remote.onPhone { Text(remote.managerBase ?? "").font(.footnote.monospaced()).textSelection(.enabled) }
                 BigBtn(remote.uploadingHealth ? "Syncing…" : "Sync from Apple Health", GMTheme.sky, icon: "arrow.triangle.2.circlepath") {
                     syncSession = remote.sessionID
                     confirmSync = true

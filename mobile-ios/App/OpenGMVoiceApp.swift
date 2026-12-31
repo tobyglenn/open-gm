@@ -76,10 +76,10 @@ struct RootView: View {
                                     Welcome(remote: remote, sheet: $sheet, wide: wide)
                                 }
                             } else if !remote.managerReady {
-                                ManagerSetup(tab: tab, sheet: $sheet, demo: changeDemo)
+                                ManagerSetup(remote: remote, discovery: discovery, tab: tab, sheet: $sheet, demo: changeDemo)
                             } else {
                                 switch tab {
-                                case "dashboard": DashboardTab(remote: remote, wide: wide)
+                                case "dashboard": DashboardTab(remote: remote, wide: wide) { NearbyHubs(remote: remote, discovery: discovery, sheet: $sheet) }
                                 case "coach": CoachTab(remote: remote, wide: wide)
                                 default: HealthTab(remote: remote, wide: wide)
                                 }
@@ -209,7 +209,7 @@ struct RootView: View {
         }
         if remote.state != nil { return (remote.linkName ?? "Connected", remote.linkName == "Bluetooth" ? "dot.radiowaves.left.and.right" : "wifi", GMTheme.green) }
         if remote.isSetUp { return ("Reconnecting", "wifi.exclamationmark", GMTheme.amber) }
-        if remote.managerReady { return ("Manager", "link", GMTheme.green) }
+        if remote.pairing.managerReady { return ("Manager", "link", GMTheme.green) }
         return ("Connect", "link", GMTheme.green)
     }
 
@@ -318,6 +318,8 @@ struct WaveformArt: View {
 }
 
 private struct ManagerSetup: View {
+    @ObservedObject var remote: Remote
+    @ObservedObject var discovery: HostDiscovery
     let tab: String
     @Binding var sheet: Sheet?
     let demo: () -> Void
@@ -327,11 +329,67 @@ private struct ManagerSetup: View {
         GMCard {
             Image(systemName: symbols[tab] ?? "link").font(.largeTitle).foregroundStyle(GMTheme.green).padding(.bottom, 10)
             Text(titles[tab] ?? "Open Manager").font(.title.bold())
-            Text("Connect your own Open Manager using your Mac or enter its address and API token. You can also explore this screen with sample data.")
+            Text("Your workouts and history come from Open GM on your Mac or PC. If it’s signed in to Speediance, this phone is too. If not, you can sign in here once it’s connected.")
                 .font(.subheadline).foregroundStyle(GMTheme.textMuted)
-            BigBtn("Connect Open Manager", GMTheme.green, icon: "link") { sheet = .devices }
-            BigBtn("Try Demo Mode", GMTheme.surfaceAlt, icon: "play.fill", action: demo)
+            if remote.nearbyName != nil { PairingCode(remote: remote) } else {
+                ForEach(computers) { h in BigBtn("Connect to \(h.name)", GMTheme.green, icon: "desktopcomputer") { remote.requestNearbyPair(h) } }
+                if computers.isEmpty {
+                    HStack(spacing: 10) { ProgressView(); Text("Looking for Open GM on this Wi-Fi…").font(.subheadline) }.accessibilityIdentifier("lookingForHub")
+                    Text("Open it on your computer. It appears here by itself.").font(.footnote).foregroundStyle(GMTheme.textMuted)
+                }
+                if !remote.feedbackOk, !remote.feedback.isEmpty { Text(remote.feedback).font(.footnote).foregroundStyle(GMTheme.amber) }
+                BigBtn("Enter an address instead", GMTheme.surfaceAlt, icon: "link") { sheet = .devices }
+                BigBtn("Try Demo Mode", GMTheme.surfaceAlt, icon: "play.fill", action: demo)
+            }
         }.frame(maxWidth: 570)
+        .onAppear { discovery.start() }
+        .onChange(of: sheet) { if sheet == nil { discovery.start() } }
+        .onDisappear { if sheet == nil { discovery.stop() } }
+    }
+    private var computers: [DiscoveredHost] { discovery.hosts.filter { $0.kind == "opengm_mac" } }
+}
+
+private struct PairingCode: View {
+    @ObservedObject var remote: Remote
+    var body: some View {
+        if let name = remote.nearbyName {
+            if let code = remote.nearbyCode {
+                Text(code).font(.largeTitle.monospaced().bold()).frame(maxWidth: .infinity).padding(.vertical, 6).accessibilityIdentifier("pairCode")
+                Text("Type this code into Open GM on \(name). You only do this once.").font(.subheadline)
+            } else { HStack(spacing: 10) { ProgressView(); Text("Connecting to \(name)…") } }
+            BigBtn("Cancel", GMTheme.surfaceAlt) { remote.cancelNearby() }
+        }
+    }
+}
+
+/// On the Dashboard of a phone that is its own Hub: a computer to share with, or back to the paired one.
+private struct NearbyHubs: View {
+    @ObservedObject var remote: Remote
+    @ObservedObject var discovery: HostDiscovery
+    @Binding var sheet: Sheet?
+    private var computers: [DiscoveredHost] { discovery.hosts.filter { $0.kind == "opengm_mac" } }
+    var body: some View {
+        Group {
+            if remote.away {
+                GMCard {
+                    Text("Showing what’s on this device, because your computer can’t be reached.").font(.subheadline).foregroundStyle(GMTheme.textMuted)
+                    BigBtn("Try the computer again", GMTheme.surfaceAlt, icon: "arrow.clockwise") { remote.usePhone(false) }
+                }
+            } else if remote.nearbyName != nil || !computers.isEmpty {
+                GMCard {
+                    SectionTitle("Open GM is on a computer nearby", "desktopcomputer", color: GMTheme.sky)
+                    if remote.nearbyName != nil { PairingCode(remote: remote) } else {
+                        Text("Connect to share its training data. If either one is signed in to Speediance, the other is too.")
+                            .font(.subheadline).foregroundStyle(GMTheme.textMuted)
+                        ForEach(computers) { h in BigBtn("Connect to \(h.name)", GMTheme.surfaceAlt, icon: "desktopcomputer") { remote.requestNearbyPair(h) } }
+                        if !remote.feedbackOk, !remote.feedback.isEmpty { Text(remote.feedback).font(.footnote).foregroundStyle(GMTheme.amber) }
+                    }
+                }
+            } else { Color.clear.frame(height: 0) }
+        }
+        .onAppear { if !remote.away { discovery.start() } }
+        .onChange(of: sheet) { if sheet == nil, !remote.away { discovery.start() } }
+        .onDisappear { if sheet == nil { discovery.stop() } }
     }
 }
 
@@ -360,7 +418,7 @@ private struct DevicesSheet: View {
                     if !scanning { Button("Find nearby devices", systemImage: "wifi") { scanning = true; discovery.start() } }
                     if scanning && discovery.hosts.isEmpty {
                         HStack { ProgressView(); Text("Looking on this Wi-Fi…") }
-                        Text("Open Open GM on your Mac and allow Local Network access in Settings. You can enter the details below instead.")
+                        Text("Open Open GM on your Mac or PC and allow Local Network access in Settings. You can enter the details below instead.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     ForEach(discovery.hosts) { h in
@@ -373,7 +431,7 @@ private struct DevicesSheet: View {
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(h.name).font(.headline)
-                                Text(h.kind == "opengm_mac" ? "Mac · Tap to request pairing" : "Android device · Check the address and enter the helper code")
+                                Text(h.kind == "opengm_mac" ? "Computer · Tap to request pairing" : "Android device · Check the address and enter the helper code")
                                     .font(.caption).foregroundStyle(.secondary)
                                 Text(h.address).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             }
@@ -496,7 +554,6 @@ private struct VoiceSheet: View {
             }
             Section {
                 Toggle("Sounds after each command", isOn: $remote.settings.beeps)
-                Toggle("Follow the machine's mode", isOn: $remote.settings.followMachine)
                 Toggle("Ring Mode (turn left, turn right)", isOn: $remote.settings.ringMode)
                 Toggle("Predefined workout (continue training)", isOn: $remote.settings.predefined)
                 Toggle("Guided Pilates (15 more seconds)", isOn: $remote.settings.guidedPilates)

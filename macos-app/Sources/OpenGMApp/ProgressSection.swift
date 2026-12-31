@@ -39,7 +39,7 @@ struct ProgressSection: View {
 
     var body: some View {
         Page {
-            HStack(spacing: 10) {
+            Columns(spacing: 10, align: .center) {
                 Text("Progress").gmHeading(18)
                 Text(hub.syncNote.isEmpty ? (hub.syncing ? "Checking for new sessions." : data["synced_to"].exists ? "Up to date through \(data["synced_to"].day)." : "") : hub.syncNote).font(.callout).foregroundStyle(MacTheme.muted)
                 Spacer()
@@ -54,9 +54,9 @@ struct ProgressSection: View {
                 MacCard(title: "Sets per muscle, " + (Self.ranges.first { $0.0 == weeks }?.1 ?? "")) {
                     let rows = data["muscles"].dict.map { ($0.key, $0.value.number) }.sorted { ($1.1, $0.0) < ($0.1, $1.0) }
                     if rows.isEmpty { Empty("No sets in this period yet.") } else { RankedBars(rows: rows, unit: "sets") }
-                }.frame(width: 320)
+                }.columnWidth(320)
             }
-            HStack(alignment: .top, spacing: 16) { records.frame(width: 340); oneExercise }
+            Columns { records.columnWidth(340); oneExercise }
             sessions
         }
         .task(id: weeks) { await hub.attempt { try await load(); if connected { try await hub.syncHistory(again: false, then: load) } } }
@@ -68,7 +68,7 @@ struct ProgressSection: View {
     private var tiles: some View {
         let full = data["weeks"].list.dropLast(), now = full.suffix(4), before = full.dropLast(4).suffix(4)
         return MacCard(title: "Last 4 full weeks") {
-            HStack(alignment: .top) {
+            FigureRow {
                 ForEach(["sessions", "minutes", "volume", "calories"], id: \.self) { k in
                     let a = now.reduce(0) { $0 + $1[k].number }, b = before.reduce(0) { $0 + $1[k].number }, pct = b > 0 ? Int(((a - b) / b * 100).rounded()) : nil
                     VStack(alignment: .leading, spacing: 4) {
@@ -85,11 +85,11 @@ struct ProgressSection: View {
         let rows = data["weeks"].list.compactMap { w in J.date(w["week"].text).map { (day: $0, w: w) } }
         let near = hoveredWeek.flatMap { h in rows.min { abs($0.day.timeIntervalSince(h)) < abs($1.day.timeIntervalSince(h)) } }
         return MacCard {
-            HStack {
+            Columns(spacing: 8, align: .center) {
                 Text("\(Self.names[measure] ?? "") per week").gmHeading()
                 Spacer()
                 Button(table ? "Show the chart" : "Show as a table") { table.toggle() }.buttonStyle(.gm).controlSize(.small)
-                GMSegment(selection: $measure, options: [("volume", "Volume"), ("minutes", "Time"), ("calories", "Calories"), ("sessions", "Sessions")]).frame(width: 330)
+                GMSegment(selection: $measure, options: [("volume", "Volume"), ("minutes", "Time"), ("calories", "Calories"), ("sessions", "Sessions")]).columnWidth(330)
             }
             if !rows.contains(where: { $0.w["sessions"].int > 0 }) { Empty(hub.loaded(path) ? "No training in this period yet." : "Loading your history.") }
             else if table {
@@ -153,12 +153,12 @@ struct ProgressSection: View {
         let points = all.enumerated().compactMap { i, s in J.date(s["date"].text).map { (id: i, day: $0, s: s) } }
         let near = hoveredSession.flatMap { h in points.min { abs($0.day.timeIntervalSince(h)) < abs($1.day.timeIntervalSince(h)) } }
         return MacCard {
-            HStack {
+            Columns(spacing: 8, align: .center) {
                 Text(one["name"].exists ? one["name"].text : "Exercise").gmHeading().lineLimit(1)
                 Spacer()
-                GMSegment(selection: $exMeasure, options: [("top_weight", "Top weight"), ("one_rep_max", "Est. max"), ("volume", "Volume")]).frame(width: 310)
+                GMSegment(selection: $exMeasure, options: [("top_weight", "Top weight"), ("one_rep_max", "Est. max"), ("volume", "Volume")]).columnWidth(310)
             }
-            if points.isEmpty { Empty(exercise.isEmpty ? "Pick an exercise on the left." : "Loading.") } else {
+            if points.isEmpty { Empty(exercise.isEmpty ? "Pick an exercise from the records." : "Loading.") } else {
                 Chart {
                     ForEach(points, id: \.id) { LineMark(x: .value("Date", $0.day), y: .value(Self.names[exMeasure] ?? "", $0.s[exMeasure].number)).foregroundStyle(palette.accent).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round)) }
                     if points.count == 1 { PointMark(x: .value("Date", points[0].day), y: .value("Value", points[0].s[exMeasure].number)).foregroundStyle(palette.accent) }
@@ -189,9 +189,11 @@ struct ProgressSection: View {
                         Button { toggle(s, id) } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(MacTheme.muted).rotationEffect(.degrees(open ? 90 : 0))
-                                Text(s["title"].text).font(.callout.weight(.semibold))
-                                Spacer()
-                                Text(facts(s)).font(.callout).foregroundStyle(MacTheme.muted)
+                                Columns(spacing: 3, align: .center) {
+                                    Text(s["title"].text).font(.callout.weight(.semibold))
+                                    Spacer(minLength: 0)
+                                    Text(facts(s)).font(.callout).foregroundStyle(MacTheme.muted)
+                                }.frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityHint(open ? "Folds the sets" : "Shows the sets")
                         if open {
@@ -232,10 +234,14 @@ struct ProgressSection: View {
 /// A plain table. The wide column takes the spare room and may wrap.
 struct SetTable: View {
     @Environment(\.gmPalette) private var palette
+    @Environment(\.gmCompact) private var compact
     let heads: [String]
     let rows: [[String]]
     var wide = -1
     var body: some View {
+        if compact { ScrollView(.horizontal) { table } } else { table }
+    }
+    private var table: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 18, verticalSpacing: 7) {
             GridRow { ForEach(heads.indices, id: \.self) { i in cell(heads[i], i).font(.caption.weight(.medium)).foregroundStyle(MacTheme.muted) } }
             Divider().overlay(palette.cardBorder)
@@ -243,7 +249,10 @@ struct SetTable: View {
         }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
     }
     @ViewBuilder private func cell(_ s: String, _ i: Int) -> some View {
-        if wide == -1 || i == wide { Text(s).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) } else { Text(s).lineLimit(1).fixedSize() }
+        if compact {
+            // Wider than the phone, so it scrolls sideways; long text wraps inside its own column.
+            if s.count > 22 { Text(s).fixedSize(horizontal: false, vertical: true).frame(width: 170, alignment: .leading) } else { Text(s).lineLimit(1).fixedSize() }
+        } else if wide == -1 || i == wide { Text(s).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) } else { Text(s).lineLimit(1).fixedSize() }
     }
 }
 

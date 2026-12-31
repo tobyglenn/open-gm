@@ -24,6 +24,10 @@ fun runPolicyTests(repo: File, work: File): Int {
     }
     test(AddressPolicy.request("https://manager.example/opengm/api/v1/calendar?month=2026-12"), "calendar query")
     test(!AddressPolicy.request("https://manager.example/api/v1/calendar?month=2026-13"), "reject invalid calendar date")
+    for (path in listOf("history/analytics?weeks=12", "library?limit=2000&hidden=1", "exercises/prefs?notes_only=1", "community?kind=all&sort=new&q=leg%20day"))
+        test(AddressPolicy.request("https://192.168.1.5:5002/api/v1/$path"), "a page's own filter: $path")
+    for (bad in listOf("https://192.168.1.5/api/v1/x?token=abc", "https://192.168.1.5/api/v1/x?a=1&token=abc", "https://192.168.1.5/x?a=1", "http://192.168.1.5/api/v1/x?a=1", "https://192.168.1.5/api/v1/x?a=1#b", "https://192.168.1.5/api/v1/x?a=//evil"))
+        test(!AddressPolicy.request(bad), "refused $bad")
     test(!AddressPolicy.request("https://manager.example/api/v1/calendar?month=2026-12&extra=1"), "reject extra manager parameters")
     val today = java.time.LocalDate.of(2028, 3, 1)
     val february = DemoData.month(java.time.YearMonth.of(2028, 2), today).getJSONObject("days")

@@ -15,7 +15,6 @@ import java.util.Locale
 class TrainingCalendar(private val ui: UiActivity, private val remote: Remote) {
     private val today = LocalDate.now()
     private val route = remote.link
-    private val manager = remote.managerBase()
     private val sample = remote.demoMode
     private val monthTitle = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
     private val dayTitle = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
@@ -61,12 +60,10 @@ class TrainingCalendar(private val ui: UiActivity, private val remote: Remote) {
         val version = ++revision
         if (route !== remote.link || !dialog.isShowing) return
         if (sample) return done(sampleData())
-        val base = manager ?: return
-        val target = remote.target
         fun current() = route === remote.link && revision == version && !remote.demoMode
         Thread {
             val value = try {
-                managerCall("GET", base + path, null, target.managerToken, target.managerPin, ::current)
+                remote.askHub("GET", path, null, ::current)
             } catch (e: Exception) {
                 JSONObject().put("error", e.message ?: "Open Manager did not answer.")
             }

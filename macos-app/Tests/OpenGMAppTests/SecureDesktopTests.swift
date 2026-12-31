@@ -225,4 +225,22 @@ final class SecureDesktopTests: XCTestCase {
             print("LATENCY loopback \(mode) release_during_650ms_adjustment_ms=\(ms)")
         }
     }
+
+    /// A project's Python without `cryptography` ran the Hub, but no phone could reach it.
+    func testIncompletePythonIsNotUsed() throws {
+        let venv = FileManager.default.temporaryDirectory.appendingPathComponent("opengm-venv-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: venv) }
+        let files = FileManager.default
+        func add(_ path: String) throws {
+            let file = venv.appendingPathComponent(path)
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            XCTAssertTrue(files.createFile(atPath: file.path, contents: Data(), attributes: [.posixPermissions: 0o755]))
+        }
+        XCTAssertFalse(AppController.complete(venv.path))
+        try add("bin/python")
+        for package in ["flask", "requests"] { try add("lib/python3.14/site-packages/\(package)/__init__.py") }
+        XCTAssertFalse(AppController.complete(venv.path))
+        try add("lib/python3.14/site-packages/cryptography/__init__.py")
+        XCTAssertTrue(AppController.complete(venv.path))
+    }
 }

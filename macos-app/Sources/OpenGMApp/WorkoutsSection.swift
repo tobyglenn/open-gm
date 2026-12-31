@@ -214,11 +214,15 @@ extension HubModel {
     }
 
     func saveFile(_ content: Any, as name: String) throws {
+        #if os(iOS)
+        try share(try JSONSerialization.data(withJSONObject: content, options: [.prettyPrinted, .sortedKeys]), as: name)
+        #else
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-")
         guard panel.runModal() == .OK, let file = panel.url else { return }
         try JSONSerialization.data(withJSONObject: content, options: [.prettyPrinted, .sortedKeys]).write(to: file, options: .atomic)
         say("Saved \(file.lastPathComponent).")
+        #endif
     }
 
     func importWorkouts(_ data: Data?) async throws {
@@ -296,6 +300,7 @@ struct WorkoutPreviewLink<Label: View>: View {
 }
 
 private struct WorkoutPreview: View {
+    @Environment(\.gmCompact) private var compact
     let hub: HubModel
     let code: String
     let name: String
@@ -336,7 +341,8 @@ private struct WorkoutPreview: View {
                 ProgressView("Loading exercises…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(22).frame(width: 500, height: 520, alignment: .topLeading)
+        .padding(22).frame(width: compact ? nil : 500, height: compact ? nil : 520, alignment: .topLeading)
+        .frame(maxWidth: compact ? .infinity : nil, maxHeight: compact ? .infinity : nil, alignment: .topLeading)
         .task(id: attempt) {
             failure = nil
             do {
@@ -352,8 +358,10 @@ private struct WorkoutPreview: View {
 // MARK: - The list
 
 struct WorkoutsSection: View {
+    @Environment(\.gmCompact) private var compact
     @ObservedObject var hub: HubModel
     let open: (String) -> Void
+    @State private var picking = false
 
     private var list: [J] { hub["workouts"]["workouts"].list }
     private func reload() async { await hub.attempt { try await hub.load("account"); if hub["account"]["connected"].bool { try await hub.load("workouts") } } }
@@ -363,18 +371,20 @@ struct WorkoutsSection: View {
             WorkoutEditor(hub: hub, draft: Binding(get: { hub.draft ?? WorkoutDraft() }, set: { if hub.draft != nil { hub.draft = $0 } }))
         } else {
             Page {
-                HStack(spacing: 10) {
+                Columns(spacing: 10, align: .center) {
+                    HStack(spacing: 10) {
                     Text("Your workouts").gmHeading(18)
                     if !list.isEmpty { Text("\(list.count) of 50").font(.callout).foregroundStyle(list.count >= 50 ? MacTheme.amber : MacTheme.muted) }
-                    Spacer()
-                    if hub["account"]["connected"].bool {
+                    }
+                    Spacer(minLength: 0)
+                    if hub["account"]["connected"].bool { HStack(spacing: 10) {
                         Menu("Import") {
                             Button("From a file") { pickFile() }
-                            Button("From the clipboard") { hub.run { try await hub.importWorkouts(NSPasteboard.general.string(forType: .string)?.data(using: .utf8)) } }
+                            Button("From the clipboard") { hub.run { try await hub.importWorkouts(Clipboard.text?.data(using: .utf8)) } }
                         }.menuStyle(.button).buttonStyle(.gm).menuIndicator(.hidden).fixedSize()
                         if !list.isEmpty { Button("Export all") { exportAll() }.buttonStyle(.gm) }
                         Button("New workout") { hub.startDraft(WorkoutDraft()) }.buttonStyle(.gm(.primary))
-                    }
+                    } }
                 }
                 if hub.loaded("account"), !hub["account"]["connected"].bool {
                     MacCard { Empty("Sign in to Speediance to build workouts and save them to your account."); SignInButton(hub: hub) }
@@ -385,6 +395,15 @@ struct WorkoutsSection: View {
                     ForEach(list, id: \.["code"].text) { w in card(w) }
                 }
             }.disabled(hub.openingWorkout).task { await reload() }
+            #if os(iOS)
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { result in
+                hub.run {
+                    let url = try result.get(), allowed = url.startAccessingSecurityScopedResource()
+                    defer { if allowed { url.stopAccessingSecurityScopedResource() } }
+                    try await read(url)
+                }
+            }
+            #endif
         }
     }
 
@@ -400,7 +419,7 @@ struct WorkoutsSection: View {
             }
             HStack(spacing: 8) {
                 Button("Edit") { hub.run { try await hub.edit(code) } }.buttonStyle(.gm(.primary))
-                Button("Plan it") { open("calendar") }.buttonStyle(.gm).help("Opens the calendar, where you can drag it onto a day.")
+                Button("Plan it") { open("calendar") }.buttonStyle(.gm).help("Opens the calendar, where you can put it on a day.")
                 Menu("More") {
                     Button("Keep a copy in the archive") { hub.run { _ = try await hub.api("workouts/archive/from-speediance", "POST", ["code": code]); hub.say("\(name) is in the archive.") } }
                     Button("Export to a file") { hub.run {
@@ -422,15 +441,21 @@ struct WorkoutsSection: View {
     }
 
     private func pickFile() {
+        #if os(iOS)
+        picking = true
+        #else
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        hub.run {
-            guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= 8 * 1024 * 1024 else {
-                throw HubError(errorDescription: "Choose a workout file of 8 MB or less.")
-            }
-            try await hub.importWorkouts(try Data(contentsOf: url, options: .mappedIfSafe))
+        hub.run { try await read(url) }
+        #endif
+    }
+
+    private func read(_ url: URL) async throws {
+        guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= 8 * 1024 * 1024 else {
+            throw HubError(errorDescription: "Choose a workout file of 8 MB or less.")
         }
+        try await hub.importWorkouts(try Data(contentsOf: url))
     }
 
     private func exportAll() {
@@ -448,6 +473,8 @@ struct WorkoutsSection: View {
 // MARK: - The builder
 
 private struct WorkoutEditor: View {
+    @Environment(\.gmCompact) private var compact
+    @State private var adding = false
     @Environment(\.gmPalette) private var palette
     @ObservedObject var hub: HubModel
     @Binding var draft: WorkoutDraft
@@ -458,39 +485,61 @@ private struct WorkoutEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                TextField("Workout name", text: $draft.name).font(.system(size: 15, weight: .semibold)).gmField().frame(maxWidth: 300)
+            Columns(spacing: 10, align: .center) {
+                TextField("Workout name", text: $draft.name).font(.system(size: 15, weight: .semibold)).gmField().columnWidth(max: 300)
                 Text(facts).font(.callout).foregroundStyle(MacTheme.muted).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     .help("Time and calories are estimates.")
-                Spacer(minLength: 0)
+                if !compact { Spacer(minLength: 0) }
+                HStack(spacing: 10) {
                 Button("Close") { if changed { hub.ask("Close without saving your changes?", "Close without saving") { hub.draft = nil } } else { hub.draft = nil } }.buttonStyle(.gm).disabled(saving)
                 Button(saving ? "Saving" : "Save to Speediance") { save() }.buttonStyle(.gm(.primary)).disabled(saving || draft.items.isEmpty || !changed || unavailable)
                     .help(unavailable ? "Remove or replace unavailable exercises before saving." : "Save to your Speediance account.")
                     .keyboardShortcut("s", modifiers: .command)
-            }.padding(.horizontal, 24).padding(.vertical, 12)
+                }
+            }.padding(.horizontal, compact ? 16 : 24).padding(.vertical, 12)
             if unavailable {
-                HStack {
+                Columns(spacing: 8, align: .center) {
                     Label("This workout contains unavailable exercises. Remove or replace them before saving.", systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(MacTheme.amber)
-                    Spacer()
+                    Spacer(minLength: 0)
                     Button("Export a copy") { hub.run { try hub.saveFile(HubModel.file(name: draft.name, unit: hub.lbs ? "lbs" : "kg", items: draft.items), as: draft.name + ".json") } }.buttonStyle(.gm)
                 }.padding(.horizontal, 24).padding(.bottom, 10)
             }
             palette.cardBorder.opacity(0.6).frame(height: 1)
             HStack(spacing: 0) {
-                ExerciseLibrary(hub: hub, draft: $draft).frame(width: 300)
-                palette.cardBorder.opacity(0.6).frame(width: 1)
+                if !compact {
+                    ExerciseLibrary(hub: hub, draft: $draft).frame(width: 300)
+                    palette.cardBorder.opacity(0.6).frame(width: 1)
+                }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        if draft.items.isEmpty { MacCard(title: "Add your first exercise") { Empty("Pick exercises on the left. Each one starts with three sets at the weight Speediance suggests.") } }
+                        if draft.items.isEmpty { MacCard(title: "Add your first exercise") { Empty((compact ? "Tap Add exercises below. " : "Pick exercises on the left. ") + "Each one starts with three sets at the weight Speediance suggests.") } }
                         ForEach(Array(draft.items.enumerated()), id: \.element.id) { i, x in
                             ItemCard(hub: hub, item: item(x), place: i, count: draft.items.count, move: { move(i, to: $0) }, remove: { draft.items.removeAll { $0.id == x.id } })
                         }
                         if !draft.items.isEmpty { balance }
-                    }.padding(20)
-                }
+                    }.padding(compact ? 16 : 20)
+                }.scrollDismissesKeyboard(.interactively)
+            }
+            if compact {
+                Button("Add exercises") { adding = true }.buttonStyle(.gm(.primary)).controlSize(.large).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity).background(palette.barBackground)
             }
         }
+        .sheet(isPresented: $adding) { picker }
+    }
+
+    /// The phone's exercise list. It stays open, so several can be added in a row.
+    private var picker: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("\(draft.items.count) in this workout").gmHeading()
+                Spacer()
+                Button("Done") { adding = false }.buttonStyle(.gm(.primary))
+            }.padding([.horizontal, .top], 16)
+            ExerciseLibrary(hub: hub, draft: $draft)
+            if hub.noticeIsBad, !hub.notice.isEmpty { Text(hub.notice).font(.callout).foregroundStyle(MacTheme.amber).padding(16) }
+        }.background(palette.detailBackground).environment(\.gmCompact, true)
     }
 
     private var facts: String {
@@ -534,6 +583,16 @@ private struct WorkoutEditor: View {
     }
 }
 
+extension View {
+    func numberEntry() -> some View {
+        #if os(iOS)
+        keyboardType(.decimalPad)
+        #else
+        self
+        #endif
+    }
+}
+
 /// A number you type. The value always stays inside its limits; what you type is tidied when you leave the field.
 private struct NumberField: View {
     let label: String
@@ -545,7 +604,7 @@ private struct NumberField: View {
 
     private var shown: String { value.formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) }
     var body: some View {
-        TextField(label, text: $text).monospacedDigit().gmField().focused($focused).accessibilityLabel(label)
+        TextField(label, text: $text).monospacedDigit().numberEntry().gmField().focused($focused).accessibilityLabel(label)
             .help("\(range.lowerBound.formatted()) to \(range.upperBound.formatted(.number.grouping(.never)))")
             .onAppear { text = shown }
             .onChange(of: value) { if !focused { text = shown } }
@@ -558,6 +617,7 @@ private struct NumberField: View {
 }
 
 private struct ItemCard: View {
+    @Environment(\.gmCompact) private var compact
     @Environment(\.gmPalette) private var palette
     @ObservedObject var hub: HubModel
     @Binding var item: WorkoutItem
@@ -588,7 +648,9 @@ private struct ItemCard: View {
                         Button("Move to the top") { move(0) }.disabled(place == 0)
                         Button("Move to the bottom") { move(count - 1) }.disabled(place == count - 1)
                         Button("What I did before") { showPast = true; hub.run { past = try await hub.api("history/exercises/" + HubModel.escape(item.exerciseID))["sessions"].list } }
+                        #if os(macOS)
                         Button("Video and details on the web") { hub.openWeb("/exercise/" + HubModel.escape(item.exerciseID)) }
+                        #endif
                         Divider()
                         Button("Remove", role: .destructive, action: remove)
                     } label: { Image(systemName: "ellipsis") }.menuStyle(.button).menuIndicator(.hidden).fixedSize().accessibilityLabel("More for \(item.name)")
@@ -617,8 +679,8 @@ private struct ItemCard: View {
                     Text(item.goal == "sec" ? "Seconds" : item.goal == "kcal" ? "Calories" : "Reps").frame(maxWidth: .infinity, alignment: .leading)
                     Text(weightLabel).frame(maxWidth: .infinity, alignment: .leading)
                     Text("Rest (s)").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Resistance")
-                    Text("").frame(width: 22)
+                    if !compact { Text("Resistance") }
+                    Text("").frame(width: compact ? 36 : 22)
                 }.font(.caption.weight(.medium)).foregroundStyle(MacTheme.muted)
                 ForEach(Array(item.sets.enumerated()), id: \.element.id) { i, s in row(i, s) }
             }.disabled(item.unavailable)
@@ -632,17 +694,31 @@ private struct ItemCard: View {
             Text(name).font(.callout.monospacedDigit()).foregroundStyle(MacTheme.muted).lineLimit(1).fixedSize()
             HStack(spacing: 6) {
                 NumberField(label: "Reps, set \(name)", value: Binding(get: { Double(set.wrappedValue.reps) }, set: { set.wrappedValue.reps = Int($0) }), range: item.unit(s) == "sec" ? 1...3600 : r.reps)
-                if item.goal.isEmpty { Button(s.unit == "sec" ? "sec" : "reps") { set.wrappedValue.unit = s.unit == "sec" ? "reps" : "sec"
+                if item.goal.isEmpty, compact { if s.unit == "sec" { Text("s").font(.caption).foregroundStyle(MacTheme.muted) } }
+                else if item.goal.isEmpty { Button(s.unit == "sec" ? "sec" : "reps") { set.wrappedValue.unit = s.unit == "sec" ? "reps" : "sec"
                     if s.unit == "sec" { set.wrappedValue.reps = Int(min(max(Double(s.reps), r.reps.lowerBound), r.reps.upperBound)) } }.buttonStyle(.gm).controlSize(.small).fixedSize().help("Switch between reps and seconds") }
             }
             NumberField(label: "\(weightLabel), set \(name)", value: set.weight, range: r.weight, step: r.step)
             NumberField(label: "Rest in seconds, set \(name)", value: Binding(get: { Double(set.wrappedValue.rest) }, set: { set.wrappedValue.rest = Int($0) }), range: r.rest)
+            if compact { setMenu(i, set, name) } else {
             Choice(label: "Resistance, set \(name)", selection: set.mode, options: [(1, "Standard"), (2, "Chains"), (3, "Eccentric")])
             if !item.oneSide || i % 2 == 0 {
                 Button { drop(i) } label: { Image(systemName: "xmark").font(.caption).foregroundStyle(MacTheme.muted).frame(width: 22, height: 22).contentShape(Rectangle()) }
                     .buttonStyle(.plain).disabled(item.sets.count <= (item.oneSide ? 2 : 1)).help("Remove this set").accessibilityLabel("Remove set \(i / (item.oneSide ? 2 : 1) + 1)")
             } else { Text("").frame(width: 22) }
+            }
         }
+    }
+
+    /// On a phone, the resistance and the rarer choices for a set share one button.
+    private func setMenu(_ i: Int, _ set: Binding<WorkoutSet>, _ name: String) -> some View {
+        Menu {
+            Picker("Resistance", selection: set.mode) { Text("Standard").tag(1); Text("Chains").tag(2); Text("Eccentric").tag(3) }
+            if item.goal.isEmpty { Picker("Count", selection: set.unit) { Text("Reps").tag("reps"); Text("Seconds").tag("sec") } }
+            Button("Remove this set", role: .destructive) { drop(i) }.disabled(item.sets.count <= (item.oneSide ? 2 : 1))
+        } label: {
+            Text(set.wrappedValue.mode == 2 ? "CH" : set.wrappedValue.mode == 3 ? "EC" : "•••").font(.caption.weight(.bold)).foregroundStyle(MacTheme.muted).frame(width: 36, height: 42).contentShape(Rectangle())
+        }.accessibilityLabel("Resistance and more, set \(name)")
     }
 
     private var history: some View {
@@ -654,7 +730,7 @@ private struct ItemCard: View {
                     VStack(alignment: .leading, spacing: 2) { Text(p["date"].day).font(.callout.weight(.semibold)); Text(setText(p["sets"].list)).font(.caption).foregroundStyle(MacTheme.muted).fixedSize(horizontal: false, vertical: true) }
                 }
             } else { ProgressView().controlSize(.small) }
-        }.padding(16).frame(width: 300, alignment: .leading)
+        }.padding(16).columnWidth(300)
     }
 
     private func binding(_ s: WorkoutSet) -> Binding<WorkoutSet> {
@@ -740,7 +816,9 @@ private struct ExerciseLibrary: View {
                 let hidden = e["hidden"].bool
                 Button(hidden ? "Show again" : "Hide this exercise") { pref(id, name, "hidden", ["is_hidden": !hidden], hidden ? "\(name) is back in the list." : "\(name) is hidden. Find it again under Hidden.") }
             }
+            #if os(macOS)
             Button("Video and details on the web") { hub.openWeb("/exercise/" + HubModel.escape(id)) }
+            #endif
         }
     }
 

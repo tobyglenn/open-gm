@@ -80,6 +80,12 @@ class DemoTransport : Transport {
 
     fun setMode(m: String) = synchronized(this) { mode = m }
 
+    /** "home" or "rest" while the pretend machine shows one of those instead of a mode. */
+    private var screen: String? = null
+    fun show(name: String) = synchronized(this) {
+        if (name == "home" || name == "rest") { screen = name; on = false } else { screen = null; mode = name }
+    }
+
     private val overlays = JSONObject()
     private var skipRest = false
     override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int, current: () -> Boolean): JSONObject = synchronized(this) {
@@ -111,8 +117,9 @@ class DemoTransport : Transport {
                 "remove_all_bands", "add_levels", "remove_levels"))
             return reply(action, false, "weight_is_on", "Turn the weight off before changing this setting.")
         when (action) {
-            "turn_on" -> on = true
+            "turn_on" -> { on = true; screen = null }
             "turn_off" -> on = false
+            "end_rest" -> screen = null
             "add_weight" -> weight = (weight + lbs(delta)).coerceAtMost(220.0)
             "remove_weight" -> weight = (weight - lbs(delta)).coerceAtLeast(5.0)
             "set_weight", "change_weight" -> weight = lbs(p.optDouble("to_weight", p.optDouble("weight", weight))).coerceIn(5.0, 220.0)
@@ -141,13 +148,19 @@ class DemoTransport : Transport {
         val lifting = mode == "free_lift" || mode == "guided"
         val hasExtra = lifting && (resistance == "chain" || resistance == "eccentric")
         fun n(v: Any?) = v ?: JSONObject.NULL
-        return JSONObject().put("page", if (mode == "guided") "workout" else "lift").put("mode", mode).put("weight_on", on).put("weight_value", n(if (lifting) weight else null))
+        val workout = JSONObject()
+        if (lifting) workout.put("exercise", "Barbell Bench Press").put("set", 1).put("sets", 3).put("reps", if (on) 7 else 0).put("reps_target", 12)
+            .put("volume", 2400).put("calories", 86).put("seconds", 754).put("next_exercise", n(if (screen == "rest") "Barbell Row" else null))
+        screen?.let { return JSONObject().put("page", it).put("mode", JSONObject.NULL).put("weight_on", JSONObject.NULL).put("controller_ready", true)
+            .put("workout", if (it == "rest") workout else JSONObject()).put("auto_skip_rest", skipRestState()) }
+        return JSONObject().put("workout", workout).put("page", if (mode == "guided") "workout" else "lift").put("mode", mode).put("weight_on", on).put("weight_value", n(if (lifting) weight else null))
             .put("extra_weight_value", n(if (hasExtra) extra else null)).put("unit", "lbs").put("implement", implement)
             .put("resistance_mode", resistance).put("assistance", assistance).put("rowing_level", n(if (mode == "rowing") level else null))
             .put("pilates_bands", JSONArray(bands)).put("exercise_name", if (lifting) "Barbell Bench Press" else JSONObject.NULL)
             .put("active_note", if (lifting) "Keep elbows in and lower slowly." else "").put("controller_ready", true)
-            .put("auto_skip_rest", JSONObject().put("enabled", skipRest).put("skipped", 0).put("stuck", false).put("unknown_buttons", JSONArray()))
+            .put("auto_skip_rest", skipRestState())
     }
+    private fun skipRestState() = JSONObject().put("enabled", skipRest).put("skipped", 0).put("stuck", false).put("unknown_buttons", JSONArray())
 }
 
 /**
@@ -248,19 +261,20 @@ fun describeReply(action: String, r: JSONObject): String {
     }
 }
 
-/** One request to Open Manager. Never on the main thread. */
-fun managerCall(method: String, url: String, body: JSONObject?, token: String, pin: String, current: () -> Boolean = { true }): JSONObject {
+/** One request to Open Manager, returning its status and text. Never on the main thread.
+ * [revision] names the Speediance session a change was made for, so it can't land in another account. */
+fun managerSend(method: String, url: String, body: JSONObject?, token: String, pin: String, revision: String = "", wait: Int = 0, current: () -> Boolean = { true }): Pair<Int, String> {
     if (!AddressPolicy.request(url)) throw IOException("Use the HTTPS address from Open Manager.")
     if (token.isNotEmpty() && !AddressPolicy.secret(token)) throw IOException("Check your Open Manager token.")
     checkCurrent(current)
     val conn = SecureTransport.https(url, pin)
-    // The subscribed provider can take up to a minute to produce a draft.
-    if (url.endsWith("/api/v1/workout-builder/draft")) conn.readTimeout = 75_000
+    if (wait > 0) conn.readTimeout = wait
     var consumed = false
     try {
         checkCurrent(current)
         conn.requestMethod = method
         if (token.isNotEmpty()) conn.setRequestProperty("Authorization", "Bearer $token")
+        if (revision.isNotEmpty()) conn.setRequestProperty("X-OpenGM-Session", revision)
         if (body != null) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
@@ -270,14 +284,22 @@ fun managerCall(method: String, url: String, body: JSONObject?, token: String, p
             checkCurrent(current)
             conn.outputStream.use { checkCurrent(current); it.write(bytes) }
         }
-        val ok = conn.responseCode in 200..299
-        if (conn.responseCode in 300..399) throw IOException("Open Manager redirected this request. Enter the final address in Connection.")
-        if (conn.responseCode in listOf(401, 403)) throw IOException("Check the Open Manager token and its permissions in Access.")
-        val text = (if (ok) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val code = conn.responseCode
+        if (code in 300..399) throw IOException("Open Manager redirected this request. Enter the final address in Connection.")
+        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        checkCurrent(current)
         consumed = true
-        val o = runCatching { JSONObject(text) }.getOrNull() ?: throw IOException("Open Manager did not return data. Check the address.")
-        return if (ok || o.has("error")) o else o.put("error", "Open Manager answered ${conn.responseCode}.")
+        return code to text
     } catch (_: javax.net.ssl.SSLException) {
         throw IOException("Could not verify Open Manager. Check the HTTPS address or pair again to trust the new certificate.")
     } finally { if (!consumed) conn.disconnect() }
+}
+
+/** One request that reads or sends JSON, for the app's own tabs. Never on the main thread. */
+fun managerCall(method: String, url: String, body: JSONObject?, token: String, pin: String, current: () -> Boolean = { true }): JSONObject {
+    // The subscribed provider can take up to a minute to produce a draft.
+    val (code, text) = managerSend(method, url, body, token, pin, wait = if (url.endsWith("/api/v1/workout-builder/draft")) 75_000 else 0, current = current)
+    if (code == 401 || code == 403) throw IOException("Check the Open Manager token and its permissions in Access.")
+    val o = runCatching { JSONObject(text) }.getOrNull() ?: throw IOException("Open Manager did not return data. Check the address.")
+    return if (code in 200..299 || o.has("error")) o else o.put("error", "Open Manager answered $code.")
 }

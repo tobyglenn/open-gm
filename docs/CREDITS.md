@@ -45,4 +45,11 @@ Exercise pages without a coach or video follow [pull request 1](https://github.c
 - `Fechinator/gym-monster-voice-control` (MIT) and `mattack65/hey-monster` (MIT) were read for ideas about USB and voice control.
 - The feature list was inspired by `gmvoice.tech` and `gm-manager.com`. None of their code is used.
 
+The phone apps carry Python 3.14 (PSF License 2), from python.org for Android and from BeeWare's Python-Apple-support for iPhone. It includes
+OpenSSL (Apache License 2.0), SQLite (public domain), libffi (MIT), mpdecimal (BSD), bzip2, XZ and Zstandard (BSD). With it come Flask, Werkzeug,
+Jinja, MarkupSafe, Click, ItsDangerous, Blinker, Requests, urllib3, idna, charset-normalizer and certifi. Their licenses are inside each app.
+
+The Android app also carries the Open GM software for the M5 StickS3 with [its notices](../firmware/sticks3/THIRD_PARTY_NOTICES.txt), and
+Espressif's [esp-flasher-stub](../firmware/sticks3/loader/README.md) (MIT), which writes it to the Stick.
+
 Speediance and Gym Monster are names of their owner. This project is not made, approved or supported by Speediance.

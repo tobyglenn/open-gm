@@ -162,6 +162,12 @@ public final class DemoTransport: Transport {
             }
         }
     }
+    /// "home" or "rest" while the pretend machine shows one of those instead of a mode.
+    private var screen: String?
+    public func show(_ name: String) {
+        if name == "home" || name == "rest" { lock.withLock { screen = name; on = false } }
+        else { lock.withLock { screen = nil }; mode = name }
+    }
     private var on = false, weight = 25.0, extra = 5.0, level = 3
     private var resistance = "standard", implement = "barbell", assistance = "zero"
     private var bands: [String] = []
@@ -206,8 +212,9 @@ public final class DemoTransport: Transport {
                     if up { bands.append("yellow") } else if !bands.isEmpty { bands.removeLast() }
                 } else { weight = max(5, min(220, weight + (up ? 5 : -5))) }
             }
-        case "turn_on": on = true
+        case "turn_on": on = true; screen = nil
         case "turn_off": on = false
+        case "end_rest": screen = nil
         case "add_weight": weight = min(220, weight + lbs(number("delta") ?? 5))
         case "remove_weight": weight = max(5, weight - lbs(number("delta") ?? 5))
         case "set_weight", "change_weight": weight = min(220, max(5, lbs(number("to_weight") ?? number("weight") ?? weight)))
@@ -246,7 +253,11 @@ public final class DemoTransport: Transport {
     private func state() -> [String: Any] {
         let lifting = currentMode == "free_lift" || currentMode == "guided"
         let guided = currentMode == "guided" || currentMode == "pilates"
-        return ["mode": currentMode, "page": guided ? "workout" : "lift", "weight_on": on, "weight_value": lifting ? weight : NSNull(),
+        let workout: [String: Any] = lifting ? ["exercise": exercises[step], "set": 1, "sets": 3, "reps": on ? 7 : 0, "reps_target": 12, "volume": 2400,
+                                                 "calories": 86, "seconds": 754, "next_exercise": screen == "rest" ? exercises[(step + 1) % exercises.count] : NSNull()] : [:]
+        if let screen { return ["mode": NSNull(), "page": screen, "weight_on": NSNull(), "controller_ready": true, "workout": screen == "rest" ? workout : [:],
+                                "auto_skip_rest": ["enabled": skipRest, "skipped": 0, "stuck": false, "unknown_buttons": [String]()] as [String: Any]] }
+        return ["mode": currentMode, "page": guided ? "workout" : "lift", "workout": workout, "weight_on": on, "weight_value": lifting ? weight : NSNull(),
                 "extra_weight_value": lifting && (resistance == "chain" || resistance == "eccentric") ? extra : NSNull(), "unit": "lbs",
                   "implement": implement, "resistance_mode": resistance, "assistance": assistance, "rowing_level": currentMode == "rowing" ? level : NSNull(),
                   "pilates_bands": currentMode == "pilates" ? bands : [], "exercise_name": lifting ? exercises[step] : NSNull(),

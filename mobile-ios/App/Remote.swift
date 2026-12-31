@@ -9,7 +9,6 @@ import OpenGMVoiceCore
 
 struct Settings: Codable, Equatable {
     var mode = "free_lift"
-    var followMachine = true
     var wakeRequired = false
     var wakeWord = "fred"
     var ringMode = false
@@ -104,6 +103,9 @@ final class Remote: ObservableObject {
     private var enrollmentID = UUID()
     private var micRequestID = UUID()
     private var plannerID: UUID?
+    private(set) var away = false
+    private var hubMachine = ""
+    private var sharedFor: UUID?
     private var commandRevision = 0
     private var pendingArchive: URL?
     private var previousMode: String?
@@ -181,7 +183,13 @@ final class Remote: ObservableObject {
         link.mode = settings.connection
         link.demoMode = settings.demo
         commands = WorkoutCommands(link: link)
-        manager = ManagerConnection(pairing: p)
+        let local = onPhone
+        manager = ManagerConnection(pairing: p, phone: local ? { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.askPhone($0, $1, $2, $3)
+        } : nil)
+        let hub = manager!
+        HubModel.connect(p.managerReady || local ? { try await hub.send($0, $1, $2, revision: $3) } : nil, onPhone: local)
     }
 
     private func resetConnection() {
@@ -252,6 +260,7 @@ final class Remote: ObservableObject {
             throw LinkError("Could not save this pairing to Keychain. Unlock the device and try again.")
         }
         pairing = valid
+        away = false
         if settings.demo { setDemo(false) } else { resetConnection() }
         if settings.connection == "wifi", valid.helper_host.isEmpty, valid.helperReady { settings.connection = "hybrid" }
         say("Paired with \(valid.host_name).")
@@ -261,12 +270,59 @@ final class Remote: ObservableObject {
         guard !changingConnectionUnsafe else { throw LinkError("Wait for the command to finish and turn the weight off first.") }
         guard store.forget() else { throw LinkError("Could not remove the pairing from Keychain. Unlock the device and try again.") }
         pairing = Pairing()
+        away = false
         resetConnection()
     }
 
     var isSetUp: Bool { settings.demo || (pairing.helperReady && (!pairing.helper_host.isEmpty || settings.connection != "wifi")) }
     var managerBase: String? { settings.demo ? nil : pairing.managerAddress?.absoluteString }
-    var managerReady: Bool { settings.demo || pairing.managerReady }
+    var managerReady: Bool { settings.demo || pairing.managerReady || onPhone }
+    /// True when the Hub inside this app answers, because there is no computer to ask.
+    var onPhone: Bool { !settings.demo && (away || !pairing.managerReady) && PhoneHub.available }
+
+    /// The paired computer can't be reached, so this device's own Hub stands in until the app closes or the pairing changes.
+    func usePhone(_ on: Bool) {
+        guard !changingConnectionUnsafe else { return say("Wait for the command to finish and turn the weight off first.", false) }
+        away = on
+        resetConnection()
+    }
+
+    private func askPhone(_ path: String, _ method: String, _ body: [String: Any]?, _ revision: String) async throws -> (Data, Int) {
+        let machine = pairing
+        if machine.helperReady, !machine.helper_host.isEmpty, hubMachine != machine.helper_host + machine.helper_token {
+            // So its notes reach the Gym Monster this device is paired with.
+            _ = try await PhoneHub.send("/api/v1/helper/config", "PUT", ["host": machine.helper_host, "port": machine.helper_port,
+                                                                         "token": machine.helper_token, "encrypted": machine.helper_encrypted], "")
+            hubMachine = machine.helper_host + machine.helper_token
+        }
+        return try await PhoneHub.send(path, method, body, revision)
+    }
+
+    /// Signing in on one is enough: whichever of the paired computer and this device is signed in to Speediance signs in the other.
+    /// The session is passed over the pinned connection, never a password.
+    func shareSignIn() async {
+        guard !settings.demo, pairing.managerReady, !away, PhoneHub.available, sharedFor != sessionID else { return }
+        let stamp = sessionID, computer = manager!, path = "api/v1/account/session"
+        let phone = ManagerConnection(pairing: Pairing(), phone: { try await PhoneHub.send($0, $1, $2, $3) })
+        sharedFor = stamp
+        do {
+            let theirs = try await computer.request("GET", path), ours = try await phone.request("GET", path)
+            guard stamp == sessionID, let there = theirs["connected"] as? Bool, let here = ours["connected"] as? Bool, there != here else { return }
+            if there { _ = try await phone.request("POST", path, theirs) }
+            else {
+                _ = try await computer.request("POST", path, ours)
+                guard stamp == sessionID else { return }
+                try? await HubModel.shared.refreshAccount()
+                await refreshDashboard()
+            }
+        } catch { if stamp == sessionID { sharedFor = nil } }   // tried again the next time the Dashboard opens
+    }
+    /// After someone signs in, the other device is told again.
+    func signedIn() async { sharedFor = nil; await shareSignIn(); await refreshDashboard() }
+    func signOutOfPhone() async {
+        _ = try? await manager.request("POST", "api/v1/account/logout", [:])
+        resetConnection()
+    }
     var wifiAvailable: Bool { !settings.demo && pairing.helperReady && !pairing.helper_host.isEmpty }
 
     /// Keep tokens out of stream URLs and caches.
@@ -304,7 +360,7 @@ final class Remote: ObservableObject {
                 }
                 if NSDictionary(dictionary: s) != state.map({ NSDictionary(dictionary: $0) }) { state = s }
                 if linkName != route.active { linkName = route.active; passedOn = nil }
-                if settings.followMachine, !settings.demo, !opening, let m = s["mode"] as? String,
+                if !settings.demo, !opening, let m = s["mode"] as? String,
                    m != settings.mode, Self.modes.contains(where: { $0.0 == m }) { settings.mode = m }
                 if !passingNotes { Task { await passOnNotes() } }
             } catch {
@@ -362,16 +418,26 @@ final class Remote: ObservableObject {
     private static let guardText = ["speaker_mismatch": "that did not sound like you.", "too_noisy": "too noisy to be sure it was you.", "too_short": "that was too short to check.",
                                     "no_voiceprint_for_mic": "record your voice with this microphone first.", "audio_unavailable": "there was no sound to check."]
 
-    /// The machine has no page to open for a guided workout. That starts from its own list.
+    /// Practice has no machine to follow, so its pretend one is switched here.
+    func showDemo(_ screen: String) {
+        guard settings.demo, !working else { return }
+        demo.show(screen)
+        say("")
+        if Self.modes.contains(where: { $0.0 == screen }) { settings.mode = screen }
+        poll()
+    }
+
+    /// Opens Free Lift, Pilates or Rowing on the machine. A guided workout starts from its own list there.
     func open(_ mode: String) {
+        if settings.demo { return showDemo(mode) }
         guard !working else { return }
-        if !settings.demo, state?["weight_on"] as? Bool == true {
+        if state?["weight_on"] as? Bool == true {
             return say("Turn off the weight before switching modes.", false)
         }
         lastHeard = ""
         say("")
         settings.mode = mode
-        guard isSetUp, !settings.demo, mode != "guided", let page = state?["page"] as? String,
+        guard isSetUp, mode != "guided", let page = state?["page"] as? String,
               page == "home" || page == "lift" else { return poll() }
         opening = true
         let stamp = sessionID, task = submit([("open_mode", ["mode": mode])])
@@ -679,7 +745,7 @@ final class Remote: ObservableObject {
     // Open Manager
 
     private func passOnNotes() async {
-        guard !passingNotes, link.active == "Wi-Fi", !settings.demo, pairing.managerReady else { return }
+        guard !passingNotes, link.active == "Wi-Fi", !settings.demo, managerReady else { return }
         if let p = passedOn, Date().timeIntervalSince(p.at) < 120 { return }
         let stamp = sessionID, route = link!
         passingNotes = true
@@ -827,7 +893,7 @@ final class Remote: ObservableObject {
     }
 
     func syncHealth(to requestedSession: UUID) async {
-        guard requestedSession == sessionID, !settings.demo, pairing.managerReady, !uploadingHealth, !loadingHealth else { return }
+        guard requestedSession == sessionID, !settings.demo, managerReady, !uploadingHealth, !loadingHealth else { return }
         guard HealthSync.available else { healthNote = "Apple Health is unavailable on this device."; return }
         let service = manager!
         uploadingHealth = true
@@ -843,7 +909,7 @@ final class Remote: ObservableObject {
                 healthNote = "No readable Health data for the last 30 days. Check Open GM access in Apple Health. Nothing was sent."
                 return
             }
-            healthNote = "Sending to Open Manager…"
+            healthNote = onPhone ? "Saving…" : "Sending to Open Manager…"
             let result = try await service.request("POST", "api/v1/health/import", payload)
             guard requestedSession == sessionID else { return }
             guard let measurements = result["imported_metrics"] as? Int, let activities = result["imported_activities"] as? Int else {

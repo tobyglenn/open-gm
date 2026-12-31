@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// The training month: what is planned, what was done, and workouts to drag onto a day.
 struct CalendarSection: View {
     @Environment(\.gmPalette) private var palette
+    @Environment(\.gmCompact) private var compact
     @ObservedObject var hub: HubModel
     let open: (String) -> Void
     @AppStorage("opengm.weekStartsOn") private var weekStart = Calendar.current.firstWeekday == 1 ? 1 : 2   // 1 is Sunday, 2 is Monday
@@ -93,7 +94,7 @@ struct CalendarSection: View {
     var body: some View {
         let data = hub[path], all = data["days"].dict
         Page {
-            HStack(alignment: .top, spacing: 16) {
+            Columns {
                 MacCard {
                     HStack(spacing: 8) {
                         if let first = J.date(month + "-01") {
@@ -103,7 +104,7 @@ struct CalendarSection: View {
                             }
                         }
                         Spacer()
-                        Choice(label: "First day of the week", selection: $weekStart, options: [(2, "Starts Monday"), (1, "Starts Sunday")])
+                        if !compact { Choice(label: "First day of the week", selection: $weekStart, options: [(2, "Starts Monday"), (1, "Starts Sunday")]) }
                         Button("Today") { month = String(today.prefix(7)); picked = today }.buttonStyle(.gm)
                         Button { turn(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.gm).accessibilityLabel("Previous month").help("Previous month")
                         Button { turn(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.gm).accessibilityLabel("Next month").help("Next month")
@@ -114,31 +115,32 @@ struct CalendarSection: View {
                             Text(Calendar.current.shortStandaloneWeekdaySymbols[(weekStart - 1 + i) % 7]).font(.caption.weight(.medium)).foregroundStyle(MacTheme.muted).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 7)
                         }
                         ForEach(Array(days.enumerated()), id: \.offset) { _, day in
-                            if let day { cell(day, all[day] ?? J()) } else { Color.clear.frame(height: 92) }
+                            if let day { cell(day, all[day] ?? J()) } else { Color.clear.frame(height: compact ? 54 : 92) }
                         }
                     }
                     Empty(summary(all))
+                    if compact { Choice(label: "First day of the week", selection: $weekStart, options: [(2, "Starts Monday"), (1, "Starts Sunday")]).controlSize(.small) }
                 }
                 VStack(spacing: 16) {
                     detail(all[picked] ?? J(), unit: data["unit"].text)
-                    MacCard(title: "Your workouts", subtitle: workouts.isEmpty ? nil : "Click to see exercises or drag onto a day.") {
+                    MacCard(title: "Your workouts", subtitle: workouts.isEmpty ? nil : compact ? "Tap one to see its exercises. To plan it, pick a day above, then Add a workout." : "Click to see exercises or drag onto a day.") {
                         if workouts.isEmpty { Empty(hub["account"]["connected"].bool || !hub.loaded("account") ? "No workouts yet." : "Sign in to Speediance to see your workouts and plan them.") }
                         if hub.loaded("account"), !hub["account"]["connected"].bool { SignInButton(hub: hub) }
                         ForEach(workouts, id: \.["code"].text) { w in
                             WorkoutPreviewLink(hub: hub, code: w["code"].text, name: w["name"].text) {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "line.3.horizontal").font(.caption).foregroundStyle(MacTheme.muted)
+                                    if !compact { Image(systemName: "line.3.horizontal").font(.caption).foregroundStyle(MacTheme.muted) }
                                     Text(w["name"].text).font(.callout.weight(.medium)).lineLimit(1)
                                     Spacer(minLength: 0)
                                     Text("\(w["minutes"].count) min").font(.caption).foregroundStyle(MacTheme.muted)
                                 }
                             }
-                            .padding(.horizontal, 10).frame(height: 32).background(palette.cardSurfaceAlt, in: RoundedRectangle(cornerRadius: 7))
+                            .padding(.horizontal, 10).frame(height: compact ? 44 : 32).background(palette.cardSurfaceAlt, in: RoundedRectangle(cornerRadius: 7))
                             .contentShape(Rectangle()).draggable("new|\(w["code"].text)|")
                         }
                         Button("Edit workouts") { open("workouts") }.buttonStyle(.gm)
                     }
-                }.frame(width: 290)
+                }.columnWidth(290)
             }
         }
         .task(id: month) { await reload() }
@@ -160,7 +162,13 @@ struct CalendarSection: View {
         return VStack(alignment: .leading, spacing: 3) {
             Text(String(Int(day.suffix(2)) ?? 0)).font(.caption.weight(isToday ? .bold : .medium).monospacedDigit()).foregroundStyle(isToday ? MacTheme.ink : MacTheme.muted)
                 .frame(minWidth: 18, minHeight: 18).background(isToday ? palette.accent : .clear, in: RoundedRectangle(cornerRadius: 5))
-            ForEach(Array(rows.prefix(rows.count > 3 ? 2 : 3).enumerated()), id: \.offset) { _, r in
+            if compact, !rows.isEmpty {
+                HStack(spacing: 2) {
+                    ForEach(Array(rows.prefix(rows.count > 3 ? 2 : 3).enumerated()), id: \.offset) { _, r in Image(systemName: r.icon).font(.system(size: 9, weight: .bold)).foregroundStyle(r.color) }
+                    if rows.count > 3 { Text("+").font(.caption2).foregroundStyle(MacTheme.muted) }
+                }.frame(maxWidth: .infinity)
+            }
+            if !compact { ForEach(Array(rows.prefix(rows.count > 3 ? 2 : 3).enumerated()), id: \.offset) { _, r in
                 let line = HStack(spacing: 2) {
                     Image(systemName: r.icon).font(.system(size: 8, weight: .bold)).foregroundStyle(r.color)
                     Text(r.title).font(.system(size: 11)).lineLimit(rows.count == 1 ? 3 : 1)
@@ -168,11 +176,11 @@ struct CalendarSection: View {
                 }.padding(.horizontal, 2).padding(.vertical, 2).frame(minHeight: 18)
                     .background(palette.cardSurfaceAlt, in: RoundedRectangle(cornerRadius: 4)).help(r.title)
                 if let drag = r.drag { line.draggable(drag) } else { line }
-            }
-            if rows.count > 3 { Text("\(rows.count - 2) more").font(.system(size: 10)).foregroundStyle(MacTheme.muted).padding(.leading, 5) }
+            } }
+            if !compact, rows.count > 3 { Text("\(rows.count - 2) more").font(.system(size: 10)).foregroundStyle(MacTheme.muted).padding(.leading, 5) }
             Spacer(minLength: 0)
         }
-        .padding(5).frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92, alignment: .topLeading)
+        .padding(5).frame(maxWidth: .infinity, minHeight: compact ? 54 : 92, maxHeight: compact ? 54 : 92, alignment: .topLeading)
         .background(target == day ? palette.accent.opacity(0.22) : palette.detailBackground.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(isPicked || target == day ? palette.accent : palette.cardBorder.opacity(0.6), lineWidth: isPicked ? 1.5 : 1))
         .contentShape(Rectangle()).onTapGesture { picked = day }

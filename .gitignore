@@ -81,3 +81,8 @@ GoogleService-Info.plist
 
 # Arduino flash layout for the StickS3 voice build
 !firmware/sticks3/OpenGMStickS3/partitions.csv
+# The phone's own Hub, packed by phone-hub/build_android.sh.
+mobile-android/assets/hub.zip
+mobile-android/assets/opengm-sticks3.bin
+mobile-android/assets/stick-loader.json
+mobile-android/assets/stick-notices.txt

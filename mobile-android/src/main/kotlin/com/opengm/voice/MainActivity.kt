@@ -14,6 +14,7 @@ import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
@@ -56,6 +57,7 @@ class MainActivity : UiActivity() {
         discovery = HostDiscovery(this, handler) { hosts ->
             discoveredHosts = hosts
             updateDevices()
+            training.computersChanged()
         }
         buildShell()
         if (savedInstanceState == null) handleLink(intent)
@@ -78,12 +80,13 @@ class MainActivity : UiActivity() {
                 listenWhenAllowed = null
                 shortcutDialog?.dismiss()
                 guardDialog?.dismiss()
+                lookForComputers()
             }
             updateConnPill()
             recBanner.visibility = if (remote.debug.isRecording) View.VISIBLE else View.GONE
             if (changed || activeTab == "remote") renderCurrentTab()
         }
-        if (pairDialog?.isShowing == true && !remote.demoMode) discovery.start()
+        lookForComputers()
         remote.engine.registerDeviceCallback()
         handler.post(poll)
         remote.onChange?.invoke()
@@ -228,7 +231,7 @@ class MainActivity : UiActivity() {
             addView(pageContainer)
         }
         outer.addView(scroll)
-        training = TrainingPages(this, remote, pageContainer, scroll, ::openConnectionSheet, ::openPrivacy, ::withMic)
+        training = TrainingPages(this, remote, pageContainer, scroll, ::openConnectionSheet, { computers().map { c -> c.name to { requestNearbyPair(c) } } }, ::openPrivacy, ::withMic)
 
         // Fixed bottom navigation bar
         bottomBar = LinearLayout(this).apply {
@@ -375,9 +378,12 @@ class MainActivity : UiActivity() {
     private fun renderRemote() {
         val s = remote.state
         val on = if (s == null || s.isNull("weight_on")) null else s.optBoolean("weight_on")
-        val home = s.str("page") == "home"
+        val scene = MachineScene.of(s)
+        val progress = WorkoutProgress(s)
         val mode = remote.mode
-        val lifting = mode == "free_lift" || mode == "guided"
+        // Speediance's own Free Lift page, also when it is set to Pilates or rowing, has no pause, skip or next.
+        val liftPage = s.str("page") == "lift"
+        val adjustable = s.num("weight_value") != null && s.str("unit") != null
         if (!remote.isSetUp) return welcome()
         if (remote.demoMode) pageContainer.addView(label("Demo Mode · No commands reach your machine.", 13f, amber, true).apply { setPadding(0, dp(4), 0, dp(10)) })
         else if (remote.target.helperHost.isBlank() && !BleTransport.permitted(this)) {
@@ -387,45 +393,121 @@ class MainActivity : UiActivity() {
             (remote.target.helperHost.isBlank() || remote.feedback == BleTransport.PAIR)) {
             pageContainer.addView(fullButton("Pair in Android Bluetooth settings", surfaceAlt, textPrimary) { openBluetoothSettings() })
         }
+        if (remote.demoMode) pageContainer.addView(fullButton("Practice screen: ${look(scene).first}", surface, blue) {
+            val screens = listOf("home" to "Home page", "free_lift" to "Free Lift", "rest" to "Rest", "pilates" to "Pilates", "rowing" to "Rowing", "guided" to "Guided workout")
+            AlertDialog.Builder(this).setTitle("Show a practice screen").setItems(screens.map { it.second }.toTypedArray()) { _, i -> remote.showDemo(screens[i].first) }.show()
+        })
+        val (title, tint) = look(scene)
         pageContainer.addView(card().apply {
-            val (badge, color) = when { s == null -> "Offline" to textMuted; on == true -> "Weight on" to green; on == false -> "Weight off" to amber; home -> "On the home page" to textMuted; else -> "Weight state not readable" to textMuted }
+            background = rounded(surface, tint, 16)
             addView(LinearLayout(this@MainActivity).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(label(badge, 12f, color, true).apply { setPadding(dp(10), dp(4), dp(10), dp(4)); background = pillBox(Color.argb(36, Color.red(color), Color.green(color), Color.blue(color)), color) })
-                addView(label("  " + listOfNotNull(s.str("implement"), s.str("resistance_mode")).takeIf { mode != "pilates" }.orEmpty().joinToString(" · ") { pretty(it) }, 13f, textMuted))
+                addView(label(title, 17f, tint, true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f); if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true })
+                if (scene != MachineScene.HOME && scene != MachineScene.OFFLINE) {
+                    val (badge, color) = when (on) { true -> "Weight on" to green; false -> "Weight off" to amber; else -> "Weight state not readable" to textMuted }
+                    addView(label(badge, 12f, color, true).apply { setPadding(dp(10), dp(4), dp(10), dp(4)); background = pillBox(Color.argb(36, Color.red(color), Color.green(color), Color.blue(color)), color) })
+                }
             })
-            if (mode != "pilates" || s?.optJSONArray("pilates_bands") != null) addView(LinearLayout(this@MainActivity).apply {
-                gravity = Gravity.BOTTOM
-                setPadding(0, dp(10), 0, dp(2))
-                addView(label((when (mode) { "rowing" -> s.num("rowing_level"); "pilates" -> s?.optJSONArray("pilates_bands")?.length()?.toString(); else -> s.num("weight_value") }) ?: "--", 54f, textPrimary, true))
-                addView(label(if (mode == "rowing") " level" else if (mode == "pilates") " bands" else " ${s.str("unit") ?: ""}", 20f, textMuted).apply { setPadding(0, 0, 0, dp(10)) })
-                s.num("extra_weight_value")?.takeIf { it != "0" }?.let { addView(label("   +$it extra", 14f, blue).apply { setPadding(0, 0, 0, dp(12)) }) }
-            })
-            s.str("exercise_name")?.let { addView(label(it, 15f, textPrimary, true)) }
-            s?.optJSONArray("pilates_bands")?.takeIf { it.length() > 0 }?.let { a -> addView(label("Bands: " + List(a.length()) { a.getString(it) }.joinToString(" · "), 13f, Color.rgb(253, 224, 71))) }
-            s.str("active_note")?.let { addView(label("Note: $it", 13f, Color.rgb(253, 224, 71)).apply {
-                setPadding(dp(10), dp(8), dp(10), dp(8)); background = rounded(Color.argb(40, 245, 158, 11), Color.argb(90, 245, 158, 11), 10) }) }
-            if (s != null && !s.optBoolean("controller_ready", true)) addView(label("Turn on screen control in Open GM Helper on the Gym Monster.", 13f, amber))
-            else if (s != null && !s.optBoolean("touch_ready", true)) {
-                addView(label("Touch control is off. It stops when the Gym Monster restarts and usually comes back by itself within a few minutes. Until then, only turning the weight on or off can work.", 13f, amber))
-                if (!remote.demoMode) addView(fullButton("Start touch control", surfaceAlt, textPrimary) { openMachineSetup() })
-            }
-            if (!remote.demoMode) addView(label("Keep the machine’s off control within reach.", 13f, amber)
-                .apply { setPadding(0, dp(6), 0, dp(4)) })
             val canStart = !remote.activating && !remote.checkResistance && canActivate(s)
-            if (remote.checkResistance) addView(label("Resistance unconfirmed. Check the machine and use its own off control.", 14f, amber, true))
             fun power() {
                 if (canStart && (remote.activating || remote.checkResistance || !canActivate(remote.state))) remote.say("Check the weight on the machine first.", false)
                 else send(if (canStart) "turn_on" else "turn_off")
             }
-            if (home && !remote.activating && !remote.checkResistance) addView(fullButton("Open " + when (mode) { "pilates" -> "Pilates"; "rowing" -> "Rowing"; else -> "Free Lift" }, green, Color.WHITE) { remote.open(if (mode == "guided") "free_lift" else mode) })
-            else if (lifting) addView(LinearLayout(this@MainActivity).apply {
-                setPadding(0, dp(12), 0, 0)
-                addView(bigButton("−5", surfaceAlt, textPrimary, 1f) { send("remove_weight", "delta" to 5) }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
-                addView(bigButton(if (canStart) "Turn on" else "Turn off", if (canStart) green else red, Color.WHITE, 2f) { power() }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
-                addView(bigButton("+5", surfaceAlt, textPrimary, 1f) { send("add_weight", "delta" to 5) })
-            }) else addView(fullButton(if (canStart) "Turn on" else "Turn off", if (canStart) green else red, Color.WHITE) { power() })
+            fun big(value: String, unit: String, extra: String? = null) = addView(LinearLayout(this@MainActivity).apply {
+                gravity = Gravity.BOTTOM
+                setPadding(0, dp(8), 0, dp(2))
+                addView(label(value, 54f, textPrimary, true))
+                addView(label(" $unit", 20f, textMuted).apply { setPadding(0, 0, 0, dp(10)) })
+                extra?.let { addView(label("   +$it extra", 14f, blue).apply { setPadding(0, 0, 0, dp(12)) }) }
+            })
+            fun weight() = big(s.num("weight_value") ?: "--", s.str("unit").orEmpty(), s.num("extra_weight_value")?.takeIf { it != "0" })
+            fun exercise() {
+                val name = progress.exercise ?: return
+                addView(label(name, 18f, textPrimary, true).apply { setPadding(0, dp(8), 0, 0) })
+                if (progress.set != null && progress.sets != null) addView(label("Set ${progress.set} of ${progress.sets}", 13f, textMuted))
+            }
+            fun note() { s.str("active_note")?.let { addView(label("Note: $it", 13f, Color.rgb(253, 224, 71)).apply {
+                setPadding(dp(10), dp(8), dp(10), dp(8)); background = rounded(Color.argb(40, 245, 158, 11), Color.argb(90, 245, 158, 11), 10) }) } }
+            // In every layout, also when the machine can't be read.
+            fun turnOff() = addView(fullButton("Turn off", red, Color.WHITE) { send("turn_off") })
+            fun powerRow(less: Pair<String, () -> Unit>?, more: Pair<String, () -> Unit>?) {
+                if (less == null || more == null) { addView(fullButton(if (canStart) "Turn on" else "Turn off", if (canStart) green else red, Color.WHITE) { power() }); return }
+                addView(LinearLayout(this@MainActivity).apply {
+                    setPadding(0, dp(12), 0, 0)
+                    addView(bigButton(less.first, surfaceAlt, textPrimary, 1f, less.second).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
+                    addView(bigButton(if (canStart) "Turn on" else "Turn off", if (canStart) green else red, Color.WHITE, 2f) { power() }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
+                    addView(bigButton(more.first, surfaceAlt, textPrimary, 1f, more.second))
+                })
+            }
+            val lighter: Pair<String, () -> Unit> = "−5" to { send("remove_weight", "delta" to 5) }
+            val heavier: Pair<String, () -> Unit> = "+5" to { send("add_weight", "delta" to 5) }
+            when (scene) {
+                MachineScene.OFFLINE -> {
+                    addView(label(if (s == null) "This fills in as soon as your Gym Monster answers." else "Turn on screen control in Open GM Helper on the Gym Monster.", 14f, if (s == null) textMuted else amber))
+                    turnOff()
+                }
+                MachineScene.HOME -> {
+                    addView(label("What are you doing today?", 21f, textPrimary, true).apply { setPadding(0, dp(8), 0, 0) })
+                    addView(label("Pick one here, or start a workout on the Gym Monster. This page follows along.", 14f, textMuted))
+                    if (!remote.activating && !remote.checkResistance) PLACES.forEach { (id, name) -> addView(fullButton(name, surfaceAlt, textPrimary) { remote.open(id) }) }
+                    addView(fullButton("Turn off weight", if (remote.activating || remote.checkResistance) red else surface, Color.WHITE) { send("turn_off") })
+                }
+                MachineScene.LIFT -> {
+                    exercise(); weight()
+                    listOfNotNull(s.str("implement"), s.str("resistance_mode")).takeIf { it.isNotEmpty() }?.let { addView(label(it.joinToString(" · ") { v -> pretty(v) }, 13f, textMuted)) }
+                    note(); powerRow(lighter, heavier)
+                }
+                MachineScene.SET -> {
+                    exercise()
+                    progress.reps?.let { reps ->
+                        big("$reps", progress.target?.let { "of $it reps" } ?: "reps")
+                        progress.target?.let { t -> addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { max = t; this.progress = reps.coerceAtMost(t); progressTintList = android.content.res.ColorStateList.valueOf(green) }) }
+                    }
+                    if (progress.reps == null) weight() else if (adjustable) addView(label("${s.num("weight_value")} ${s.str("unit")}", 20f, textPrimary, true))
+                    note(); turnOff()
+                }
+                MachineScene.REST -> {
+                    if (progress.next != null) addView(label("Up next", 13f, textMuted, true).apply { setPadding(0, dp(8), 0, 0) })
+                    addView(label(progress.next ?: "Catch your breath", 21f, textPrimary, true))
+                    if (s?.optJSONObject("auto_skip_rest")?.optBoolean("enabled") == true) addView(label("Auto Skip Rest is ending this rest. Be ready for your next set.", 14f, textMuted))
+                    addView(fullButton("End rest now", blue, Color.WHITE) { send("end_rest") })
+                    turnOff()
+                }
+                MachineScene.PILATES -> {
+                    val bands = s?.optJSONArray("pilates_bands")
+                    if (bands == null) addView(label("Check band colors and count on the machine.", 14f, textMuted))
+                    else {
+                        big("${bands.length()}", if (bands.length() == 1) "band" else "bands")
+                        if (bands.length() > 0) addView(label(List(bands.length()) { pretty(bands.getString(it)) }.joinToString(" · "), 14f, tint, true))
+                    }
+                    powerRow(null, null)
+                }
+                MachineScene.ROWING -> {
+                    big(s.num("rowing_level") ?: "--", "level")
+                    powerRow("−1" to { send("remove_levels", "delta" to 1) }, "+1" to { send("add_levels", "delta" to 1) })
+                }
+                MachineScene.WORKOUT -> {
+                    exercise(); if (adjustable) weight(); note()
+                    powerRow(lighter.takeIf { adjustable }, heavier.takeIf { adjustable })
+                }
+                MachineScene.OTHER -> {
+                    addView(label("The Gym Monster is asleep or on a screen OpenGM doesn’t know. The right controls appear when you open Speediance’s home page or a workout.", 14f, textMuted))
+                    turnOff()
+                    addView(fullButton("See the machine’s screen", surfaceAlt, textPrimary) { startActivity(Intent(this@MainActivity, MirrorActivity::class.java)) })
+                }
+            }
+            if (liftPage && on == false && !remote.demoMode) addView(fullButton("Switch the machine to…", surface, blue) {
+                val other = PLACES.filter { it.first != mode }
+                AlertDialog.Builder(this@MainActivity).setTitle("Switch the machine to").setItems(other.map { it.second }.toTypedArray()) { _, i -> remote.open(other[i].first) }.show()
+            })
+            if (scene != MachineScene.OFFLINE && s != null && !s.optBoolean("touch_ready", true)) {
+                addView(label("Touch control is off. It stops when the Gym Monster restarts and usually comes back by itself within a few minutes. Until then, only turning the weight on or off can work.", 13f, amber))
+                if (!remote.demoMode) addView(fullButton("Start touch control", surfaceAlt, textPrimary) { openMachineSetup() })
+            }
+            if (remote.checkResistance) addView(label("Resistance unconfirmed. Check the machine and use its own off control.", 14f, amber, true))
+            if (!remote.demoMode && scene != MachineScene.HOME) addView(label("Keep the machine’s off control within reach.", 13f, amber).apply { setPadding(0, dp(6), 0, dp(4)) })
         })
+        details(s, scene, progress, liftPage, adjustable)
 
         val listening = remote.engine.isListening
         pageContainer.addView(card().apply {
@@ -439,45 +521,6 @@ class MainActivity : UiActivity() {
             addView(chipRow(chip("What can I say?", surfaceAlt, textPrimary) { openHelp() }, chip("Mic: ${remote.engine.activeMicLabel()}", surfaceAlt, textMuted) { openMicPickerDialog() }))
         })
 
-        pageContainer.addView(card().apply {
-            val modes = listOf("free_lift" to "Free Lift", "guided" to "Guided", "pilates" to "Pilates", "rowing" to "Rowing")
-            addView(LinearLayout(this@MainActivity).apply {
-                setPadding(0, 0, 0, dp(12))
-                modes.forEachIndexed { i, (id, name) ->
-                    val active = mode == id
-                    addView(label(name, 12f, if (active) Color.WHITE else textMuted, active).apply {
-                        gravity = Gravity.CENTER
-                        setPadding(dp(6), dp(14), dp(6), dp(14))
-                        background = rounded(if (active) greenDark else surfaceAlt, if (active) green else Color.TRANSPARENT, 10)
-                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { if (i < modes.lastIndex) marginEnd = dp(6) }
-                        setOnClickListener { remote.open(id) }
-                    })
-                }
-            })
-            fun b(text: String, action: String, vararg p: Pair<String, Any>, color: Int = surfaceAlt) = Triple(text, color, { send(action, *p) })
-            fun pick(text: String, key: String, value: String, action: String, vararg p: Pair<String, Any>) = b(text, action, *p, color = if (s.str(key) == value) greenDark else surfaceAlt)
-            when (mode) {
-                "pilates" -> {
-                    val c = listOf("yellow" to Color.rgb(161, 98, 7), "pink" to Color.rgb(190, 24, 93), "blue" to Color.rgb(29, 78, 216), "orange" to Color.rgb(194, 65, 12), "green" to Color.rgb(21, 128, 61), "purple" to Color.rgb(107, 33, 168))
-                    for (half in c.chunked(3)) addView(sectionRow(*half.map { (n, col) -> b("+ " + pretty(n), "add_band", "bands" to listOf(n), color = col) }.toTypedArray()))
-                    addView(fullButton("Remove all bands", surfaceAlt, textPrimary) { send("remove_all_bands") })
-                }
-                "rowing" -> addView(sectionRow(b("Level −1", "remove_levels", "delta" to 1), b("Level +1", "add_levels", "delta" to 1)))
-                else -> {
-                    addView(sectionRow(pick("Barbell", "implement", "barbell", "set_barbell"), pick("Dumbbell", "implement", "dumbbell", "set_dumbbell")))
-                    addView(sectionRow(*listOf("standard" to "Standard", "chain" to "Chain", "eccentric" to "Eccentric", "constant_speed" to "Constant").map { (v, n) -> pick(n, "resistance_mode", v, "set_mode", "mode" to v) }.toTypedArray()))
-                    addView(sectionRow(*listOf("zero", "low", "high").map { pick(pretty(it) + " assist", "assistance", it, "set_assistance", "level" to it) }.toTypedArray()))
-                }
-            }
-            // Speediance's Free Lift and home pages have no pause, skip or next, so those buttons only show for workouts.
-            if (mode != "guided" && s.str("page") in setOf("lift", "home")) { addView(fullButton("Flip the Gym Monster's screen", surfaceAlt, textPrimary) { send("flip_screen") }); return@apply }
-            addView(sectionRow(b("Pause", "pause"), b("Resume", "resume"), b("Skip", "skip_step")))
-            addView(sectionRow(b("Previous", "previous_screen"), b("Next", "next_screen"), b("Flip", "flip_screen")))
-            if (mode == "guided" || mode == "pilates") addView(sectionRow(*listOfNotNull(b("+15 s", "more_time_15s"), if (mode == "guided") b("Continue training", "continue_training") else null).toTypedArray()))
-        })
-
-        s?.optJSONObject("auto_skip_rest")?.let { rest -> pageContainer.addView(skipRestCard(rest)) }
-
         pageContainer.addView(chipRow(
             chip("Mirror", surface, textPrimary) { startActivity(Intent(this, MirrorActivity::class.java)) },
             chip(if (remote.audio.isActive) "Audio on" else "Audio to headphones", if (remote.audio.isActive) greenDark else surface, if (remote.audio.isActive) green else textPrimary) { toggleAudio() },
@@ -486,6 +529,72 @@ class MainActivity : UiActivity() {
             chip("Field Debug", if (remote.debug.isRecording) red else surface, textPrimary) { toggleFieldDebug() },
             chip("Connection", surface, textPrimary) { openConnectionSettings() },
             chip(if (remote.demoMode) "Leave demo" else "Demo Mode", if (remote.demoMode) greenDark else surface, textPrimary) { if (remote.demoMode) leaveDemo() else showDemo() }))
+    }
+
+    private val PLACES = listOf("free_lift" to "Free Lift", "pilates" to "Pilates", "rowing" to "Rowing")
+
+    private fun look(scene: MachineScene) = when (scene) {
+        MachineScene.OFFLINE -> "Not connected" to textMuted
+        MachineScene.HOME -> "Home page" to blue
+        MachineScene.LIFT -> "Free Lift" to green
+        MachineScene.SET -> "Your set" to amber
+        MachineScene.REST -> "Rest" to blue
+        MachineScene.PILATES -> "Pilates" to Color.rgb(244, 140, 199)
+        MachineScene.ROWING -> "Rowing" to blue
+        MachineScene.WORKOUT -> "Guided workout" to green
+        MachineScene.OTHER -> "No workout screen" to textMuted
+    }
+
+    /** Cards that belong to what the machine is showing, most useful first. */
+    private fun details(s: JSONObject?, scene: MachineScene, progress: WorkoutProgress, liftPage: Boolean, adjustable: Boolean) {
+        fun b(text: String, action: String, vararg p: Pair<String, Any>, color: Int = surfaceAlt) = Triple(text, color, { send(action, *p) })
+        fun pick(text: String, key: String, value: String, action: String, vararg p: Pair<String, Any>) = b(text, action, *p, color = if (s.str(key) == value) greenDark else surfaceAlt)
+        fun resistance() = pageContainer.addView(card().apply {
+            addView(label("Resistance", 16f, textPrimary, true))
+            addView(sectionRow(pick("Barbell", "implement", "barbell", "set_barbell"), pick("Dumbbell", "implement", "dumbbell", "set_dumbbell")))
+            addView(sectionRow(*listOf("standard" to "Standard", "chain" to "Chain", "eccentric" to "Eccentric", "constant_speed" to "Constant").map { (v, n) -> pick(n, "resistance_mode", v, "set_mode", "mode" to v) }.toTypedArray()))
+            addView(sectionRow(*listOf("zero", "low", "high").map { pick(pretty(it) + " assist", "assistance", it, "set_assistance", "level" to it) }.toTypedArray()))
+            if (liftPage) addView(fullButton("Flip the Gym Monster's screen", surfaceAlt, textPrimary) { send("flip_screen") })
+        })
+        fun totals() {
+            val all = listOfNotNull(progress.volume?.let { "Volume" to "%,.0f %s".format(it, s.str("unit").orEmpty()).trim() }, progress.calories?.let { "Calories" to "%,.0f".format(it) }, progress.clock?.let { "Time" to it })
+            if (all.isEmpty()) return
+            pageContainer.addView(card().apply {
+                addView(label("This workout", 16f, textPrimary, true))
+                addView(LinearLayout(this@MainActivity).apply {
+                    setPadding(0, dp(8), 0, 0)
+                    all.forEach { (name, value) -> addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                        addView(label(value, 18f, textPrimary, true)); addView(label(name, 12f, textMuted))
+                    }) }
+                })
+            })
+        }
+        fun workout() = pageContainer.addView(card().apply {
+            addView(label("Workout", 16f, textPrimary, true))
+            addView(sectionRow(b("Pause", "pause"), b("Resume", "resume"), b("Skip", "skip_step")))
+            addView(sectionRow(b("Previous", "previous_screen"), b("Next", "next_screen"), b("Flip", "flip_screen")))
+            if (scene != MachineScene.ROWING) addView(sectionRow(*listOfNotNull(b("+15 s", "more_time_15s"), if (scene == MachineScene.WORKOUT) b("Continue training", "continue_training") else null).toTypedArray()))
+        })
+        fun skipRest() { s?.optJSONObject("auto_skip_rest")?.let { pageContainer.addView(skipRestCard(it)) } }
+        when (scene) {
+            MachineScene.OFFLINE, MachineScene.OTHER -> {}
+            MachineScene.HOME -> skipRest()
+            MachineScene.LIFT -> { resistance(); totals(); skipRest() }
+            MachineScene.SET, MachineScene.REST -> { totals(); skipRest() }
+            MachineScene.PILATES -> {
+                pageContainer.addView(card().apply {
+                    addView(label("Add a band", 16f, textPrimary, true))
+                    val c = listOf("yellow" to Color.rgb(161, 98, 7), "pink" to Color.rgb(190, 24, 93), "blue" to Color.rgb(29, 78, 216), "orange" to Color.rgb(194, 65, 12), "green" to Color.rgb(21, 128, 61), "purple" to Color.rgb(107, 33, 168))
+                    for (half in c.chunked(3)) addView(sectionRow(*half.map { (n, col) -> b("+ " + pretty(n), "add_band", "bands" to listOf(n), color = col) }.toTypedArray()))
+                    addView(fullButton("Remove all bands", surfaceAlt, textPrimary) { send("remove_all_bands") })
+                })
+                if (!liftPage) workout()
+            }
+            MachineScene.ROWING -> { totals(); if (!liftPage) workout() }
+            MachineScene.WORKOUT -> { workout(); totals(); if (adjustable) resistance(); skipRest() }
+        }
     }
 
     /** The Gym Monster does the skipping itself, so this app can be closed afterwards. */
@@ -647,7 +756,6 @@ class MainActivity : UiActivity() {
         addView(wake)
         addView(chipRow(chip("Privacy", surfaceAlt, textPrimary) { openPrivacy() }))
         addView(toggle("Sounds", "A short tone after each command.", remote.beeps) { remote.beeps = it })
-        addView(toggle("Follow the machine", "Switch between Free Lift, Guided, Pilates and Rowing with the Gym Monster.", remote.followMachine) { remote.followMachine = it })
         addView(toggle("Ring Mode", "Allows \"turn left\" and \"turn right\".", remote.ringMode) { remote.ringMode = it })
         addView(toggle("Predefined workout", "Allows \"continue training\" in Guided.", remote.predefined) { remote.predefined = it })
         addView(toggle("Guided Pilates", "Allows \"15 more seconds\" in Pilates.", remote.guidedPilates) { remote.guidedPilates = it })
@@ -824,6 +932,7 @@ class MainActivity : UiActivity() {
             .apply { setPadding(0, dp(4), 0, dp(8)) })
         addView(fullButton("Open Bluetooth settings", surfaceAlt, textPrimary) { close(); openBluetoothSettings() })
         addView(fullButton("Machine setup and care", surfaceAlt, textPrimary) { close(); openMachineSetup() })
+        addView(fullButton("M5 Stick", surfaceAlt, textPrimary) { close(); startActivity(Intent(this@MainActivity, StickSetupActivity::class.java)) })
         addView(fullButton("Find devices", surfaceAlt, textPrimary) { close(); openConnectionSheet() })
         addView(fullButton("Edit pairing", surfaceAlt, textPrimary) { close(); openManualEntryDialog() })
         addView(fullButton("Forget pairing", surfaceAlt, textPrimary) { close(); forgetPairing() })
@@ -847,7 +956,7 @@ class MainActivity : UiActivity() {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(8))
-            addView(label("Open the latest Open GM on your Mac on this Wi-Fi. Choose your Mac, then enter this phone’s verification code there.", 14f, textMuted))
+            addView(label("Open the latest Open GM on your Mac or PC on this Wi-Fi. Choose the computer here, then enter this phone’s code there.", 14f, textMuted))
         }
         discoveryList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(discoveryList)
@@ -859,10 +968,9 @@ class MainActivity : UiActivity() {
         pairDialog = AlertDialog.Builder(this).setTitle("Connect")
             .setView(ScrollView(this).apply { addView(body) }).setNegativeButton("Close", null).create().apply {
                 setOnDismissListener {
-                    discovery.stop()
                     discoveryList = null
                     pairDialog = null
-                    discoveredHosts = emptyList()
+                    if (!isDestroyed) lookForComputers()
                 }
                 show()
             }
@@ -870,11 +978,19 @@ class MainActivity : UiActivity() {
         discovery.start()
     }
 
+    private fun computers() = discoveredHosts.filter { it.kind == "opengm_mac" && AddressPolicy.local(it.address) }
+
+    /** Looks for a Mac or PC while the app is open and has none, or while the Connect list is showing. */
+    private fun lookForComputers() {
+        if (!remote.demoMode && (pairDialog?.isShowing == true || remote.managerBase() == null)) discovery.start()
+        else { discovery.stop(); discoveredHosts = emptyList() }
+    }
+
     private fun updateDevices() {
         val list = discoveryList ?: return
         list.removeAllViews()
-        val macs = discoveredHosts.filter { it.kind == "opengm_mac" && AddressPolicy.local(it.address) }
-        list.addView(label(if (macs.isEmpty()) "Looking for your Mac…" else "Available Macs", 14f, green, true)
+        val macs = computers()
+        list.addView(label(if (macs.isEmpty()) "Looking for a Mac or PC…" else "On this Wi-Fi", 14f, green, true)
             .apply { setPadding(0, dp(12), 0, dp(12)) })
         for (d in macs) list.addView(fullButton("${d.name} · ${d.address}", green, bg) {
             pairDialog?.dismiss()
@@ -899,7 +1015,7 @@ class MainActivity : UiActivity() {
         fun active() = nonce == pairingRequest && current === remote.link && !remote.demoMode && !isDestroyed
         pairingPending = true
         remote.say("Connecting to ${target.name}…")
-        val prompt = AlertDialog.Builder(this).setTitle("Pair with your Mac")
+        val prompt = AlertDialog.Builder(this).setTitle("Connect to ${target.name}")
             .setMessage("Verifying ${target.name}…")
             .setNegativeButton("Cancel") { _, _ -> cancelPairing(); remote.say("Pairing cancelled.") }
             .setOnCancelListener { cancelPairing(); remote.say("Pairing cancelled.") }
@@ -916,11 +1032,11 @@ class MainActivity : UiActivity() {
                 val id = (first.opt("id") as? String).orEmpty()
                 if (id.isEmpty() || first.optString("state") != "pending") {
                     result = if (first.optString("state") == "busy") "There are too many pairing requests. Try again shortly."
-                        else "Update Open Manager on your Mac and try pairing again."
+                        else "Update Open GM on that computer and try again."
                 } else {
                     val verify = SecureTransport.approvalCode(target.managerPin, id, hash)
                     runOnUiThread {
-                        if (active()) prompt.setMessage("Enter this code in Open GM on your Mac.\n\n$verify\n\nOnly enter it on the Mac you selected. Do not share it with anyone else.")
+                        if (active()) prompt.setMessage("Enter this code in Open GM on ${target.name}.\n\n$verify\n\nOnly enter it on the computer you chose. Do not share it with anyone else.")
                     }
                     for (i in 0 until 60) {
                         Thread.sleep(1500)
@@ -937,7 +1053,7 @@ class MainActivity : UiActivity() {
                         }
                     }
                 }
-            } catch (_: Exception) { result = "Could not verify the Mac. Check that the latest Open Manager is running on your Wi-Fi." }
+            } catch (_: Exception) { result = "Could not verify that computer. Check that the latest Open GM is running on it, on this Wi-Fi." }
             runOnUiThread {
                 if (!active()) return@runOnUiThread
                 pairingPending = false

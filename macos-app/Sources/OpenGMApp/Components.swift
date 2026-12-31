@@ -7,22 +7,69 @@ extension Text {
     func gmHeading(_ size: CGFloat = 14) -> some View { font(.system(size: size, weight: .semibold).width(.expanded)).foregroundStyle(.primary) }
 }
 
+private struct CompactKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// True on a phone, where the Hub's columns go below each other.
+    var gmCompact: Bool { get { self[CompactKey.self] } set { self[CompactKey.self] = newValue } }
+}
+
+/// Side by side on a computer, below each other on a phone.
+struct Columns<Content: View>: View {
+    @Environment(\.gmCompact) private var compact
+    var spacing: CGFloat = 16
+    var align = VerticalAlignment.top
+    @ViewBuilder let content: Content
+    var body: some View {
+        let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: min(spacing, 14))) : AnyLayout(HStackLayout(alignment: align, spacing: spacing))
+        layout { content }
+    }
+}
+
+private struct ColumnWidth: ViewModifier {
+    @Environment(\.gmCompact) private var compact
+    let width: CGFloat
+    let most: Bool
+    func body(content: Content) -> some View {
+        if compact { content.frame(maxWidth: .infinity, alignment: .leading) }
+        else if most { content.frame(maxWidth: width) } else { content.frame(width: width) }
+    }
+}
+
+/// Figures in one row on a computer, two by two on a phone.
+struct FigureRow<Content: View>: View {
+    @Environment(\.gmCompact) private var compact
+    var spacing: CGFloat = 8
+    @ViewBuilder let content: Content
+    var body: some View {
+        if compact { LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading), count: 2), alignment: .leading, spacing: 16) { content } }
+        else { HStack(alignment: .top, spacing: spacing) { content } }
+    }
+}
+extension View {
+    /// A column of a set width on a computer, the whole width on a phone.
+    func columnWidth(_ width: CGFloat) -> some View { modifier(ColumnWidth(width: width, most: false)) }
+    func columnWidth(max width: CGFloat) -> some View { modifier(ColumnWidth(width: width, most: true)) }
+}
+
 /// The scrolling body of a page. Its title lives in the top bar.
 struct Page<Content: View>: View {
+    @Environment(\.gmCompact) private var compact
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) { content }
-                .padding(24).frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
-        }
+                .padding(compact ? 16 : 24).frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
+        }.scrollDismissesKeyboard(.interactively)
     }
 }
 
 /// Cards side by side, all as tall as the tallest one.
 struct CardRow<Content: View>: View {
+    @Environment(\.gmCompact) private var compact
     @ViewBuilder let content: Content
     var body: some View {
-        HStack(alignment: .top, spacing: 16) { content }.fixedSize(horizontal: false, vertical: true).environment(\.cardFillsHeight, true)
+        if compact { VStack(spacing: 14) { content } }
+        else { HStack(alignment: .top, spacing: 16) { content }.fixedSize(horizontal: false, vertical: true).environment(\.cardFillsHeight, true) }
     }
 }
 
@@ -79,6 +126,7 @@ struct LoadStack: View {
     }
 }
 
+#if os(macOS)
 /// What the Gym Monster is doing now: its weight, whether it is on, and the plates.
 struct MachineReadout<Actions: View>: View {
     @Environment(\.gmPalette) private var palette
@@ -124,10 +172,18 @@ struct MachineReadout<Actions: View>: View {
     }
 }
 
+#endif
+
 struct GMButton: ButtonStyle {
     enum Kind { case primary, plain, on, danger }
     var kind: Kind = .plain
     func makeBody(configuration: Configuration) -> some View { Face(kind: kind, configuration: configuration) }
+
+    #if os(macOS)
+    private static let heights: (small: CGFloat, regular: CGFloat, large: CGFloat) = (22, 28, 38)
+    #else
+    private static let heights: (small: CGFloat, regular: CGFloat, large: CGFloat) = (36, 42, 48)  // big enough for a finger
+    #endif
 
     private struct Face: View {
         @Environment(\.gmPalette) private var palette
@@ -143,7 +199,7 @@ struct GMButton: ButtonStyle {
                 .font(.system(size: size == .large ? 14 : size == .small ? 11.5 : 13, weight: kind == .plain ? .medium : .semibold))
                 .foregroundStyle(kind == .plain ? Color.primary : MacTheme.ink).lineLimit(1)
                 .padding(.horizontal, size == .large ? 18 : size == .small ? 9 : 12)
-                .frame(minHeight: size == .large ? 38 : size == .small ? 22 : 28)
+                .frame(minHeight: size == .large ? GMButton.heights.large : size == .small ? GMButton.heights.small : GMButton.heights.regular)
                 .background(fill, in: RoundedRectangle(cornerRadius: size == .large ? 9 : 7))
                 .overlay(RoundedRectangle(cornerRadius: size == .large ? 9 : 7).fill(Color.primary.opacity(configuration.isPressed ? 0.16 : hovering && enabled ? 0.07 : 0)))
                 .opacity(enabled ? 1 : 0.4)
@@ -161,6 +217,7 @@ extension ButtonStyle where Self == GMButton {
 /// One choice out of a few. Keeps its color when the window is in the background, unlike the built-in one.
 struct GMSegment<Value: Hashable>: View {
     @Environment(\.gmPalette) private var palette
+    @Environment(\.gmCompact) private var compact
     @Binding var selection: Value
     let options: [(Value, String)]
 
@@ -169,9 +226,9 @@ struct GMSegment<Value: Hashable>: View {
             ForEach(options, id: \.0) { value, label in
                 let on = value == selection
                 Button { selection = value } label: {
-                    Text(label).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1)
+                    Text(label).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle(on ? MacTheme.ink : Color.primary)
-                        .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 26)
+                        .padding(.horizontal, compact ? 4 : 10).frame(maxWidth: .infinity, minHeight: compact ? 38 : 26)
                         .background(on ? palette.accent : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -182,8 +239,9 @@ struct GMSegment<Value: Hashable>: View {
 
 private struct GMField: ViewModifier {
     @Environment(\.gmPalette) private var palette
+    @Environment(\.gmCompact) private var compact
     func body(content: Content) -> some View {
-        content.textFieldStyle(.plain).padding(.horizontal, 10).frame(minHeight: 30)
+        content.textFieldStyle(.plain).padding(.horizontal, compact ? 8 : 10).frame(minHeight: compact ? 42 : 30)
             .background(palette.detailBackground, in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(palette.cardBorder, lineWidth: 1))
     }

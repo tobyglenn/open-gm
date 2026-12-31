@@ -1,5 +1,11 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+typealias PlatformColor = NSColor
+#else
+import UIKit
+typealias PlatformColor = UIColor
+#endif
 
 enum AppAppearanceMode: String, CaseIterable, Identifiable {
     case system, light, dark
@@ -62,16 +68,28 @@ enum MacTheme {
     static let ink = dynamicColor(light: .white, dark: hex(0x0B1117))
 }
 
-private func dynamicColor(light: NSColor, dark: NSColor) -> Color {
+private func dynamicColor(light: PlatformColor, dark: PlatformColor) -> Color {
+    #if os(macOS)
     Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
+    #else
+    Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    #endif
 }
 
-private func hex(_ v: UInt32) -> NSColor {
-    NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+private func sRGB(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> PlatformColor {
+    #if os(macOS)
+    NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+    #else
+    UIColor(red: red, green: green, blue: blue, alpha: 1)
+    #endif
+}
+
+private func hex(_ v: UInt32) -> PlatformColor {
+    sRGB(CGFloat(v >> 16 & 255) / 255, CGFloat(v >> 8 & 255) / 255, CGFloat(v & 255) / 255)
 }
 
 /// OKLCH: equal lightness looks equally light in every hue.
-private func oklch(_ l: Double, _ c: Double, _ hue: Double) -> NSColor {
+private func oklch(_ l: Double, _ c: Double, _ hue: Double) -> PlatformColor {
     let a = c * cos(hue * .pi / 180), b = c * sin(hue * .pi / 180)
     let x = pow(l + 0.3963377774 * a + 0.2158037573 * b, 3)
     let y = pow(l - 0.1055613458 * a - 0.0638541728 * b, 3)
@@ -80,9 +98,9 @@ private func oklch(_ l: Double, _ c: Double, _ hue: Double) -> NSColor {
         let v = min(max(v, 0), 1)
         return CGFloat(v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1 / 2.4) - 0.055)
     }
-    return NSColor(srgbRed: channel(4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z),
-                   green: channel(-1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z),
-                   blue: channel(-0.0041960863 * x - 0.7034186147 * y + 1.7076147010 * z), alpha: 1)
+    return sRGB(channel(4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z),
+                channel(-1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z),
+                channel(-0.0041960863 * x - 0.7034186147 * y + 1.7076147010 * z))
 }
 
 private struct GMPaletteKey: EnvironmentKey {

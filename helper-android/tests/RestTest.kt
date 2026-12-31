@@ -38,6 +38,20 @@ fun restChecks(spec: JSONObject, check: (Boolean, String) -> Unit) {
     }
     RestMachine(fresh(), "TURN ON").let { check(it.reader.teach("end_rest", false, .6, .8, it.nodes()) == null, "the weight button cannot be taught as End rest") }
 
+    // Texts as a real Gym Monster 2S showed them on Speediance 3.17.
+    fun page(vararg labels: String) = labels.map { UiNode("", it, "", true, false, .0, .0, 1.0, 1.0) }
+    val totals = "5016.5\nlbs\nVolume\n16.99\nkj\nOutput\n157\nkcal\nCalories\n00:17:40\nDuration\n"
+    val reader = ScreenReader(fresh())
+    reader.read(page(totals + "Reps\nL\n1.16\nm/s\nR\n—\nm/s\n7\n13\nL\n50\nR\n38\nREAL-TIME WEIGHT (LB)", "Seated Row\n1\n / \n2\n Sets", "TURN OFF"), emptySet()).let {
+        check(it.workout == WorkoutReading("Seated Row", 1, 2, 7, 13, 5016.5, 16.99, 157.0, 1060), "a set is read: ${it.workout}")
+        check(it.page == null && it.sameAs(it.copy(workout = it.workout!!.copy(seconds = 1061))) && !it.sameAs(it.copy(workout = it.workout!!.copy(reps = 8))), "a rep is news, a second is not")
+    }
+    reader.read(page(totals + "BILATERAL WEIGHT (LB)\nTURN ON\nUpcoming Movement\nBarbell Curl", "End Rest\nEnd Rest").map { if (it.label.startsWith("End")) UiNode("", it.desc, "", true, false, .77, .75, .93, .78) else it }, emptySet()).let {
+        check(it.page == "rest" && it.workout?.next == "Barbell Curl" && it.workout?.reps == null && it.workout?.volume == 5016.5, "a rest names what is next: ${it.page} ${it.workout}")
+    }
+    check(WorkoutReading.of(page("Volume", "Duration", "Free Lift", "1 / 2 Sets")) == null, "nothing is made up")
+    check(WorkoutReading.of(page("—\nlbs\nVolume\n1,250\nkj\nOutput\n--:--\nDuration\nReps\n—\nm/s\n4")).let { it?.volume == null && it?.output == 1250.0 && it?.seconds == null && it?.reps == 4 && it.repsTarget == null }, "missing values stay missing")
+
     fun executor(m: RestMachine) = CommandExecutor({ m.reader }, m) { AutoExtraWeightConfig() }
     RestMachine(fresh()).let { m ->
         val r = executor(m).run("end_rest", JSONObject()) { true }

@@ -141,7 +141,7 @@ object HelperState {
             val next = (if (keepTitle) o.copy(exerciseName = observed.exerciseName) else o).keepWeight(lastSet)
             if (next.weightOn == true && observed.weightOn != true) weightOnSince = now
             if (next.weightOn != true) weightOnSince = 0
-            (next != observed).also { observed = next }
+            (!next.sameAs(observed)).also { observed = next }
         }
         if (changed) notifyListeners()
     }
@@ -162,6 +162,7 @@ object HelperState {
         JSONObject()
             .put("page", n(o.page))
             .put("mode", n(o.mode))
+            .put("workout", n(o.workout?.toJson()))
             .put("weight_on", n(o.weightOn))
             .put("weight_value", n(o.weight))
             .put("weight_right_value", n(o.weightRight))

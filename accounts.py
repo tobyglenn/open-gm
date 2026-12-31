@@ -170,6 +170,7 @@ class Accounts:
             account = self._local if self._local and self._local.id == ident else self._local_profile(ident)
             account.client.adopt_login(signed_in)
             account.client.session_revision = secrets.token_hex(16)
+            account.store.set_setting("signed_out", None)
             self._primary.store.set_setting("active_profile", ident)
             self._local = account
             return account
@@ -196,8 +197,8 @@ class Accounts:
     def guest(self) -> Account:
         return Account("", SpeedianceClient(vault=self.vault, base_dir=None), None)
 
-    def sign_in(self, email: str, password: str, region: str) -> tuple[Account | None, str]:
-        """Signs in at Speediance and returns the account it belongs to."""
+    def sign_in(self, email: str, password: str, region: str, *, only: Account | None = None) -> tuple[Account | None, str]:
+        """Signs in at Speediance and returns the account it belongs to. With `only`, never switches to another account."""
         # A rejected login must not change the live client's region or cached data.
         client = self.guest().client
         client.set_region(region)
@@ -205,12 +206,36 @@ class Accounts:
         if not ok:
             return None, message
         if self._local:
+            if not self._may_adopt(client, only):
+                return None, "This computer belongs to another Speediance account. Sign in on the computer to change it."
             return self.use_local_login(client), message
         ident = self._identity(client)
         os.makedirs(self.folder(ident), mode=0o700, exist_ok=True)
         account = self.get(ident)
         account.client.adopt_login(client)
         return account, message
+
+    def _may_adopt(self, client: SpeedianceClient, only: Account | None) -> bool:
+        if only is None:
+            return True
+        owner = self._primary.store.get_setting("profile_owner") if only.id == "local" else only.id
+        return only is self._local and (not owner or owner == self._identity(client))
+
+    def share_sign_in(self, data: dict[str, Any], *, only: Account | None = None) -> tuple[Account | None, str]:
+        """Takes over the sign-in of the same person's phone or computer, after Speediance has accepted it. No password is involved."""
+        user, token = data.get("user_id"), data.get("token")
+        if not self._local or not all(isinstance(v, str) and 1 <= len(v) <= 4096 and v.isascii() and v.isprintable() for v in (user, token)):
+            return None, "That is not a Speediance sign-in."
+        client = self.guest().client
+        client.set_region(data.get("region"))
+        unit = data.get("unit")
+        client.update_settings(user_id=user, token=token, region=client.region, unit=unit if unit in (0, 1) else 0)
+        if not self._may_adopt(client, only):
+            return None, "This computer belongs to another Speediance account. Sign in on the computer to change it."
+        client.get_categories()  # refuses a sign-in that has ended
+        account = self.use_local_login(client)
+        account.client.update_settings(unit=client.credentials["unit"])
+        return account, "Signed in"
 
     def delete(self, ident: str) -> None:
         """Removes everything kept for one hosted account."""

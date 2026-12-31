@@ -607,6 +607,58 @@ class TokenTest(WebCase):
         finally:
             self.c.post("/login", data=body)
 
+    def test_paired_phone_can_sign_the_computer_in_but_not_switch_it(self):
+        from accounts import _attempts
+        body = {"email": "a@example.test", "password": "demo", "region": "Global"}
+        phone = {**LAN, "opengm.lan": True, "wsgi.url_scheme": "https"}
+        write, read = ({"Authorization": "Bearer " + self.make(kind)["token"]} for kind in ("full", "read"))
+        try:
+            self.c.post("/logout")
+            self.api("POST", "/account/login", body, 403, headers=read, env=phone)
+            self.api("POST", "/account/login", body, 403, headers=write, env=LAN)  # not over the secure phone listener
+            self.api("POST", "/account/login", {**body, "email": "b@example.test"}, 401, headers=write, env=phone)
+            self.assertFalse(self.api("GET", "/account")["connected"])
+            self.assertTrue(self.api("POST", "/account/login", body, headers=write, env=phone)["connected"])
+            self.assertTrue(self.api("GET", "/account", headers=write, env=phone)["connected"])  # the phone stays paired
+            for _ in range(12):
+                last = self.app.test_client().post("/api/v1/account/login", json={**body, "password": "no"}, headers=write, environ_overrides=phone)
+            self.assertEqual(last.status_code, 429)
+        finally:
+            _attempts.clear()
+            self.c.post("/login", data=body)
+
+    def test_one_sign_in_serves_the_computer_and_its_phone(self):
+        from accounts import _attempts
+        body = {"email": "a@example.test", "password": "demo", "region": "Global"}
+        phone = {**LAN, "opengm.lan": True, "wsgi.url_scheme": "https"}
+        write, read = ({"Authorization": "Bearer " + self.make(kind)["token"]} for kind in ("full", "read"))
+        try:
+            shared = self.api("GET", "/account/session", headers=write, env=phone)
+            self.assertEqual((shared["connected"], shared["token"], shared["region"]), (True, "mock-token", "Global"))
+            self.assertFalse({"password", "email"} & set(shared))
+            for headers, env in ((read, phone), (write, LAN), (write, LOCAL), ({"X-Forwarded-For": "203.0.113.9"}, LOCAL)):
+                self.assertIn(self.app.test_client().get("/api/v1/account/session", environ_overrides=env, headers=headers).status_code, (401, 403))
+            self.api("POST", "/account/session", shared, 409, headers=write, env=phone)  # already signed in
+
+            self.assertFalse(self.api("POST", "/account/logout", {})["connected"])
+            self.assertEqual(self.api("GET", "/account/session", headers=write, env=phone), {"connected": False})
+            self.api("POST", "/account/session", shared, 409, headers=write, env=phone)  # signed out on purpose
+            self.app.extensions["opengm_accounts"].get(None).store.set_setting("signed_out", None)
+            self.api("POST", "/account/session", {**shared, "user_id": "u-b@example.test"}, 400, headers=write, env=phone)
+            self.api("POST", "/account/session", {**shared, "token": "ended"}, 409, headers=write, env=phone)
+            self.api("POST", "/account/session", {"connected": True}, 400, headers=write, env=phone)
+            self.assertFalse(self.api("GET", "/account")["connected"])
+            self.assertTrue(self.api("POST", "/account/session", shared, headers=write, env=phone)["connected"])
+            self.assertTrue(self.api("GET", "/account")["connected"])
+
+            self.c.post("/logout")
+            self.api("POST", "/account/session", shared, 409, headers=write, env=phone)
+            self.assertTrue(self.api("POST", "/account/login", body)["connected"])  # a person signing in lifts it
+            self.assertFalse(self.app.extensions["opengm_accounts"].get(None).store.get_setting("signed_out"))
+        finally:
+            _attempts.clear()
+            self.c.post("/login", data=body)
+
     def test_proxied_requests_do_not_count_as_local(self):
         r = self.app.test_client().get("/api/v1/dashboard", environ_overrides=LOCAL, headers={"X-Forwarded-For": "203.0.113.9"})
         self.assertEqual(r.status_code, 401)

@@ -213,6 +213,11 @@ class MachineSetupActivity : UiActivity() {
         body.addView(label("Do this once, standing at the machine. Keep the weight off and the handles free.", 14f, textMuted).apply { setPadding(0, dp(4), 0, dp(12)) })
         if (note.isNotEmpty()) body.addView(card().apply { addView(label((if (busy) "⏳ " else "") + note, 15f, if (noteOk) textPrimary else amber).apply { accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }) })
         for (n in 1..5) section(n)
+        body.addView(card().apply {
+            addView(label("M5 Stick", 17f, textPrimary, true))
+            addView(label("A small microphone that plugs into the Gym Monster. Set it up or update it with this phone.", 14f, textMuted).apply { setPadding(0, dp(4), 0, dp(4)) })
+            button("Set up or update an M5 Stick") { startActivity(android.content.Intent(this@MachineSetupActivity, StickSetupActivity::class.java)) }
+        })
         body.addView(fullButton("Close", surfaceAlt, textPrimary) { finish() }.apply { isEnabled = !busy })
         if (name != null) find(body, name)?.apply { requestFocus(); setSelection(cursor.coerceAtMost(text.length)) }
     }

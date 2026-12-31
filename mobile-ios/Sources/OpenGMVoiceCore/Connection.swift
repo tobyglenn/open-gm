@@ -226,8 +226,12 @@ struct Pairing: Codable, Equatable {
 final class ManagerConnection {
     private let session: URLSession?
     private let pairing: Pairing
-    init(pairing: Pairing) {
+    /// Answers in place of a computer: the Hub inside this app. Path, method, body and session.
+    typealias Phone = (_ path: String, _ method: String, _ body: [String: Any]?, _ revision: String) async throws -> (Data, Int)
+    private let phone: Phone?
+    init(pairing: Pairing, phone: Phone? = nil) {
         self.pairing = pairing
+        self.phone = phone
         self.session = try? PinnedHTTPS.session(pin: pairing.manager_pin)
     }
     deinit { close() }
@@ -235,11 +239,53 @@ final class ManagerConnection {
 
     func request(_ method: String, _ path: String, _ body: [String: Any]? = nil,
                  query: [URLQueryItem] = []) async throws -> [String: Any] {
+        if let phone {
+            var url = URLComponents()
+            url.path = "/" + path
+            if !query.isEmpty { url.queryItems = query }
+            let (data, status) = try await phone(url.string ?? url.path, method, body, "")
+            guard let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw LinkError("The Hub on this device did not return data.") }
+            if let error = result["error"] as? String { throw LinkError(error) }
+            guard (200...299).contains(status) else { throw LinkError("The Hub on this device answered \(status).") }
+            return result
+        }
         guard pairing.managerReady, let base = pairing.managerAddress else { throw LinkError("Connect to Open Manager first.") }
         var url = base.appendingPathComponent(path)
         if !query.isEmpty { url = url.appending(queryItems: query) }
         guard let session else { throw LinkError("Check the Manager certificate and pair again.") }
         return try await Self.http(method, url, body, token: pairing.manager_token, session: session)
+    }
+
+    /// The Hub's pages ask with the path and query already written, and read the answer and its status themselves.
+    func send(_ path: String, _ method: String, _ body: [String: Any]?, revision: String) async throws -> (Data, Int) {
+        if let phone { return try await phone(path, method, body, revision) }
+        guard pairing.managerReady, let base = pairing.managerAddress, let session else { throw LinkError("Connect to Open Manager first.") }
+        let root = base.absoluteString.hasSuffix("/") ? String(base.absoluteString.dropLast()) : base.absoluteString
+        #if DEBUG && targetEnvironment(simulator)
+        let fixture = pairing.manager_token == "demo-manager" && UITestEndpoint.accepts(base)
+        #else
+        let fixture = false
+        #endif
+        guard path.hasPrefix("/api/v1/"), let url = URL(string: root + path), url.scheme == "https" || fixture, url.host == base.host, url.port == base.port else {
+            throw LinkError("Open Manager needs HTTPS. Update and pair again.")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 90)
+        request.httpMethod = method
+        request.setValue("Bearer \(pairing.manager_token)", forHTTPHeaderField: "Authorization")
+        if !revision.isEmpty { request.setValue(revision, forHTTPHeaderField: "X-OpenGM-Session") }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        do {
+            let (data, response) = try await session.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401, !path.hasSuffix("/account/login") { throw LinkError("Your computer no longer accepts this phone. Pair again in Connect.") }
+            return (data, status)
+        } catch let e as URLError where e.code != .cancelled {
+            throw LinkError(method == "GET" ? "Your computer didn’t answer. Check that Open GM is open on it and that you’re on the same Wi-Fi."
+                            : "Your computer didn’t answer. Check whether the change was saved before trying again.")
+        }
     }
 
     static func nearby(_ url: URL, _ body: [String: Any], session: URLSession) async throws -> [String: Any] {

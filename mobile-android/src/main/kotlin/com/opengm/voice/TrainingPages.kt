@@ -19,6 +19,7 @@ class TrainingPages(
     private val page: LinearLayout,
     private val scroll: ScrollView,
     private val connect: () -> Unit,
+    private val computers: () -> List<Pair<String, () -> Unit>>,
     private val privacy: () -> Unit,
     withMic: (() -> Unit) -> Unit
 ) {
@@ -44,6 +45,7 @@ class TrainingPages(
     private var draft = ""
     private var editor: EditText? = null
     private var calendar: TrainingCalendar? = null
+    private var account: J? = null
 
     fun reset() {
         closeBuilder()
@@ -51,6 +53,7 @@ class TrainingPages(
         calendar = null
         route = remote.link
         dashboard = null
+        account = null
         health = null
         dashboardError = ""
         healthError = ""
@@ -78,7 +81,7 @@ class TrainingPages(
             health = DemoData.health()
         }
         render()
-        if (remote.demoMode || remote.managerBase() == null) return
+        if (remote.demoMode || !remote.hasHub) return
         when (tab) {
             "dashboard" -> refreshDashboard()
             "health" -> refreshHealth()
@@ -117,14 +120,17 @@ class TrainingPages(
                 else -> "Demo Mode · Sample workout data"
             }
             page.addView(label(explanation, 14f, amber).apply { setPadding(0, dp(2), 0, dp(14)) })
-        } else if (remote.managerBase() == null) {
+        } else if (!remote.hasHub) {
             page.addView(card().apply {
                 addView(label(when (selected) {
                     "coach" -> "Connect Open Manager to plan your week, revisit your conversation and adjust workouts."
                     "health" -> "Connect Open Manager to see recovery trends and choose which Health Connect records to sync."
                     else -> "Connect Open Manager to see your activity, training streak and personal records."
                 }, 15f, textMuted).apply { setPadding(0, 0, 0, dp(14)) })
-                addView(fullButton("Connect Open Manager", green, bg, connect))
+                val found = computers()
+                for ((name, pair) in found) addView(fullButton("Connect to $name", green, bg, pair))
+                if (found.isEmpty()) addView(label("Looking for a Mac or PC with Open GM on this Wi-Fi…", 14f, textMuted).apply { setPadding(0, 0, 0, dp(10)) })
+                addView(fullButton("Other ways to connect", surfaceAlt, textPrimary, connect))
                 if (selected == "health") addView(fullButton("Privacy", surfaceAlt, textPrimary, privacy))
             })
             return@with
@@ -164,7 +170,10 @@ class TrainingPages(
     }
 
     private fun renderDashboard() = with(ui) {
-        if (dashboardError.isNotEmpty()) page.addView(label(dashboardError, 14f, amber))
+        if (dashboardError.isNotEmpty()) {
+            page.addView(label(dashboardError, 14f, amber).apply { setPadding(0, 0, 0, dp(10)) })
+            if (remote.managerBase() != null && PhoneHub.available(ui)) page.addView(fullButton("Use this phone instead", green, bg) { remote.away = true; again() })
+        }
         val data = dashboard
         if (data != null) {
             val today = data.optJSONObject("today") ?: JSONObject()
@@ -177,12 +186,29 @@ class TrainingPages(
                 val count = today.optInt("sessions")
                 addView(label("$count ${if (count == 1) "session" else "sessions"}  ·  ${number(today.optDouble("duration_min", 0.0))} min  ·  ${number(today.optDouble("calories", 0.0))} kcal", 14f, textMuted))
             })
-            page.addView(fullButton("Training calendar", green, bg) {
-                calendar = TrainingCalendar(ui, remote).also { it.show() }
-            })
-            page.addView(fullButton("My workouts", surfaceAlt, textPrimary) {
-                calendar = TrainingCalendar(ui, remote).also { it.show(saved = true) }
-            })
+            if (remote.demoMode) {
+                page.addView(fullButton("Training calendar", green, bg) { calendar = TrainingCalendar(ui, remote).also { it.show() } })
+                page.addView(fullButton("My workouts", surfaceAlt, textPrimary) { calendar = TrainingCalendar(ui, remote).also { it.show(saved = true) } })
+            } else {
+                val signedOut = account?.get("connected")?.exists == true && !account!!["connected"].bool
+                val found = if (remote.onPhone && !remote.target.hasManager) computers() else emptyList()
+                if (signedOut) page.addView(card().apply {
+                    addView(label(if (remote.onPhone) "Sign in to Speediance" else "Your computer isn’t signed in to Speediance", 16f, textPrimary, true))
+                    addView(label(if (!remote.onPhone) "Sign in here once. This phone and the computer then both show your workouts."
+                        else "Your workouts, calendar and history, right on this phone. No computer is needed.", 14f, textMuted).apply { setPadding(0, dp(4), 0, dp(10)) })
+                    addView(fullButton("Sign in", green, bg) { remote.hub()?.let { ui.speedianceSignIn(it) { remote.signedIn(); refreshDashboard() } } })
+                })
+                if (found.isNotEmpty()) page.addView(card().apply {
+                    addView(label("Open GM is on a computer nearby", 16f, textPrimary, true))
+                    addView(label("Connect to share its training data. If either one is signed in to Speediance, the other is too.", 14f, textMuted).apply { setPadding(0, dp(4), 0, dp(10)) })
+                    for ((name, pair) in found) addView(fullButton("Connect to $name", surfaceAlt, textPrimary, pair))
+                })
+                if (remote.away) page.addView(card().apply {
+                    addView(label("Showing what’s on this phone, because your computer can’t be reached.", 14f, textMuted).apply { setPadding(0, 0, 0, dp(10)) })
+                    addView(fullButton("Try the computer again", surfaceAlt, textPrimary) { remote.away = false; again() })
+                })
+                for (two in HubActivity.PAGES.chunked(2)) page.addView(sectionRow(*two.map { (id, name) -> Triple(name, surfaceAlt) { ui.startActivity(Intent(ui, HubActivity::class.java).putExtra("page", id)) } }.toTypedArray()))
+            }
             page.addView(label("Last $days days", 16f, textPrimary, true).apply { setPadding(0, dp(4), 0, dp(10)) })
             val streak = stats.optInt("streak_days")
             pair("Streak", "$streak ${if (streak == 1) "day" else "days"}", "Volume", "${number(stats.optDouble("volume_this_week", 0.0))} $unit")
@@ -194,6 +220,7 @@ class TrainingPages(
                 })
             }
         } else if (dashboardError.isEmpty()) page.addView(label("Loading your training…", 14f, textMuted))
+        if (remote.onPhone && account?.get("connected")?.bool == true) page.addView(fullButton("Sign out of Speediance", surfaceAlt, textMuted) { signOut() })
         if (!remote.demoMode) page.addView(fullButton("Refresh", surfaceAlt, textPrimary) { refreshDashboard() })
     }
 
@@ -211,7 +238,7 @@ class TrainingPages(
                     for (text in listOf("I can train three days this week.", "I slept poorly last night.", "I missed a session.")) {
                         addView(fullButton(text, surfaceAlt, textPrimary) { send(text) })
                     }
-                } else addView(label("Send message uses your Open Manager’s local coach.", 13f, textMuted))
+                } else addView(label("Send message uses ${if (remote.onPhone) "the coach built into this app" else "your Open Manager’s local coach"}.", 13f, textMuted))
             }
             for ((role, text) in messages) {
                 val user = role == "user"
@@ -228,7 +255,7 @@ class TrainingPages(
         })
         page.addView(card().apply {
             if (!remote.demoMode) {
-                addView(fullButton("Build by voice", surfaceAlt, textPrimary) { builder.open() })
+                if (!remote.onPhone) addView(fullButton("Build by voice", surfaceAlt, textPrimary) { builder.open() })
             }
             val input = makeInput("Ask Coach…", draft).apply {
                 isSingleLine = false
@@ -257,7 +284,7 @@ class TrainingPages(
                                 editor?.text?.toString()?.trim() == message) send(message, useClaude = true)
                         }.show()
                 }.apply { isEnabled = available })
-                addView(label("Send message stays in Open Manager. Claude needs separate permission for each message.", 13f, textMuted))
+                addView(label("Send message stays ${if (remote.onPhone) "on this phone" else "in Open Manager"}. Claude needs separate permission for each message.", 13f, textMuted))
             }
         })
     }
@@ -367,11 +394,12 @@ class TrainingPages(
 
     private fun confirmHealth() {
         if (remote.demoMode || syncing || consent != null) return
-        val destination = remote.managerBase() ?: return
+        if (!remote.hasHub) return
+        val destination = remote.managerBase() ?: "The Hub on this phone"
         val unavailable = HealthSync.unavailableReason()
         if (unavailable != null) { healthError = unavailable; refresh("health"); return }
         val requested = remote.link
-        AlertDialog.Builder(ui).setTitle("Send to Open Manager?")
+        AlertDialog.Builder(ui).setTitle(if (remote.onPhone) "Keep in Open GM?" else "Send to Open Manager?")
             .setMessage("$HEALTH_USE\n\nDestination\n$destination")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Continue") { _, _ ->
@@ -409,7 +437,7 @@ class TrainingPages(
                     refresh("health")
                     return@runOnUiThread
                 }
-                healthStatus = "Sending to Open Manager…"
+                healthStatus = if (remote.onPhone) "Saving…" else "Sending to Open Manager…"
                 refresh("health")
                 fetch("sync", "/api/v1/health/import", data) { r ->
                     syncing = false
@@ -428,7 +456,35 @@ class TrainingPages(
         }.start()
     }
 
-    private fun refreshDashboard() = fetch("dashboard", "/api/v1/dashboard") { r ->
+    /** The list of nearby computers changed. */
+    fun computersChanged() { if (selected != "remote" && !remote.demoMode && remote.managerBase() == null) refresh(selected) }
+
+    private fun refreshDashboard() {
+        readDashboard()
+        fetch("account", "/api/v1/account") { r -> account = J(r); refresh("dashboard"); shareSignIn(); catchUp() }
+    }
+    /** The Hub in use changed between the computer's and this phone's. */
+    private fun again() { reset(); show(selected) }
+    private fun signOut() = AlertDialog.Builder(ui).setTitle("Sign out of Speediance?").setMessage("Your notes, food and records stay on this phone.")
+        .setNegativeButton("Cancel", null).setPositiveButton("Sign out") { _, _ -> fetch("signOut", "/api/v1/account/logout", JSONObject()) { again() } }.show()
+    private fun shareSignIn() {
+        val at = remote.link
+        if (remote.managerBase() == null || account?.get("connected")?.exists != true || !pending.add("share")) return
+        Thread {
+            val changed = runCatching { remote.shareSignIn() }.getOrDefault(false)
+            ui.runOnUiThread { if (!ui.isDestroyed && at === remote.link && route === at) { pending.remove("share"); if (changed) refreshDashboard() } }
+        }.start()
+    }
+    /** Brings in finished sessions once, so the first look after signing in isn't a row of zeros. */
+    private fun catchUp() {
+        val at = remote.link; val hub = remote.hub() ?: return
+        if (account?.get("connected")?.bool != true || !pending.add("catchUp")) return
+        Thread {
+            val read = try { hub.refreshAccount(); if (hub.behind) hub.sync {} else 0 } catch (_: Exception) { 0 }  // Progress says what went wrong
+            ui.runOnUiThread { if (!ui.isDestroyed && at === remote.link && route === at) { pending.remove("catchUp"); if (read > 0) readDashboard() } }
+        }.start()
+    }
+    private fun readDashboard() = fetch("dashboard", "/api/v1/dashboard") { r ->
         if (!r.has("stats") || !r.has("today")) {
             dashboardError = r.optString("error", "Could not read training data from this manager.")
             dashboard = null
@@ -447,14 +503,12 @@ class TrainingPages(
 
     private fun fetch(key: String, path: String, body: JSONObject? = null, done: (JSONObject) -> Unit) {
         if (remote.demoMode || route !== remote.link) return
-        val base = remote.managerBase() ?: return
-        if (!pending.add(key)) return
+        if (!remote.hasHub || !pending.add(key)) return
         val request = remote.link
-        val target = remote.target
         Thread {
             val result = try {
-                managerCall(if (body == null) "GET" else "POST", base + path, body, target.managerToken, target.managerPin) { request === remote.link && !remote.demoMode }
-            } catch (e: Exception) { JSONObject().put("error", "Open Manager could not be reached. ${e.message.orEmpty()}") }
+                remote.askHub(if (body == null) "GET" else "POST", path, body) { request === remote.link && !remote.demoMode }
+            } catch (e: Exception) { JSONObject().put("unreachable", true).put("error", if (remote.onPhone) e.message.orEmpty() else "Your computer could not be reached. ${e.message.orEmpty()}") }
             ui.runOnUiThread {
                 if (!ui.isDestroyed && request === remote.link && route === request && !remote.demoMode) {
                     pending.remove(key)

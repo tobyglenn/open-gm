@@ -74,6 +74,9 @@ def main() -> None:
     generate_icon()
 
     swift_files = [(str(f.relative_to(ROOT)), f.name) for d in ("App", "Sources/OpenGMVoiceCore") for f in sorted((ROOT / d).glob("*.swift"))]
+    # The Hub's pages are the Mac app's own, so both stay the same.
+    swift_files += [(f"../macos-app/Sources/OpenGMApp/{n}.swift", f"{n}.swift") for n in (
+        "BackgroundTheme", "CalendarSection", "Components", "HubModel", "HubView", "ProgressSection", "WorkoutsSection")]
     resources = [
         ("App/voice-commands.json", "voice-commands.json"),
         ("App/voiceprint-model.json", "voiceprint-model.json"),
@@ -92,6 +95,7 @@ def main() -> None:
     p_fw_phase = uid("phase.frameworks")
     p_pack_phase = uid("phase.pack-helper")
     pack_helper = json.dumps(PACK_HELPER)
+    p_hub_phase = uid("phase.phone-hub")
     p_cfg_list_proj = uid("cfglist.proj")
     p_cfg_list_tgt = uid("cfglist.tgt")
     p_dbg_proj = uid("cfg.dbg.proj")
@@ -215,6 +219,7 @@ def main() -> None:
 \t\t\t\t{p_fw_phase} /* Frameworks */,
 \t\t\t\t{p_res_phase} /* Resources */,
 \t\t\t\t{p_pack_phase} /* Pack the helper */,
+\t\t\t\t{p_hub_phase} /* Add the phone's own Hub */,
 \t\t\t);
 \t\t\tbuildRules = ();
 \t\t\tdependencies = ();
@@ -263,6 +268,16 @@ def main() -> None:
 \t\t\trunOnlyForDeploymentPostprocessing = 0;
 \t\t\tshellPath = /bin/sh;
 \t\t\tshellScript = {pack_helper};
+\t\t}};
+\t\t{p_hub_phase} /* Add the phone's own Hub */ = {{
+\t\t\tisa = PBXShellScriptBuildPhase;
+\t\t\talwaysOutOfDate = 1;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = ();
+\t\t\tname = "Add the phone's own Hub";
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t\tshellPath = /bin/sh;
+\t\t\tshellScript = "exec /bin/bash \\"$SRCROOT/../phone-hub/install_ios.sh\\"\\n";
 \t\t}};
 /* End PBXShellScriptBuildPhase section */
 
@@ -320,6 +335,7 @@ def main() -> None:
 \t\t\t\tINFOPLIST_FILE = App/Info.plist;
 \t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 17.0;
 \t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = com.imobuild.opengmvoice;
+\t\t\t\tLD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 \t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";
 \t\t\t\tSWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 \t\t\t\tSWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -339,6 +355,7 @@ def main() -> None:
 \t\t\t\tINFOPLIST_FILE = App/Info.plist;
 \t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 17.0;
 \t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = com.imobuild.opengmvoice;
+\t\t\t\tLD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 \t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";
 \t\t\t\tSWIFT_VERSION = 5.0;
 \t\t\t\tTARGETED_DEVICE_FAMILY = "1,2";

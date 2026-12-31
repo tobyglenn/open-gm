@@ -17,17 +17,18 @@ struct RemoteTab: View {
         ("green", Color(red: 0.06, green: 0.44, blue: 0.23)), ("purple", Color(red: 0.42, green: 0.13, blue: 0.66))
     ]
     private var mode: String { remote.settings.mode }
+    private var scene: MachineScene { MachineScene(remote.state) }
+    private var progress: WorkoutProgress { WorkoutProgress(remote.state) }
     private var on: Bool? { remote.state?["weight_on"] as? Bool }
-    private var home: Bool { text("page") == "home" }
-    private var lifting: Bool { mode == "free_lift" || mode == "guided" }
-    private var pilates: Bool { mode == "pilates" }
-    private var rowing: Bool { mode == "rowing" }
-    private var connected: Bool { remote.state != nil && remote.state?["controller_ready"] as? Bool != false }
+    private var pilates: Bool { scene == .pilates }
+    private var rowing: Bool { scene == .rowing }
+    private var connected: Bool { scene != .offline }
     private var canAdjust: Bool { connected && !remote.working && on != true && !liveRelease }
     private var liveRelease: Bool { !remote.settings.demo && remote.mayBeLoaded }
     private var unit: String { text("unit") ?? "" }
-    private var adjustable: Bool { lifting && number(remote.state?["weight_value"]) != nil && !unit.isEmpty }
-    private var inWorkout: Bool { mode == "guided" || (text("page") != "lift" && !home) }
+    private var adjustable: Bool { number(remote.state?["weight_value"]) != nil && !unit.isEmpty }
+    /// Speediance's own Free Lift page, also when it is set to Pilates or rowing, has no pause, skip or next.
+    private var onLiftPage: Bool { text("page") == "lift" }
     private var columns: [GridItem] { Array(repeating: GridItem(.flexible(), spacing: 8), count: size.isAccessibilitySize ? 1 : 2) }
 
     private func text(_ key: String) -> String? {
@@ -45,23 +46,21 @@ struct RemoteTab: View {
                     touchIssue
                 }
             }
-            modePicker
+            if remote.settings.demo { demoPicker }
             let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 18)) : AnyLayout(VStackLayout(spacing: 14))
             layout {
                 VStack(spacing: 14) {
                     machine
-                    voice
-                    if wide { tools }
+                    if wide { voice; tools }
                 }
                 VStack(spacing: 14) {
-                    if !home { adjustments }
-                    if inWorkout && !home { guidedControls }
-                    if let rest = remote.state?["auto_skip_rest"] as? [String: Any] { skipRest(rest) }
-                    if !wide { tools }
+                    details
+                    if !wide { voice; tools }
                     if wide && remote.settings.demo { commandIdeas }
                 }
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: scene)
         .alert("Record a debug session?", isPresented: $confirmDebug) {
             Button("Cancel", role: .cancel) {}
             Button("Start recording") { remote.toggleDebug() }
@@ -111,93 +110,240 @@ struct RemoteTab: View {
         }
     }
 
-    private var modePicker: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: size.isAccessibilitySize ? 2 : 4), spacing: 6) {
-            ForEach(Remote.modes, id: \.0) { id, label in
-                let active = mode == id
-                Button { remote.open(id) } label: {
-                    Text(label).font(.subheadline.weight(active ? .bold : .medium)).multilineTextAlignment(.center)
-                        .foregroundStyle(active ? GMTheme.green : GMTheme.textMuted).minimumScaleFactor(0.82)
-                        .frame(maxWidth: .infinity, minHeight: 44).padding(.horizontal, 3)
-                        .background(active ? GMTheme.green.opacity(0.13) : GMTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(active ? GMTheme.green.opacity(0.65) : GMTheme.stroke))
-                }
-                .accessibilityIdentifier("mode-" + id).accessibilityAddTraits(active ? .isSelected : [])
-            }
+    /// Cards that belong to what the machine is showing, most useful first.
+    @ViewBuilder private var details: some View {
+        switch scene {
+        case .offline, .other: EmptyView()
+        case .home: skipRest
+        case .lift: adjustments; totals; skipRest
+        case .set: totals; skipRest
+        case .rest: totals; skipRest
+        case .pilates: bandControls; if !onLiftPage { workoutControls }
+        case .rowing: totals; if !onLiftPage { workoutControls }
+        case .workout: workoutControls; totals; if adjustable { adjustments }; skipRest
         }
     }
 
-    private var machine: some View {
-        VStack(alignment: .leading, spacing: 13) {
+    private var demoPicker: some View {
+        Menu {
+            ForEach([("home", "Home page"), ("free_lift", "Free Lift"), ("rest", "Rest"), ("pilates", "Pilates"), ("rowing", "Rowing"), ("guided", "Guided workout")], id: \.0) { id, name in
+                Button(name) { remote.showDemo(id) }.accessibilityIdentifier("demo-" + id)
+            }
+        } label: {
             HStack {
-                HStack(spacing: 7) {
-                    Circle().fill(badge.1).frame(width: 8, height: 8)
-                    Text(badge.0).font(.caption.bold()).foregroundStyle(badge.1)
-                }.padding(.horizontal, 11).padding(.vertical, 6).background(badge.1.opacity(0.13), in: Capsule())
+                Text("Practice screen").foregroundStyle(GMTheme.textMuted)
+                Spacer()
+                Text(look.title).fontWeight(.semibold)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote)
+            }.font(.subheadline).foregroundStyle(GMTheme.sky).padding(.horizontal, 16).frame(minHeight: 44)
+                .background(GMTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        }.accessibilityIdentifier("demoScreen")
+    }
+
+    private var look: (title: String, icon: String, color: Color) {
+        switch scene {
+        case .offline: ("Not connected", "wifi.slash", GMTheme.textMuted)
+        case .home: ("Home page", "house.fill", GMTheme.sky)
+        case .lift: ("Free Lift", "dumbbell.fill", GMTheme.green)
+        case .set: ("Your set", "bolt.fill", GMTheme.amber)
+        case .rest: ("Rest", "timer", GMTheme.sky)
+        case .pilates: ("Pilates", "figure.pilates", Color(red: 0.96, green: 0.55, blue: 0.78))
+        case .rowing: ("Rowing", "figure.rower", GMTheme.sky)
+        case .workout: ("Guided workout", "play.fill", GMTheme.green)
+        case .other: ("No workout screen", "display", GMTheme.textMuted)
+        }
+    }
+
+    /// The top card: what the machine is doing, and the one or two things to do about it.
+    private var machine: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: look.icon).font(.headline).foregroundStyle(look.color)
+                Text(look.title).font(.headline).foregroundStyle(.white).accessibilityAddTraits(.isHeader).accessibilityIdentifier("scene")
                 Spacer()
                 if remote.working { ProgressView() }
-                if lifting {
-                    Text([text("implement"), text("resistance_mode")].compactMap { $0.map(pretty) }.joined(separator: " · "))
-                        .font(.footnote).foregroundStyle(GMTheme.textMuted)
+                if scene != .home && scene != .offline {
+                    HStack(spacing: 7) {
+                        Circle().fill(badge.1).frame(width: 8, height: 8)
+                        Text(badge.0).font(.caption.bold()).foregroundStyle(badge.1)
+                    }.padding(.horizontal, 11).padding(.vertical, 6).background(badge.1.opacity(0.13), in: Capsule())
                 }
             }
-            if home {
-                Text("Gym Monster home").font(.title2.bold())
-                Text("Open a mode on the machine before changing resistance. Start guided workouts from the machine’s workout list.")
-                    .font(.subheadline).foregroundStyle(GMTheme.textMuted)
-                let target = mode == "guided" ? "free_lift" : mode
-                BigBtn("Open " + (Remote.modes.first(where: { $0.0 == target })?.1 ?? "Free Lift"), GMTheme.green) { remote.open(target) }
-                    .disabled(!canAdjust)
-            } else {
-                if !pilates || remote.state?["pilates_bands"] is [String] {
+            switch scene {
+            case .offline:
+                Text("This fills in as soon as your Gym Monster answers.").font(.subheadline).foregroundStyle(GMTheme.textMuted)
+                turnOff
+            case .home: homeStart
+            case .lift:
+                exerciseLine
+                weightLine(large: true)
+                loadLine
+                noteLine
+                powerRow(steps: true)
+            case .set:
+                exerciseLine
+                if let reps = progress.reps {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(displayValue).font(.system(size: wide ? 78 : 60, weight: .bold, design: .rounded)).monospacedDigit()
-                            .minimumScaleFactor(0.55).accessibilityIdentifier("weight")
-                        Text(rowing ? "level" : pilates ? "bands" : unit).font(.title3.bold()).foregroundStyle(GMTheme.textMuted)
-                        Spacer()
-                        if let e = number(remote.state?["extra_weight_value"]), lifting {
-                            Text("+\(e) extra").font(.subheadline.bold()).foregroundStyle(GMTheme.sky)
-                        }
+                        big("\(reps)").accessibilityIdentifier("reps").contentTransition(.numericText())
+                        Text(progress.target.map { "of \($0) reps" } ?? "reps").font(.title3.bold()).foregroundStyle(GMTheme.textMuted)
                     }
+                    if let target = progress.target { ProgressView(value: Double(min(reps, target)), total: Double(target)).tint(GMTheme.green) }
+                }
+                if number(remote.state?["weight_value"]) != nil || progress.reps == nil { weightLine(large: progress.reps == nil) }
+                noteLine
+                turnOff
+            case .rest: rest
+            case .pilates:
+                if let bands = remote.state?["pilates_bands"] as? [String] {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        big("\(bands.count)").accessibilityIdentifier("weight")
+                        Text(bands.count == 1 ? "band" : "bands").font(.title3.bold()).foregroundStyle(GMTheme.textMuted)
+                    }
+                    if !bands.isEmpty { Text(bands.map(pretty).joined(separator: " · ")).font(.subheadline.bold()).foregroundStyle(look.color) }
                 } else {
-                    Text("Pilates bands").font(.title.bold())
-                    Text("Check band colors and count on the machine.").font(.footnote).foregroundStyle(GMTheme.textMuted)
+                    Text("Check band colors and count on the machine.").font(.subheadline).foregroundStyle(GMTheme.textMuted)
                 }
-                if let e = text("exercise_name") { Text(e).font(.headline).foregroundStyle(.white) }
-                if let b = remote.state?["pilates_bands"] as? [String], !b.isEmpty {
-                    Text(b.map(pretty).joined(separator: " · ")).font(.subheadline.bold()).foregroundStyle(GMTheme.sky)
+                powerRow(steps: false)
+            case .rowing:
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    big(number(remote.state?["rowing_level"]) ?? "—").accessibilityIdentifier("weight")
+                    Text("level").font(.title3.bold()).foregroundStyle(GMTheme.textMuted)
                 }
-                if let note = text("active_note") {
-                    Label(note, systemImage: "note.text").font(.footnote).foregroundStyle(GMTheme.amber)
-                }
-                HStack(spacing: 10) {
-                    if lifting || rowing { stepButton(false) }
-                    if on == false && connected && !liveRelease {
-                        BigBtn("Turn on", GMTheme.green, icon: "power") { remote.send("turn_on") }.accessibilityIdentifier("turnOn").disabled(remote.working)
-                    } else {
-                        BigBtn("Turn off", GMTheme.red, icon: "power") { remote.send("turn_off") }.accessibilityIdentifier("turnOff")
-                    }
-                    if lifting || rowing { stepButton(true) }
-                }
+                powerRow(steps: true)
+            case .workout:
+                exerciseLine
+                if adjustable { weightLine(large: true) }
+                noteLine
+                powerRow(steps: adjustable)
+            case .other:
+                Text("The Gym Monster is asleep or on a screen OpenGM doesn’t know. The right controls appear when you open Speediance’s home page or a workout.")
+                    .font(.subheadline).foregroundStyle(GMTheme.textMuted)
+                turnOff
+                SmallBtn("See the machine’s screen", GMTheme.surfaceAlt) { mirror = true }
             }
-            if !remote.settings.demo {
+            if onLiftPage && on == false && !remote.settings.demo { switcher }
+            if !remote.settings.demo && scene != .home {
                 Label("Keep the machine’s off control within reach.", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(GMTheme.amber)
             }
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [Color(red: 0.08, green: 0.18, blue: 0.19), GMTheme.surface],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 21))
-        .overlay(RoundedRectangle(cornerRadius: 21).stroke(GMTheme.green.opacity(0.22)))
+        .background(LinearGradient(colors: [look.color.opacity(0.16), GMTheme.surface], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 21))
+        .background(GMTheme.surface, in: RoundedRectangle(cornerRadius: 21))
+        .overlay(RoundedRectangle(cornerRadius: 21).stroke(look.color.opacity(0.3)))
     }
 
-    private var displayValue: String {
-        if pilates { return (remote.state?["pilates_bands"] as? [String]).map { "\($0.count)" } ?? "—" }
-        return number(remote.state?[rowing ? "rowing_level" : "weight_value"]) ?? "—"
+    private func big(_ value: String) -> some View {
+        Text(value).font(.system(size: wide ? 78 : 64, weight: .bold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.55).foregroundStyle(.white)
     }
+
+    @ViewBuilder private var exerciseLine: some View {
+        if let name = progress.exercise {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.title3.bold()).foregroundStyle(.white).accessibilityIdentifier("exercise")
+                if let set = progress.set, let sets = progress.sets { Text("Set \(set) of \(sets)").font(.subheadline).foregroundStyle(GMTheme.textMuted) }
+            }
+        }
+    }
+
+    private func weightLine(large: Bool) -> some View {
+        let value = number(remote.state?["weight_value"]) ?? "—"
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if large { big(value).accessibilityIdentifier("weight") }
+            else { Text(value).font(.title2.bold()).monospacedDigit().foregroundStyle(.white).accessibilityIdentifier("weight") }
+            Text(unit).font(large ? .title3.bold() : .headline).foregroundStyle(GMTheme.textMuted)
+            Spacer()
+            if let e = number(remote.state?["extra_weight_value"]) { Text("+\(e) extra").font(.subheadline.bold()).foregroundStyle(GMTheme.sky) }
+        }
+    }
+
+    @ViewBuilder private var loadLine: some View {
+        let parts = [text("implement"), text("resistance_mode")].compactMap { $0.map(pretty) }
+        if !parts.isEmpty { Text(parts.joined(separator: " · ")).font(.footnote).foregroundStyle(GMTheme.textMuted) }
+    }
+
+    @ViewBuilder private var noteLine: some View {
+        if let note = text("active_note") { Label(note, systemImage: "note.text").font(.footnote).foregroundStyle(GMTheme.amber) }
+    }
+
+    /// In every layout, also when the machine can't be read.
+    private var turnOff: some View {
+        BigBtn("Turn off", GMTheme.red, icon: "power") { remote.send("turn_off") }.accessibilityIdentifier("turnOff")
+    }
+
+    private func powerRow(steps: Bool) -> some View {
+        HStack(spacing: 10) {
+            if steps { stepButton(false) }
+            if on == false && connected && !liveRelease {
+                BigBtn("Turn on", GMTheme.green, icon: "power") { remote.send("turn_on") }.accessibilityIdentifier("turnOn").disabled(remote.working)
+            } else { turnOff }
+            if steps { stepButton(true) }
+        }
+    }
+
+    private static let places = [("free_lift", "Free Lift", "dumbbell.fill"), ("pilates", "Pilates", "figure.pilates"), ("rowing", "Rowing", "figure.rower")]
+
+    @ViewBuilder private var homeStart: some View {
+        Text("What are you doing today?").font(.title2.bold()).foregroundStyle(.white)
+        Text("Pick one here, or start a workout on the Gym Monster. This page follows along.").font(.subheadline).foregroundStyle(GMTheme.textMuted)
+        ForEach(Self.places, id: \.0) { id, name, icon in
+            Button { remote.open(id) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: icon).frame(width: 28).foregroundStyle(GMTheme.green)
+                    Text(name).font(.headline).foregroundStyle(.white)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(GMTheme.textMuted)
+                }.padding(.horizontal, 14).frame(minHeight: 52).background(GMTheme.surfaceAlt, in: RoundedRectangle(cornerRadius: 14)).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(!canAdjust).accessibilityLabel("Open \(name)").accessibilityIdentifier("open-" + id)
+        }
+        if liveRelease { turnOff }
+        else { SmallBtn("Turn off weight", GMTheme.surfaceAlt) { remote.send("turn_off") }.accessibilityIdentifier("turnOff") }
+    }
+
+    @ViewBuilder private var rest: some View {
+        if let next = progress.next {
+            Text("Up next").font(.footnote.bold()).foregroundStyle(GMTheme.textMuted)
+            Text(next).font(.title2.bold()).foregroundStyle(.white).accessibilityIdentifier("next")
+        } else {
+            Text("Catch your breath").font(.title2.bold()).foregroundStyle(.white)
+        }
+        if (remote.state?["auto_skip_rest"] as? [String: Any])?["enabled"] as? Bool == true {
+            Text("Auto Skip Rest is ending this rest. Be ready for your next set.").font(.subheadline).foregroundStyle(GMTheme.textMuted)
+        }
+        BigBtn("End rest now", GMTheme.sky, icon: "forward.fill") { remote.send("end_rest") }.disabled(remote.working).accessibilityIdentifier("endRest")
+        turnOff
+    }
+
+    private var switcher: some View {
+        Menu {
+            ForEach(Self.places.filter { $0.0 != mode }, id: \.0) { id, name, icon in
+                Button { remote.open(id) } label: { Label(name, systemImage: icon) }
+            }
+        } label: { Label("Switch the machine to…", systemImage: "arrow.left.arrow.right").font(.footnote.bold()).foregroundStyle(GMTheme.sky).frame(minHeight: 44) }
+            .disabled(!canAdjust).accessibilityIdentifier("switchMode")
+    }
+
+    @ViewBuilder private var totals: some View {
+        let all = [progress.volume.map { ("Volume", Int($0.rounded()).formatted() + (unit.isEmpty ? "" : " " + unit)) },
+                   progress.calories.map { ("Calories", Int($0.rounded()).formatted()) }, progress.clock.map { ("Time", $0) }].compactMap { $0 }
+        if !all.isEmpty {
+            GMCard {
+                SectionTitle("This workout", "chart.bar.fill", color: GMTheme.sky)
+                let row = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top))
+                row {
+                    ForEach(all, id: \.0) { name, value in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(value).font(.title3.bold()).monospacedDigit().foregroundStyle(.white).minimumScaleFactor(0.7).lineLimit(1)
+                            Text(name).font(.caption).foregroundStyle(GMTheme.textMuted)
+                        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
     private var badge: (String, Color) {
-        if !connected { return ("Offline", GMTheme.textMuted) }
-        if home { return ("Home", GMTheme.sky) }
         if liveRelease && on != true { return ("Check weight", GMTheme.amber) }
         if let on { return on ? ("Weight on", GMTheme.amber) : ("Weight off", GMTheme.green) }
         return ("Weight unknown", GMTheme.amber)
@@ -256,45 +402,44 @@ struct RemoteTab: View {
         default: "add five pounds"
         }
     }
+    private var bandControls: some View {
+        GMCard {
+            SectionTitle("Add a band", "circle.grid.2x2.fill", color: look.color)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: size.isAccessibilitySize ? 2 : 3), spacing: 8) {
+                ForEach(bands, id: \.0) { n, color in
+                    SmallBtn("+ " + pretty(n), color) { remote.send("add_band", ["bands": [n]]) }.accessibilityIdentifier("band-" + n)
+                }
+            }
+            SmallBtn("Remove all bands", GMTheme.surfaceAlt) { remote.send("remove_all_bands") }
+        }.disabled(!canAdjust)
+    }
+
     private var adjustments: some View {
         GMCard {
-            if pilates {
-                SectionTitle("Bands", "circle.grid.2x2.fill")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: size.isAccessibilitySize ? 2 : 3), spacing: 8) {
-                    ForEach(bands, id: \.0) { n, color in
-                        SmallBtn("+ " + pretty(n), color) { remote.send("add_band", ["bands": [n]]) }.accessibilityIdentifier("band-" + n)
+            SectionTitle("Resistance", "dumbbell.fill")
+            if adjustable {
+                HStack {
+                    ChipBtn("Set weight", false, icon: "scalemass") { newWeight = ""; weightSheet = "set_weight" }.accessibilityIdentifier("setWeight")
+                    if number(remote.state?["extra_weight_value"]) != nil {
+                        ChipBtn("Set extra", false, icon: "plus.circle") { newWeight = ""; weightSheet = "set_extra_weight" }
                     }
                 }
-                SmallBtn("Remove all bands", GMTheme.surfaceAlt) { remote.send("remove_all_bands") }
-            } else if rowing {
-                SectionTitle("Rowing resistance", "figure.rower")
-                Text("Use the level controls or say “add two levels” or “remove one level”.").font(.subheadline).foregroundStyle(GMTheme.textMuted)
-            } else {
-                SectionTitle("Resistance", "dumbbell.fill")
-                if adjustable {
-                    HStack {
-                        ChipBtn("Set weight", false, icon: "scalemass") { newWeight = ""; weightSheet = "set_weight" }.accessibilityIdentifier("setWeight")
-                        if number(remote.state?["extra_weight_value"]) != nil {
-                            ChipBtn("Set extra", false, icon: "plus.circle") { newWeight = ""; weightSheet = "set_extra_weight" }
-                        }
-                    }
-                }
-                LazyVGrid(columns: columns, spacing: 8) {
-                    pick("Barbell", "implement", "barbell", "set_barbell")
-                    pick("Dumbbell", "implement", "dumbbell", "set_dumbbell")
-                }
-                Text("Mode").font(.footnote.bold()).foregroundStyle(GMTheme.textMuted)
-                LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach([("standard", "Standard"), ("chain", "Chain"), ("eccentric", "Eccentric"), ("constant_speed", "Constant speed")], id: \.0) { v, n in
-                        pick(n, "resistance_mode", v, "set_mode", ["mode": v])
-                    }
-                }
-                Text("Spotter assistance").font(.footnote.bold()).foregroundStyle(GMTheme.textMuted)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: size.isAccessibilitySize ? 1 : 3), spacing: 8) {
-                    ForEach(["zero", "low", "high"], id: \.self) { v in pick(v == "zero" ? "Off" : pretty(v), "assistance", v, "set_assistance", ["level": v]) }
-                }
-                if on == true { Text("Turn off the weight to adjust resistance.").font(.footnote).foregroundStyle(GMTheme.amber) }
             }
+            LazyVGrid(columns: columns, spacing: 8) {
+                pick("Barbell", "implement", "barbell", "set_barbell")
+                pick("Dumbbell", "implement", "dumbbell", "set_dumbbell")
+            }
+            Text("Mode").font(.footnote.bold()).foregroundStyle(GMTheme.textMuted)
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach([("standard", "Standard"), ("chain", "Chain"), ("eccentric", "Eccentric"), ("constant_speed", "Constant speed")], id: \.0) { v, n in
+                    pick(n, "resistance_mode", v, "set_mode", ["mode": v])
+                }
+            }
+            Text("Spotter assistance").font(.footnote.bold()).foregroundStyle(GMTheme.textMuted)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: size.isAccessibilitySize ? 1 : 3), spacing: 8) {
+                ForEach(["zero", "low", "high"], id: \.self) { v in pick(v == "zero" ? "Off" : pretty(v), "assistance", v, "set_assistance", ["level": v]) }
+            }
+            if on == true { Text("Turn off the weight to adjust resistance.").font(.footnote).foregroundStyle(GMTheme.amber) }
         }.disabled(!canAdjust)
     }
 
@@ -306,7 +451,11 @@ struct RemoteTab: View {
     }
 
     /// The Gym Monster does the skipping itself, so this can be closed afterwards.
-    private func skipRest(_ rest: [String: Any]) -> some View {
+    @ViewBuilder private var skipRest: some View {
+        if let rest = remote.state?["auto_skip_rest"] as? [String: Any] { skipRestCard(rest) }
+    }
+
+    private func skipRestCard(_ rest: [String: Any]) -> some View {
         let on = rest["enabled"] as? Bool == true
         let unknown = rest["unknown_buttons"] as? [String] ?? []
         return GMCard {
@@ -323,7 +472,7 @@ struct RemoteTab: View {
         }
     }
 
-    private var guidedControls: some View {
+    private var workoutControls: some View {
         GMCard {
             SectionTitle("Workout controls", "playpause.fill")
             if let step = remote.state?["demo_step"] as? Int, let seconds = remote.state?["demo_seconds"] as? Int {
@@ -334,7 +483,7 @@ struct RemoteTab: View {
                 ForEach([("pause", "Pause"), ("resume", "Resume"), ("skip_step", "Skip"), ("previous_screen", "Previous"), ("next_screen", "Next"), ("more_time_15s", "+15 sec")], id: \.0) { action, title in
                     SmallBtn(title, GMTheme.surfaceAlt) { remote.send(action) }
                 }
-                if mode == "guided" { SmallBtn("Continue training", GMTheme.surfaceAlt) { remote.send("continue_training") } }
+                if scene == .workout { SmallBtn("Continue training", GMTheme.surfaceAlt) { remote.send("continue_training") } }
             }
         }.disabled(!connected)
     }

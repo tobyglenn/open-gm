@@ -10,6 +10,12 @@ OUT="$DIR/build"
 rm -rf "$OUT"
 mkdir -p "$OUT/compiled_res" "$OUT/gen" "$OUT/classes" "$OUT/dex" "$DIR/assets"
 cp "$DIR/../contracts/voice-commands.json" "$DIR/../contracts/voiceprint-model.json" "$DIR/assets/"
+# The M5 Stick's software and what is needed to install it. Only the image that the Mac installer accepts.
+STICK="$DIR/../firmware/sticks3"
+grep -q "$(shasum -a 256 "$STICK/opengm-sticks3.bin" | cut -d' ' -f1)" "$DIR/../macos-app/sticks3_setup.py" || { echo "The Stick software is not the reviewed build." >&2; exit 1; }
+cp "$STICK/opengm-sticks3.bin" "$DIR/assets/"
+cp "$STICK/loader/esp32s3.json" "$DIR/assets/stick-loader.json"
+cat "$STICK/THIRD_PARTY_NOTICES.txt" "$STICK/loader/LICENSE-MIT.txt" > "$DIR/assets/stick-notices.txt"
 # The Gym Monster helper, so the phone can set a machine up without a computer. It has to be signed with the same key as the
 # helper people already have. OPENGM_PACK_HELPER=0 leaves it out; build_bundle.sh does that for Google Play unless told otherwise.
 rm -f "$DIR/assets/open-gm-helper.apk"
@@ -19,6 +25,14 @@ if [ "${OPENGM_PACK_HELPER:-1}" != 0 ]; then
   "$BT/apksigner" verify "$HELPER"
   [ "$("$BT/aapt2" dump packagename "$HELPER")" = com.opengm.helper ] || { echo "Expected the Open GM Helper app." >&2; exit 1; }
   cp "$HELPER" "$DIR/assets/open-gm-helper.apk"
+fi
+
+# The phone's own Hub, for when no computer is around. Needs Python for Android and the NDK; see phone-hub/build_android.sh.
+rm -f "$DIR/assets/hub.zip"
+if [ "${OPENGM_PACK_HUB:-1}" != 0 ] && [ -n "${OPENGM_PYTHON_ANDROID:-}" ]; then
+  bash "$DIR/../phone-hub/build_android.sh" "$DIR/assets/hub.zip"
+else
+  echo "Leaving out the phone's own Hub. Set OPENGM_PYTHON_ANDROID and ANDROID_NDK_HOME to include it."
 fi
 
 "$BT/aapt2" compile --dir "$DIR/res" -o "$OUT/compiled_res/res.zip"

@@ -41,11 +41,37 @@ The phone apps are in English.
 | Touch control back after a restart | The helper does it by itself from 1.4.9. Tested | same | same | same |
 | Start touch control by hand | Tested | Tested | Built, partly tested | Tested |
 | Scan Speediance's screens | Tested | Built, partly tested | Built, partly tested | Built, not tested |
-| Set up the StickS3 | Tested | Not available | Not available | Not available |
+| Set up the StickS3 | Tested | A Razr checked a real Stick. A real installation is tested against a pretend Stick only | Not possible, see below | Not available |
 
 The new Android parts were tested between two Android emulators, one as the phone and one as the machine, on Android 14 and 16. The iPhone part was tested in the iOS simulator against the same emulators, reached through this Mac and not over real Wi-Fi. **None of them has run on a real Gym Monster yet**, which uses Android 13. The Windows part compiles, and its logic passes tests against a pretend adb. It has not run on Windows.
 
 If a box with a pairing code is open while something else pairs, Android 16 can restart. The helper waits until such a box is closed.
+
+## The Hub's pages on a phone
+
+From 1.4.22 a phone doesn't need a computer. Paired with a Mac or PC, it shows and changes what that computer holds. Without one, Open Manager runs inside the app. See `phone-hub/README.md`.
+
+- **Simulator**: used in the iOS simulator against a pretend Speediance with made-up history.
+- **Real phone**: opened and used on a Motorola Razr, with the same made-up history on a computer.
+
+| Page or job | iPhone | Android | Computer only, and why |
+| --- | --- | --- | --- |
+| Today: readiness, week, body trends, cardio, log an activity or measurement | Simulator | Real phone | |
+| Calendar: plan, move, take off, see what was done | Simulator | Real phone | Dragging a workout onto a day. Phones use buttons |
+| Workouts: build, edit, import, export, archive, delete | Simulator | Real phone | |
+| Progress: weekly charts, training days, records, sessions set by set | Simulator | Real phone | |
+| Plan: coach chat, weekly plan, what the coach remembers | Simulator | Real phone | The Claude key stays on the computer on purpose |
+| Community, Notes and my own exercises, Archive, Food | Simulator | Real phone | Sharing with other people needs a computer or a shared Open Manager |
+| Files to keep, check a voice command | Simulator | Real phone | |
+| Work as its own Hub, with no computer | Simulator, all pages | Real phone: starts, keeps food after closing, reaches Speediance. Not yet with a real account | Build a workout by voice, which uses the computer's own ChatGPT, Claude or Antigravity |
+| Find the computer and connect in one tap, with a code | Finding it: simulator | Finding it: real phone | The code is typed on the computer |
+| One sign-in for the phone and the computer | Phone to computer: simulator. Computer to phone: request tests | Request tests | A phone cannot switch the computer to another account |
+| Access tokens for calendars and assistants | Not available | Not available | On purpose: a lost phone must not be able to hand out access |
+| Set up the StickS3 over USB | Not possible: iPhone apps cannot open USB serial devices like the Stick | A Razr read, restarted and checked a real Stick and tried its microphone. Installing is tested against a pretend Stick that the Mac's own installer accepts too | Practising the voice commands, which uses the Mac's speech recognition. The phone only checks that the microphone works |
+
+Notes, food and plans made on the phone's own Hub are not copied to a computer that is paired later. Workouts, the calendar and history come from Speediance, so both show the same ones.
+
+The Windows app lists phones that ask to connect, and announces itself on Wi-Fi so they can find it. Its rules pass tests, and a Mac found its announcement. It has not run on a Windows PC.
 
 ## Open Manager (web)
 

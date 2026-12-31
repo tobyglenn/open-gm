@@ -42,6 +42,16 @@ final class AppUITests: XCTestCase {
                        .completed, "Expected \(id) to show \(value).", file: file, line: line)
     }
 
+    /// Moves the pretend machine to another screen. The app has to follow by itself, and the weight can always be turned off.
+    private func practice(_ id: String, _ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<4 where !app.buttons["demoScreen"].isHittable { app.swipeDown() }
+        tap("demoScreen", file: file, line: line)
+        tap("demo-" + id, file: file, line: line)
+        wait("scene", title, file: file, line: line)
+        XCTAssertTrue(app.buttons["turnOff"].exists || app.buttons["turnOn"].exists, "\(title) has no power button", file: file, line: line)
+        capture("layout-" + id)
+    }
+
     private func capture(_ name: String) {
         let screen = XCUIScreen.main.screenshot()
         let pixels = screen.image
@@ -105,8 +115,12 @@ final class AppUITests: XCTestCase {
         wait("weight", "30")
         tap("turnOn")
         XCTAssertTrue(app.buttons["turnOff"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["increase"].isEnabled)
+        wait("scene", "Your set")
+        wait("reps", "7")
+        XCTAssertFalse(app.buttons["increase"].exists)
+        capture("layout-set")
         tap("turnOff")
+        wait("scene", "Free Lift")
         tap("commands")
         XCTAssertTrue(app.navigationBars["What can I say?"].waitForExistence(timeout: 4))
         capture("03-commands")
@@ -118,16 +132,24 @@ final class AppUITests: XCTestCase {
         text.typeText("set weight to 35 pounds")
         tap("runTyped")
         wait("weight", "35")
-        tap("mode-pilates")
+        practice("home", "Home page")
+        tap("open-free_lift")
+        wait("scene", "Free Lift")
+        practice("rest", "Rest")
+        XCTAssertTrue(app.buttons["turnOff"].exists)
+        tap("endRest")
+        wait("scene", "Free Lift")
+        practice("free_lift", "Free Lift")
+        practice("pilates", "Pilates")
         tap("band-pink")
         tap("band-blue")
         wait("weight", "2")
         capture("04-pilates")
-        tap("mode-rowing")
+        practice("rowing", "Rowing")
         wait("weight", "3")
         tap("increase")
         wait("weight", "4")
-        tap("mode-guided")
+        practice("guided", "Guided workout")
         tap("tab-dashboard")
         wait("todayVolume", "2,400")
         capture("05-dashboard")
@@ -419,6 +441,100 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(server.paths.contains("/command"))
         XCTAssertTrue(server.coachChoices.isEmpty)
         tap("closeBuilder")
+    }
+
+    /// Signs in and uses every Hub page against a real Open Manager with sample data. See hub_fixture.py.
+    func testHubPages() throws {
+        guard let port = ProcessInfo.processInfo.environment["OPENGM_HUB_PORT"] else { throw XCTSkip("Start hub_fixture.py and pass its port.") }
+        continueAfterFailure = true
+        app.launchEnvironment["OPENGM_UI_FIXTURE_PORT"] = port
+        app.launch()
+        signInToSpeediance()
+        visitHubPages()
+    }
+
+    /// With no computer, the Hub inside the app does it all. Then a computer that isn't signed in gets the sign-in from the phone.
+    func testPhoneIsItsOwnHub() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let port = env["OPENGM_HUB_PORT"], let provider = env["OPENGM_PROVIDER_PORT"] else { throw XCTSkip("Start hub_fixture.py and pass its ports.") }
+        continueAfterFailure = true
+        app.launchEnvironment["OPENGM_UI_PHONE_HUB"] = "new"
+        app.launchEnvironment["SPEEDIANCE_BASE_URL"] = "http://127.0.0.1:\(provider)"
+        app.launch()
+        signInToSpeediance()
+        visitHubPages()
+        capture("phone-hub-signed-in")
+
+        func computerSignedIn() throws -> Bool {
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/v1/account")!)
+            request.setValue("Bearer demo-manager", forHTTPHeaderField: "Authorization")
+            let done = expectation(description: "account"); var body = Data()
+            URLSession.shared.dataTask(with: request) { data, _, _ in body = data ?? Data(); done.fulfill() }.resume()
+            wait(for: [done], timeout: 5)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])["connected"] as? Bool == true
+        }
+        XCTAssertFalse(try computerSignedIn())
+        app.terminate()
+        app.launchEnvironment["OPENGM_UI_PHONE_HUB"] = "keep"
+        app.launchEnvironment["OPENGM_UI_FIXTURE_PORT"] = port
+        app.launch()
+        tap("tab-dashboard")
+        XCTAssertTrue(app.buttons["hub-today"].waitForExistence(timeout: 10))
+        sleep(4)
+        XCTAssertTrue(try computerSignedIn(), "The phone should have signed the computer in.")
+        XCTAssertFalse(app.buttons["speedianceSignIn"].exists)
+        capture("phone-hub-shared")
+    }
+
+    private func signInToSpeediance() {
+        tap("tab-dashboard")
+        tap("speedianceSignIn")
+        let email = app.textFields["Email"].firstMatch, password = app.secureTextFields["Password"].firstMatch
+        XCTAssertTrue(email.waitForExistence(timeout: 5))
+        capture("hub-sign-in")
+        if app.buttons["Continue"].waitForExistence(timeout: 2) { app.buttons["Continue"].tap() }  // the keyboard introduces itself on a new simulator
+        email.tap(); email.typeText("desktop@example.test")
+        password.tap(); password.typeText("demo")
+        app.buttons["Sign in"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["speedianceSignIn"].waitForNonExistence(timeout: 15), "The sign-in card should go away.")
+        capture("hub-dashboard")
+    }
+
+    private func visitHubPages() {
+        for page in ["today", "calendar", "progress", "coach", "community", "exercises", "archive", "food", "exports", "workouts"] {
+            tap("hub-" + page)
+            XCTAssertTrue(app.buttons["closeHub"].waitForExistence(timeout: 6), page)
+            sleep(3)
+            XCTAssertFalse(app.descendants(matching: .any)["hubNotice"].exists, "\(page) shows a problem")
+            capture("hub-" + page)
+            for n in 2...4 { app.swipeUp(); if n < 4 || page == "progress" { capture("hub-\(page)-\(n)") } }
+            if page == "food" {
+                for _ in 0..<4 { app.swipeDown() }
+                let field = app.textFields["2 eggs and toast with coffee"].firstMatch
+                field.tap(); field.typeText("2 eggs")
+                app.buttons["Add"].firstMatch.tap()
+                XCTAssertTrue(app.staticTexts["2 eggs"].waitForExistence(timeout: 6), "Food was not saved.")
+                capture("hub-food-added")
+            }
+            if page == "workouts" {
+                for _ in 0..<4 { app.swipeDown() }
+                app.buttons["New workout"].firstMatch.tap()
+                app.buttons["Add exercises"].firstMatch.tap()
+                let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add ' AND NOT label CONTAINS 'exercises' AND NOT label CONTAINS 'favorites'"))
+                XCTAssertTrue(add.firstMatch.waitForExistence(timeout: 8))
+                capture("hub-workouts-library")
+                add.element(boundBy: 0).tap(); sleep(2)
+                add.element(boundBy: 1).tap(); sleep(2)
+                app.buttons["Done"].firstMatch.tap()
+                sleep(1); capture("hub-workouts-editor")
+                let name = app.textFields["Workout name"].firstMatch
+                name.tap(); name.typeText(" from my phone")
+                app.buttons["Save to Speediance"].firstMatch.tap()
+                XCTAssertTrue(app.buttons["New workout"].waitForExistence(timeout: 12), "The workout was not saved.")
+                capture("hub-workouts-saved")
+            }
+            app.buttons["closeHub"].firstMatch.tap()
+        }
     }
 
     func testCoachSharingRequiresConsentEveryTime() throws {
