@@ -56,6 +56,11 @@ def inspect(app, store):
     names = {p.name for p in app.rglob("*")}
     require({"voiceprint-model.json", "voice-commands.json", "Metadata.appintents", "Assets.car"} <= names, "Missing app resources")
     require(not store or not any(name.endswith(".apk") for name in names), "Leave the Gym Monster helper out of a store build")
+    for framework in sorted((app / "Frameworks").glob("*.framework")):
+        facts = read_plist(framework / "Info.plist")
+        built = run("xcrun", "vtool", "-show-build", str(framework / facts["CFBundleExecutable"])).decode()
+        minimum = {line.split()[1] for line in built.splitlines() if line.split()[:1] == ["minos"]}
+        require(minimum == {facts["MinimumOSVersion"]}, f"{framework.name} names a different iOS version than it was built for")
     # The phone's own Hub needs certifi's public certificate list for HTTPS. No other .pem belongs here.
     roots = app / "hub/certifi/cacert.pem"
     require(not roots.exists() or b"PRIVATE KEY" not in roots.read_bytes(), "Private key in the certificate list")

@@ -33,6 +33,8 @@ env -u SDKROOT xcrun --sdk "$SDK" clang -target "$TARGET" -dynamiclib -Os -Wall 
 cp "$FROM/build/iOS-dylib-Info-template.plist" "$OURS/Info.plist"
 plutil -replace CFBundleExecutable -string opengmhub "$OURS/Info.plist"
 plutil -replace CFBundleIdentifier -string "$PRODUCT_BUNDLE_IDENTIFIER.hub" "$OURS/Info.plist"
+plutil -replace CFBundlePackageType -string FMWK "$OURS/Info.plist"
+plutil -replace MinimumOSVersion -string 17.0 "$OURS/Info.plist"  # as in TARGET; Apple refuses an upload where they differ
 for f in Python opengmhub; do
   codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$APP/Frameworks/$f.framework" 2>/dev/null || { echo "error: Could not sign $f." >&2; exit 1; }
 done
