@@ -9,7 +9,7 @@ Draft for Android phones. No submission has been made.
 | Category | Health & Fitness |
 | Language | English (U.S.) |
 | Support website | https://github.com/tobyglenn/open-gm/issues |
-| Privacy policy | https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md |
+| Privacy policy | https://tobyonfitnesstech.com/projects/open-gm/privacy/ |
 
 ## Full description
 

@@ -11,7 +11,7 @@ Draft for iPhone and iPad. No submission has been made.
 | Promotional text | Try hands-free training in Demo Mode. Practice commands, explore a sample week, and see how a completed workout breaks down into sets and reps. |
 | Keywords | workout,strength,training,resistance,remote,sets,reps,calendar,pilates,rowing,fitness |
 | Support URL | https://github.com/tobyglenn/open-gm/issues |
-| Privacy policy URL | https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md |
+| Privacy policy URL | https://tobyonfitnesstech.com/projects/open-gm/privacy/ |
 
 ## Description
 

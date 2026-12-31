@@ -1135,7 +1135,7 @@ class MainActivity : UiActivity() {
         })
         if (!remote.demoMode && (remote.target.hasHelper || remote.target.hasManager)) addView(fullButton("Forget pairing", surfaceAlt, textPrimary) { close(); forgetPairing() })
         addView(fullButton("Read the privacy policy", surfaceAlt, textPrimary) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md"))) }
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://tobyonfitnesstech.com/projects/open-gm/privacy/"))) }
         })
     }
 

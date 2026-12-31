@@ -243,7 +243,7 @@ func number(_ v: Any?) -> String? {
 
 func pretty(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst().replacingOccurrences(of: "_", with: " ") }
 
-let privacyPolicy = URL(string: "https://github.com/tobyglenn/open-gm/blob/main/docs/PRIVACY.md")!
+let privacyPolicy = URL(string: "https://tobyonfitnesstech.com/projects/open-gm/privacy/")!
 
 private struct Welcome: View {
     @ObservedObject var remote: Remote
