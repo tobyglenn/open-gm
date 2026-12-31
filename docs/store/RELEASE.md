@@ -1,6 +1,6 @@
 # Open GM 1.4.3
 
-Released for the Mac on GitHub. The phone and Windows apps are source only. A store release needs the remaining signatures, user-facing disclosures, policy checks and supervised device testing.
+Released for the Mac and Windows on GitHub. The phone apps are in preparation for TestFlight and Google Play testing. A store release needs the remaining signatures, user-facing disclosures, policy checks and supervised device testing.
 
 ## New since 1.2.0
 

@@ -1,5 +1,6 @@
 """Windows test package only. No addresses, credentials or profiles from the host."""
 
+from datetime import date, timedelta
 import os
 from pathlib import Path
 import secrets
@@ -25,7 +26,8 @@ def main():
         raise RuntimeError("A fresh Open GM self-test folder is required")
     token = secrets.token_hex(16)
     provider, _ = mock_speediance.start()
-    machine, _ = start_mock_server(host="127.0.0.1", port=0, token=token)
+    machine, pretend = start_mock_server(host="127.0.0.1", port=0, token=token)
+    pretend.state.update(controller_ready=True, touch_ready=True)  # as the real helper reports, so the weight can be turned on
     threading.Thread(target=machine.serve_forever, daemon=True).start()
     port = machine.server_address[1]
     os.environ.update(SPEEDIANCE_BASE_URL=f"http://127.0.0.1:{provider.server_port}", NO_PROXY="*")
@@ -41,6 +43,13 @@ def main():
             local.post("/login", data={"email": "desktop@example.test", "password": "demo", "region": "Global"})
             if not local.get("/api/v1/account").get_json().get("connected"):
                 raise RuntimeError("Test account sign-in failed")
+            revision = {"X-OpenGM-Session": local.get("/api/v1/account").get_json().get("session_revision") or ""}
+            for ago in range(30):
+                day = (date.today() - timedelta(days=29 - ago)).isoformat()
+                for key, value, unit in (("sleep_hours", 6.5 + ago % 4 * 0.4, "h"), ("resting_hr", 52 + ago % 5, "bpm")):
+                    saved = local.post("/api/v1/health/metrics", json={"metric_key": key, "value": value, "unit": unit, "recorded_at": day + "T07:00:00"}, headers=revision)
+                    if saved.status_code >= 300:
+                        raise RuntimeError(f"Sample health data was refused: {saved.get_data(as_text=True)}")
         config = local.put("/api/v1/helper/config", json={"host": "127.0.0.1", "port": port, "token": token, "encrypted": False})
         if not config.get_json().get("saved"):
             raise RuntimeError("Test machine setup failed")

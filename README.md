@@ -33,7 +33,11 @@ put them in a file called `local.env`. For your own iPhone, put your developer t
 
 ---
 
-**Mac download:** get the newest version from [Releases](https://github.com/tobyglenn/open-gm/releases/latest). It needs an Apple silicon Mac with macOS 14 or later. It brings the Gym Monster helper and the Android phone app with it. The iPhone app is not in the App Store yet; build it with Xcode from `mobile-ios/`.
+**Mac download:** get the newest version from [Releases](https://github.com/tobyglenn/open-gm/releases/latest). It needs an Apple silicon Mac with macOS 14 or later. It brings the Gym Monster helper and the Android phone app with it.
+
+**Windows download:** the same [Releases](https://github.com/tobyglenn/open-gm/releases/latest) page has a zip for 64-bit Windows 10 and 11. Unpack it and open `OpenGM.exe`. It is not signed yet, so Windows warns you the first time.
+
+**Phones:** ask for the iPhone or Android beta on the [Open GM page](https://tobyonfitnesstech.com/projects/open-gm/).
 
 ## Credit and Lineage
 
@@ -146,9 +150,9 @@ The top-level `test_e2e_workouts.py` file is intentionally credential-gated and 
 
 ---
 
-## Windows desktop candidate
+## Windows app
 
-`windows-app` is GM Hub as a native Windows app: today, calendar, workout builder, progress, coach, community, notes, archive, food and exports. It brings its own Open Manager and Python. It has no download yet, and it does not have the Mac app's voice remote or the installer for the Gym Monster helper.
+`windows-app` is GM Hub as a native Windows app: today, calendar, workout builder, progress, coach, community, notes, archive, food and exports. It brings its own Open Manager and Python. It controls the Gym Monster with buttons and typed commands, and sets up and updates its helper. It does not listen to a microphone and cannot set up the M5 Stick; the Mac app and the phones do that. Every page has been used by an automatic test on a real Windows PC with a pretend Gym Monster, never yet with a real one.
 
 To build it on Windows, with the .NET 10 SDK and Python installed:
 

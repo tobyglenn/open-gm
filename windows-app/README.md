@@ -14,7 +14,7 @@ only in a build made with `-PlatformTools` and both APKs. It uses its own adb
 server on port 15137 and never touches USB devices.
 
 The logic is tested against a pretend adb and, from a Mac, against an Android
-emulator. It has not yet run on a Windows PC or with a real Gym Monster.
+emulator. It has not yet run with a real Gym Monster.
 
 ## Connect the Gym Monster and phone
 
@@ -69,8 +69,8 @@ To include the optional Android setup guide and both installers, supply
 `-HelperApk` and `-VoiceApk` with the approved signed APKs and
 `-AndroidBuildTools` with the SDK folder containing apksigner and aapt2.
 Add `-PlatformTools` with Google's unpacked Windows platform-tools folder to
-include setup from the PC. Check the update certificates separately. Windows offers a voice command
-preview. It does not send voice commands to the machine.
+include setup from the PC. Check the update certificates separately. The Gym Monster page sends
+buttons and typed commands. It does not listen to a microphone.
 
 For a cross-build, supply `-Packages` with the Windows x64 CPython 3.14
 wheels from `requirements.txt` installed into one directory. `-PythonZip`
@@ -78,3 +78,10 @@ accepts the official 3.14.11 x64 embeddable archive and checks its digest.
 A cross-build still needs native Windows testing. Verify the bundled
 Python signature, sign and verify OpenGM.exe, then archive the entire
 release folder. Test the extracted app on a clean Windows PC before publishing.
+
+## Release
+
+`.github/workflows/windows-hub.yml` uses every page of the self-test version on
+a Windows PC at GitHub. Given a release tag, it also packs the download with
+the Android apps from that release's Mac zip and Google's adb, opens the
+unpacked copy, and adds the zip to the release. The app is not signed.

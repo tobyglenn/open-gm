@@ -53,7 +53,7 @@ The versions from Google Play and the App Store do not carry the helper, so they
 1. Open **Gym Monster → Set up a Gym Monster** and follow the steps. Allow adb on private networks if Windows asks.
 2. Enter the six-digit code, choose **Pair**, then **Install the helper**.
 
-If you do not see the button, that download came without the setup tools. Use the next section. Windows setup has not yet been tried on a real PC.
+If you do not see the button, that download came without the setup tools. Use the next section. Setting up a real Gym Monster from Windows has not been tried yet.
 
 ### Android Platform Tools on a computer
 

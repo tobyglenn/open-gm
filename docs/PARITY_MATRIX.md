@@ -43,7 +43,7 @@ The phone apps are in English.
 | Scan Speediance's screens | Tested | Built, partly tested | Built, partly tested | Built, not tested |
 | Set up the StickS3 | Tested | A Razr checked a real Stick. A real installation is tested against a pretend Stick only | Not possible, see below | Not available |
 
-The new Android parts were tested between two Android emulators, one as the phone and one as the machine, on Android 14 and 16. The iPhone part was tested in the iOS simulator against the same emulators, reached through this Mac and not over real Wi-Fi. **None of them has run on a real Gym Monster yet**, which uses Android 13. The Windows part compiles, and its logic passes tests against a pretend adb. It has not run on Windows.
+The new Android parts were tested between two Android emulators, one as the phone and one as the machine, on Android 14 and 16. The iPhone part was tested in the iOS simulator against the same emulators, reached through this Mac and not over real Wi-Fi. **None of them has run on a real Gym Monster yet**, which uses Android 13. The Windows part compiles, and its logic passes tests against a pretend adb. It has not set up a real Gym Monster.
 
 If a box with a pairing code is open while something else pairs, Android 16 can restart. The helper waits until such a box is closed.
 
@@ -71,7 +71,23 @@ From 1.4.22 a phone doesn't need a computer. Paired with a Mac or PC, it shows a
 
 Notes, food and plans made on the phone's own Hub are not copied to a computer that is paired later. Workouts, the calendar and history come from Speediance, so both show the same ones.
 
-The Windows app lists phones that ask to connect, and announces itself on Wi-Fi so they can find it. Its rules pass tests, and a Mac found its announcement. It has not run on a Windows PC.
+The Windows app lists phones that ask to connect, and announces itself on Wi-Fi so they can find it. Its rules pass tests, and a Mac found its announcement. It has not yet connected to a real phone.
+
+## The Windows app next to the Mac app
+
+An automatic test uses the real window on a Windows PC at GitHub, with a made-up account and a pretend Gym Monster. No Windows PC has controlled a real Gym Monster yet.
+
+| Job | Mac | Windows |
+| --- | --- | --- |
+| Today, calendar, workouts, progress, coach, community, notes, archive, food, exports, themes | Yes | Yes |
+| Sign in to Speediance inside the app | Yes | Yes, from 1.4.23 |
+| Buttons and typed commands for the Gym Monster | Yes | Yes, from 1.4.23 |
+| Auto Skip Rest, on-screen panels, extra weight for chain and eccentric | Yes | Yes |
+| Set up a Gym Monster and keep its helper up to date | Yes | Yes |
+| Approve phones that ask to connect | Yes | Yes |
+| Listen for voice commands with a microphone | Yes | No. It only shows how a sentence is understood. |
+| Set up an M5 Stick and understand what you say to it | Yes | No |
+| Field Debug and a pretend machine | Yes | No |
 
 ## Open Manager (web)
 
