@@ -3,6 +3,12 @@ import org.json.JSONObject
 import java.net.SocketTimeoutException
 
 /** Plain JVM checks for the wire format and release-safety invariants. */
+private object BluetoothOff : Transport {
+    override val name = "Bluetooth"
+    override fun available() = false
+    override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int, current: () -> Boolean): JSONObject = throw java.io.IOException("off")
+}
+
 fun runTransportTests(): Int {
     var failed = 0
     var count = 0
@@ -47,7 +53,9 @@ fun runTransportTests(): Int {
     }.isFailure, "claim cannot substitute manager certificate")
     test(Pairing("10.0.0.4", 65535, "sample").problem() != null, "next TLS port must exist")
     val original = Pairing.from(JSONObject().put("helper_host", "127.0.0.1").put("helper_token", "fixture"))
-    test(!original.helperEncrypted && original.helperPort == 8765, "original helper port by default")
+    test(original.helperEncrypted && original.helperPort == 8765 && Pairing().helperEncrypted, "a new pairing is encrypted")
+    test(Pairing.from(JSONObject().put("helper_host", "127.0.0.1").put("helper_token", "fixture").put("helper_encrypted", false)).helperEncrypted,
+        "a pairing saved under the old default, or sent by a computer, becomes encrypted")
     val secure = Pairing.from(original.withEncryption(true).json())
     test(secure.helperEncrypted && secure.json().getBoolean("helper_encrypted"), "encrypted pairing survives a round trip")
     test(!Pairing.from(secure.withEncryption(false).json()).helperEncrypted, "explicit original mode persists")
@@ -56,6 +64,32 @@ fun runTransportTests(): Int {
         "192.168.2.10", 8855, pin, "Mac").helperEncrypted, "nearby handoff carries mode")
     test(runCatching { Pairing.from(secure.json().put("helper_encrypted", "true")) }.isFailure,
         "malformed encryption flag never downgrades")
+    test(runCatching { Pairing.from(secure.json().put("original_wifi", "true")) }.isFailure, "malformed original choice is refused")
+    // A helper too old for encryption, with Original Wi-Fi chosen: controls work, and notes are not sent at all.
+    val lines = java.util.Collections.synchronizedList(mutableListOf<String>())
+    java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { listener ->
+        Thread {
+            while (!listener.isClosed) runCatching {
+                listener.accept().use { s ->
+                    val reader = s.getInputStream().bufferedReader()
+                    lines.add(reader.readLine().orEmpty())
+                    var size = 0
+                    while (true) { val l = reader.readLine() ?: break; if (l.isEmpty()) break
+                        if (l.startsWith("Content-Length", true)) size = l.substringAfter(':').trim().toInt() }
+                    repeat(size) { reader.read() }
+                    val ok = "/opengm-tls" !in lines.last()
+                    val body = "{\"ok\":$ok}"
+                    s.getOutputStream().write("HTTP/1.1 ${if (ok) 200 else 404} x\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
+                }
+            }
+        }.apply { isDaemon = true }.start()
+        val link = LinkRouter(WifiTransport(Pairing("127.0.0.1", listener.localPort, "fixture-code", helperEncrypted = false)), BluetoothOff, DemoTransport())
+        test(link.command("add_weight").optBoolean("ok") && link.active == "Wi-Fi", "Original Wi-Fi still carries controls")
+        val refused = listOf("/notes", "/exercise-context").all { runCatching { link.sendPersonal(it, JSONObject().put("notes", "private")) }.isFailure }
+        test(refused && lines.none { "/notes" in it || "/exercise-context" in it } && lines.count { "/opengm-tls" in it } == 2,
+            "notes never travel unencrypted, even with Original Wi-Fi")
+        test(link.active == "Wi-Fi", "refused notes do not disturb the control link")
+    }
     val originalHelper = SecureTransport.Helper("127.0.0.1", 8765, "fixture", false)
     for (path in listOf("/state", "/command", "/notes", "/exercise-context", "/overlays", "/audio.pcm", "/mirror.mjpeg")) {
         val conn = originalHelper.open(path, 1000) { true }

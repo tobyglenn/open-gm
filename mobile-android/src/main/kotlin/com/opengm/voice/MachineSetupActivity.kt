@@ -125,7 +125,7 @@ class MachineSetupActivity : UiActivity() {
         work("Installing Open GM Helper…") {
             val screen = installer.install(m.host, typedPort ?: m.port, token, ::progress);
             {
-                val next = Pairing(m.host, if (old.helperHost == m.host) old.helperPort else 8765, token, old.managerUrl, old.managerToken, m.name.take(80), old.managerPin, old.helperHost == m.host && old.helperEncrypted)
+                val next = Pairing(m.host, if (old.helperHost == m.host) old.helperPort else 8765, token, old.managerUrl, old.managerToken, m.name.take(80), old.managerPin, old.helperHost != m.host || old.helperEncrypted)
                 if (remote.savePairing(next)) { step = 4; say(if (screen) "The helper is installed and this phone is paired." else "Installed. Now turn on screen control on the Gym Monster.", screen) }
                 else say("Installed, but this phone could not save the pairing. ${remote.feedback}", false)
             }

@@ -55,7 +55,9 @@ On Apple devices, the pairing and Voice Guard profiles use separate device-only 
 
 The current phone apps require HTTPS for Open Manager. A nearby connection checks the Manager certificate and uses a verification code that you enter on the computer. A manual connection uses a token bound to a particular certificate or your operating system's certificate checks.
 
-**Original Wi-Fi is the default for machine control.** It sends your helper pairing code, controls, notes and any shared media unencrypted. Others on that network could read them or use the code to control the machine. Only use a trusted network. Switch each client to **Encrypted Wi-Fi** and enable **Require encrypted Wi-Fi** on the updated helper to block original connections. Change the pairing code if it may have been exposed.
+**On Android, Wi-Fi to the Gym Monster is encrypted by default.** You can turn that off under **Connection**. Your commands, the helper pairing code and what the machine sends back, including its screen and sound, then travel unencrypted. Exercise notes and workout details that the app sends to the machine stay encrypted either way.
+
+**On Apple devices and computers, Original Wi-Fi is still the default for machine control.** It sends your helper pairing code, controls, notes and any shared media unencrypted. Others on that network could read them or use the code to control the machine. Only use a trusted network. Switch each client to **Encrypted Wi-Fi** and enable **Require encrypted Wi-Fi** on the updated helper to block original connections. Change the pairing code if it may have been exposed.
 
 In encrypted mode, the phone makes an anonymous HTTP request for the helper's certificate information on your local network. It verifies the response with the pairing code before sending machine requests, media or pairing credentials over encrypted HTTPS. Bluetooth control uses the updated service with operating-system pairing and signed requests. Other devices on the network may still see connection addresses and discovery information.
 

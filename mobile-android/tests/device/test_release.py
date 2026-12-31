@@ -274,7 +274,7 @@ def run(args):
         def switch_mode(pill):
             tap(pill, exact=False)
             tap("Connection settings")
-            check(find("trusted network"), "trusted network warning shown before changing mode")
+            check(find("network you trust"), "trusted network warning shown before changing mode")
             tap("Encrypted Wi-Fi")
 
         def restart():
@@ -289,15 +289,15 @@ def run(args):
             if "mInputShown=true" in shell("dumpsys", "input_method"):
                 shell("input", "keyevent", "KEYCODE_BACK")
 
-        def routes(api, label):
+        def routes(api, label, personal=True):
             find("Sample exercise")
             tap("Turn on")
             tap("Turn off")
             find("Turn on", exact=True)
             check(api.commands == ["turn_on", "turn_off"], label + " sends each action exactly once")
             paths = [path for _, path in api.requests]
-            check(all(path in paths for path in ["/state", "/notes", "/exercise-context"]),
-                  label + " reads state and sends both helper notes endpoints")
+            check("/state" in paths and all((path in paths) == personal for path in ["/notes", "/exercise-context"]),
+                  label + (" reads state and sends both helper notes endpoints" if personal else " reads state and never carries notes"))
             swipe()
             tap("Mirror")
             find("Start Mirror & Audio")
@@ -313,10 +313,13 @@ def run(args):
             public.legacy = True
             original = dict(pairing)
             del original["helper_encrypted"], original["helper_port"]
-            check('data="paired"' in handoff(original) and find("Original Wi-Fi") and public.hits == 0,
-                  "default connects to original HTTP helper at 8765 without TLS discovery")
-            routes(public, "Original Wi-Fi")
-            check(not any(not path.startswith("/api/") for _, path in server.requests) and public.hits == 0,
+            check('data="paired"' in handoff(original) and find("Update Open GM Helper") and not public.requests,
+                  "the default is encrypted and sends an older helper nothing over HTTP")
+            tap("Connection settings")
+            tap("Encrypted Wi-Fi")
+            find("Original Wi-Fi")
+            routes(public, "Original Wi-Fi", personal=False)
+            check(not any(not path.startswith("/api/") for _, path in server.requests),
                   "legacy helper needs no second service and manager data remains HTTPS")
             switch_mode("Original Wi-Fi")
             check(find("Update Open GM Helper"), "encrypted selection refuses an original-only helper")

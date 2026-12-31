@@ -17,7 +17,7 @@ Every app and the helper say 1.0.0. Android and Apple also keep a build number t
 
 ## Compatibility and safety
 
-Original Wi-Fi is the default for the machine. This exposes pairing codes, notes and media on the local network. Only use trusted Wi-Fi. Encrypted Wi-Fi requires an updated helper and refuses a failed verification. Check both modes in person. Review the original mode against store privacy and security requirements before public distribution.
+Encrypted Wi-Fi is the default on Android. Original Wi-Fi is the default for the machine everywhere else. It exposes pairing codes, notes and media on the local network. Only use trusted Wi-Fi. Encrypted Wi-Fi requires an updated helper and refuses a failed verification. Check both modes in person. Review the original mode against store privacy and security requirements before public distribution.
 
 Connect the desktop subscription in GM Hub → Voice builder. Verify provider authorization, real dictation, permission withdrawal, changes of provider, calculation accuracy and new-workout saves with a dedicated account. Confirm subscription terms permit this integration. Google reports OAuth sign-in and quota, so the operator must confirm the subscription tier. Keep current working devices and software unchanged until you can test at the machine. Use the built-in Demo mode for a first look.
 

@@ -4,7 +4,7 @@ import org.json.JSONObject
 import java.net.URI
 import java.net.URLDecoder
 
-/** Manager traffic always uses HTTPS. Only a local Gym Monster can use Original Wi-Fi. */
+/** Manager traffic always uses HTTPS. A local Gym Monster uses Encrypted Wi-Fi unless the person turns it off. */
 object AddressPolicy {
     private val label = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
@@ -68,7 +68,7 @@ class Pairing(
     val managerToken: String = "",
     val hostName: String = "Gym Monster",
     val managerPin: String = "",
-    val helperEncrypted: Boolean = false
+    val helperEncrypted: Boolean = true
 ) {
     val hasManager get() = managerUrl.isNotBlank() && managerToken.isNotBlank()
     val hasHelper get() = helperToken.isNotBlank()
@@ -90,14 +90,17 @@ class Pairing(
         Pairing(helperHost, helperPort, helperToken, managerUrl, managerToken, hostName, managerPin, on)
 
     fun json() = JSONObject().put("helper_host", helperHost).put("helper_port", helperPort)
-        .put("helper_encrypted", helperEncrypted)
+        .put("helper_encrypted", helperEncrypted).put("original_wifi", !helperEncrypted)
         .put("helper_token", helperToken).put("manager_url", managerUrl).put("manager_token", managerToken)
         .put("host_name", hostName).put("manager_pin", managerPin)
 
     companion object {
+        /** Encrypted unless this person turned it off on this phone, which "original_wifi" records. A "helper_encrypted" of false is not
+         * that choice: it was the default before, and it is what a computer sends about its own connection. */
         private fun encrypted(o: JSONObject): Boolean {
-            if (!o.has("helper_encrypted")) return false
-            return o.opt("helper_encrypted") as? Boolean ?: throw IllegalArgumentException("Invalid Wi-Fi mode.")
+            for (key in listOf("helper_encrypted", "original_wifi"))
+                require(!o.has(key) || o.opt(key) is Boolean) { "Invalid Wi-Fi mode." }
+            return !o.optBoolean("original_wifi")
         }
 
         /** Decode a single pinned token from Access. Conflicting pins are errors,

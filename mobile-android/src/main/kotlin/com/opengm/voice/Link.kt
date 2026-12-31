@@ -19,19 +19,25 @@ internal fun checkCurrent(current: () -> Boolean) {
     if (!current()) throw IOException("The request was cancelled or expired.")
 }
 
+/** What the app sends the machine about the person's training, rather than to control it. */
+internal val PERSONAL = setOf("/notes", "/exercise-context")
+
 /** The server may have received this write. Never replay it on another link. */
 class UncertainDelivery(cause: IOException) : IOException("The command was not confirmed. Check the machine.", cause)
 
 class WifiTransport(target: Pairing) : Transport {
     override val name = "Wi-Fi"
     private val available = target.hasHelper && target.helperHost.isNotEmpty()
-    private val helper = SecureTransport.Helper(target.helperHost, target.helperPort, target.helperToken, target.helperEncrypted)
+    private val controls = SecureTransport.Helper(target.helperHost, target.helperPort, target.helperToken, target.helperEncrypted)
+    /** Notes and workout details are encrypted even when the person chose Original Wi-Fi for the controls. */
+    private val personal = if (target.helperEncrypted) controls else SecureTransport.Helper(target.helperHost, target.helperPort, target.helperToken, true)
     override fun available() = available
-    override fun close() = helper.close()
+    override fun close() { controls.close(); personal.close() }
 
-    fun stream(path: String, current: () -> Boolean) = StreamEndpoint(helper, path, current)
+    fun stream(path: String, current: () -> Boolean) = StreamEndpoint(controls, path, current)
 
     override fun request(method: String, path: String, body: JSONObject?, timeoutMs: Int, current: () -> Boolean): JSONObject {
+        val helper = if (path in PERSONAL) personal else controls
         val conn = helper.open(path, timeoutMs, current)
         var sent = false
         var consumed = false
@@ -235,6 +241,12 @@ class LinkRouter(private val wifi: Transport, private val bluetooth: Transport, 
         JSONObject().put("type", "tap").put("nx", nx).put("ny", ny).put("command_id", UUID.randomUUID().toString()), current = current)
 
     fun state(): JSONObject = request("GET", "/state", null, 3000)
+
+    /** Notes and workout details, over Wi-Fi only. A failure here says nothing about the link that carries commands. */
+    fun sendPersonal(path: String, body: JSONObject): JSONObject {
+        require(path in PERSONAL)
+        return wifi.request("PUT", path, body, 6000) { !closed && !demoMode }
+    }
 
     fun stream(path: String): StreamEndpoint? {
         if (wifi !is WifiTransport || !wifi.available() || closed || demoMode) return null

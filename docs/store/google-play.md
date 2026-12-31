@@ -23,7 +23,7 @@ During a set, say “add five pounds” or “turn off.” Browse example comman
 • Optional Voice Guard on Android 13 or later learns a voice profile for the microphone you use.
 • Use Wi-Fi or compatible Bluetooth for commands. Screen mirroring and machine audio require Wi-Fi and permission on the machine.
 
-Original Wi-Fi sends the helper code and machine traffic unencrypted. Use only a trusted network. Encrypted Wi-Fi requires a compatible helper.
+Wi-Fi to your Gym Monster is encrypted and needs an up-to-date Open GM Helper. You can turn encryption off for machine controls on a network you trust. Notes and workout details stay encrypted.
 
 With a connected desktop subscription to ChatGPT, Claude or Google Antigravity, you can dictate a workout based on completed sets. Review the request before sharing its text with your provider. Check the weights and confirm before saving a new workout to Speediance.
 

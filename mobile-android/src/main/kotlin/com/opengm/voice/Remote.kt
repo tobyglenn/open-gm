@@ -144,7 +144,7 @@ class Remote private constructor(private val app: Context) {
     /** Takes over a pairing made by OpenGM on a Mac. */
     fun adopt(o: JSONObject): Boolean {
         val next = runCatching { Pairing.from(o) }.getOrNull() ?: return false
-        return savePairing(next)
+        return savePairing(next.withEncryption(true))   // only a person using this phone can turn encryption off
     }
 
     fun savePairing(next: Pairing): Boolean {
@@ -185,7 +185,7 @@ class Remote private constructor(private val app: Context) {
         val machine = target
         if (machine.hasHelper && hubMachine !== machine) {   // so its notes reach the Gym Monster this phone is paired with
             PhoneHub.send(app, "PUT", "/api/v1/helper/config", JSONObject().put("host", machine.helperHost).put("port", machine.helperPort)
-                .put("token", machine.helperToken).put("encrypted", machine.helperEncrypted), "")
+                .put("token", machine.helperToken).put("encrypted", true), "")
             hubMachine = machine
         }
         return PhoneHub.send(app, method, path, body, revision)
@@ -295,7 +295,7 @@ class Remote private constructor(private val app: Context) {
                 val text = "${p.helperHost} $r"
                 if (text == passedOn) return@runCatching
                 r.remove("exercises")
-                if (route.request("PUT", "/notes", r).optBoolean("ok") && route.request("PUT", "/exercise-context", JSONObject().put("exercises", exercises)).optBoolean("ok") && route === link) passedOn = text
+                if (route.sendPersonal("/notes", r).optBoolean("ok") && route.sendPersonal("/exercise-context", JSONObject().put("exercises", exercises)).optBoolean("ok") && route === link) passedOn = text
             }
         }.start()
     }

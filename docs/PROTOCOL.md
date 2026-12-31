@@ -4,7 +4,7 @@ Use a matching controller and helper. The helper exposes authenticated Wi-Fi and
 
 ## Wi-Fi
 
-The machine connection defaults to Original, using direct HTTP on the configured private network port (normally 8765). Send `X-GM-Token` with every private request, including streams. Never follow redirects. This exposes the pairing code and contents on the LAN. Only use a trusted network. The helper's **Require encrypted Wi-Fi** option closes original clients and blocks further HTTP control. Bluetooth and Manager transport are independent.
+The Android app defaults to encrypted Wi-Fi, and always uses it for `/notes` and `/exercise-context`. Other clients default to Original, using direct HTTP on the configured private network port (normally 8765). Send `X-GM-Token` with every private request, including streams. Never follow redirects. This exposes the pairing code and contents on the LAN. Only use a trusted network. The helper's **Require encrypted Wi-Fi** option closes original clients and blocks further HTTP control. Bluetooth and Manager transport are independent.
 
 The Manager's `/api/v1/helper/config` stores a boolean `encrypted`, default false. Omitting it on update preserves the existing selection. Nearby pairing returns `helper_encrypted`. Each client can change its own preference.
 

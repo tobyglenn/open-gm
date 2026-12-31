@@ -891,7 +891,7 @@ class MainActivity : UiActivity() {
     private fun wifiSelector(encrypted: Boolean, select: (Boolean) -> Unit): LinearLayout {
         val status = label("", 14f, textPrimary, true)
         fun update(on: Boolean) {
-            status.text = if (on) "Encrypted Wi-Fi · HTTPS only" else "Original Wi-Fi · HTTP"
+            status.text = if (on) "Encrypted Wi-Fi" else "Original Wi-Fi · not encrypted"
             status.setTextColor(if (on) green else amber)
         }
         update(encrypted)
@@ -899,7 +899,7 @@ class MainActivity : UiActivity() {
             orientation = LinearLayout.VERTICAL
             addView(status)
             addView(toggle("Encrypted Wi-Fi", "", encrypted) { on -> update(on); select(on) })
-            addView(label("Use Original Wi-Fi only on a trusted network. The helper code, commands, notes, video and audio travel unencrypted. Encrypted Wi-Fi requires an updated helper and never switches to HTTP.", 13f, textMuted)
+            addView(label("Leave this on. If you turn it off, your commands, the pairing code and what the machine sends back, including its screen and sound, travel unencrypted, so use only a Wi-Fi network you trust. Notes and workout details you send stay encrypted. Encryption needs an up-to-date Open GM Helper.", 13f, textMuted)
                 .apply { setPadding(0, 0, 0, dp(12)) })
         }
     }
@@ -1128,7 +1128,7 @@ class MainActivity : UiActivity() {
         addView(label("Voice Guard stores a voiceprint on this phone. Field Debug saves transcripts and speech clips only if you turn recording on. You choose whether to share the ZIP.", 15f)
             .apply { setPadding(0, dp(10), 0, dp(10)) })
         addView(label(TrainingPages.HEALTH_USE, 15f))
-        addView(label("Original Wi-Fi sends the helper code, commands, notes, video and audio unencrypted. Use it only on trusted Wi-Fi. Encrypted Wi-Fi verifies the helper and uses HTTPS. Manager and health data always use HTTPS. Bluetooth requires pairing. Coach asks before sharing a message and its context with Anthropic. Build by voice asks before sharing your edited request with your chosen provider.", 15f)
+        addView(label("Wi-Fi to the Gym Monster is encrypted unless you turn that off in Connection. With it off, commands, the pairing code and what the machine sends back, including its screen and sound, travel unencrypted. Notes and workout details you send stay encrypted. Manager and health data always use HTTPS. Bluetooth requires pairing. Coach asks before sharing a message and its context with Anthropic. Build by voice asks before sharing your edited request with your chosen provider.", 15f)
             .apply { setPadding(0, dp(10), 0, dp(10)) })
         if (remote.debug.hasExports()) addView(fullButton("Delete diagnostic exports", surfaceAlt, textPrimary) {
             remote.debug.deleteExports(); close(); remote.say("Diagnostic exports deleted.")
