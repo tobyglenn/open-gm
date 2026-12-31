@@ -46,7 +46,7 @@ static class SelfTest
         root = (FrameworkElement)shell.Content; shell.Content = null; var canvas = new Canvas(); canvas.Children.Add(root); shell.Content = canvas; Room(1264, 781);
         app.Dispatcher.BeginInvoke(async () =>
         {
-            foreach (var (name, part) in !signedIn ? [("Rules", Logic), ("Packed", Packed)] : new (string, Func<Task>)[] { ("Rules", Logic), ("Today", Today), ("Calendar", Calendar), ("Workouts", Workouts), ("Files", Files), ("Progress", Progress), ("Coach", Coach), ("Community", Community), ("Notes", Notes), ("Archive", Archive), ("Food", Food), ("Machine", Machine), ("Access", Access), ("Looks", Looks) })
+            foreach (var (name, part) in !signedIn ? [("Rules", Logic), ("Packed", Packed), ("Sign in", SignIn)] : new (string, Func<Task>)[] { ("Rules", Logic), ("Today", Today), ("Calendar", Calendar), ("Workouts", Workouts), ("Files", Files), ("Progress", Progress), ("Coach", Coach), ("Community", Community), ("Notes", Notes), ("Archive", Archive), ("Food", Food), ("Machine", Machine), ("Access", Access), ("Looks", Looks) })
             {
                 log.AppendLine($"== {name}");
                 try { await part(); } catch (Exception e) { Check($"{name} ran to the end", false, e is Missing ? e.Message : e.ToString()); if (hub.Asked != null) hub.Answer(false); Shot("problem-" + name); }
@@ -219,6 +219,7 @@ static class SelfTest
         await Go("machine"); await Settle(400); var port = hub["helper/config"]["port"].Int; Check("only the pretend machine is connected", hub["helper/config"]["host"].Text == "127.0.0.1" && port > 0); Check("weight is shown as off", Seen("Weight is off")); Shot("machine");
         var on = hub["helper/overlays"]["progress_panel"].Bool; var box = Find<CheckBox>("Progress panel*"); ((IToggleProvider)new CheckBoxAutomationPeer(box).GetPattern(PatternInterface.Toggle)!).Toggle(); await Settle(); Same("overlay switched", (await hub.Api("helper/overlays"))["progress_panel"].Bool, !on);
         await Type("Change 5 to 10 pounds and then turn on", "add 10 pounds and then turn on"); await Press("Check"); Check("understood both parts", Seen("1. ") && Seen("2. ")); await Press("Guided"); await Type("Change 5 to 10 pounds and then turn on", "bananas"); await Press("Check"); Check("nonsense is not understood", !Seen("1. ")); Check("checking sent nothing to the machine", !(await hub.Api("helper/state"))["weight_on"].Bool);
+        await Remote();
         Check("original Wi-Fi by default", !hub["helper/config"]["encrypted"].Bool && Seen("Original Wi-Fi"));
         foreach (var useTls in new[] { true, false })
         {
@@ -234,6 +235,42 @@ static class SelfTest
         await Press("Change the connection"); await Type("Address", "127.0.0.1:1"); await Press("Connect");
         Said("Enter the pairing code"); Shot("machine-new-port");
         await Type("Address", $"http://127.0.0.1:{port}/"); await Press("Connect"); Said("Connected.");
+    }
+
+    /// Every press goes to the pretend machine, and the check reads what that machine has afterwards.
+    private static async Task Remote()
+    {
+        async Task<J> Now() => await hub.Api("helper/state");
+        async Task Until(string what, Func<J, bool> done)
+        {
+            var end = DateTime.UtcNow.AddSeconds(15); J s;
+            do { await Settle(); s = await Now(); } while (!done(s) && DateTime.UtcNow < end);
+            Check(what, done(s), s.Node?.ToJsonString()); await Settle(400);
+        }
+        var start = (await Now())["weight_value"].Number;
+        await Press("Add 5"); await Until("+5 reached the machine", s => s["weight_value"].Number == start + 5);
+        await Press("Remove 5"); await Until("−5 reached the machine", s => s["weight_value"].Number == start);
+        await Press("Turn on"); await Until("weight turned on", s => s["weight_on"].Bool); Check("no second turn on while it is on", !Ui.Inside<Button>(shell).Any(b => b.IsVisible && AutomationProperties.GetName(b) == "Turn on")); Shot("machine-on");
+        await Press("Turn off"); await Until("weight turned off", s => !s["weight_on"].Bool);
+        await Press("Eccentric"); await Until("resistance changed", s => s["resistance_mode"].Text == "eccentric");
+        await Press("Dumbbell"); await Until("accessory changed", s => s["implement"].Text == "dumbbell");
+        await Type("Add 10 pounds, then switch to chains", "add 10 pounds then switch to chains"); await Press("Run"); await Until("a typed sentence did both parts", s => s["weight_value"].Number == start + 10 && s["resistance_mode"].Text == "chain");
+        await Type("Add 10 pounds, then switch to chains", "bananas"); await Press("Run"); await Settle(400); Check("nonsense sends nothing", Seen("Nothing was sent") && (await Now())["weight_value"].Number == start + 10);
+        await Press("Send to Gym Monster"); await Settle(); Said("Extra weight updated."); await Type("Barbell min", "50"); await Press("Send to Gym Monster"); Said("below its maximum"); await Type("Barbell min", "5");
+        await Press("Remove 5"); await Press("Remove 5"); await Until("weight is back", s => s["weight_value"].Number == start); await Press("Standard"); await Press("Barbell"); Scroll(500); Shot("machine-remote");
+    }
+
+    /// Fills in the sign-in window. The made-up account only knows the password "demo".
+    private static async Task SignIn()
+    {
+        await Go("today"); _ = shell.Dispatcher.BeginInvoke(() => SignInDialog.Show()); await Settle(400);
+        Window Box() => Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.Title == "Sign in to Speediance") ?? throw new Missing("The sign-in window did not open");
+        var box = Box(); var email = Ui.Inside<TextBox>(box).First(t => t.IsVisible && AutomationProperties.GetName(t) == "Email"); var password = Ui.Inside<PasswordBox>(box).First(); var go = Ui.Inside<Button>(box).First(b => AutomationProperties.GetName(b) == "Sign in");
+        Check("sign in waits for both", !go.IsEnabled); email.Text = "desktop@example.test"; password.Password = "wrong"; await Settle(); Check("sign in is ready", go.IsEnabled);
+        go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Settle(1500); Check("a wrong password stays on the window", Box().IsVisible && !hub.Connected && Ui.Inside<TextBlock>(box).Any(t => t.IsVisible && t.Text.Contains("password", StringComparison.OrdinalIgnoreCase)));
+        password.Password = "demo"; await Settle(); go.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Settle(2000);
+        Check("signed in from the app", hub.Connected); Check("the window closed", !Application.Current.Windows.OfType<Window>().Any(w => w.Title == "Sign in to Speediance"));
+        await Go("workouts"); await Settle(400); Check("workouts arrived", hub["workouts"]["workouts"].List.Count > 0); Shot("signed-in");
     }
 
     private static async Task Access()

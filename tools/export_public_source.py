@@ -80,7 +80,7 @@ for _folder, _names in {
 REQUIRED = ADDITIONS | set("""
 LICENSE README.md PUBLICATION_SAFETY.md docs/CREDITS.md docs/PRIVACY.md docs/store/README.md
 app.py accounts.py api_client.py api_v1.py services.py gm_store.py requirements.txt
-docker-compose.yml .github/workflows/build.yml tools/build-env.sh
+docker-compose.yml .github/workflows/build.yml .github/workflows/windows-hub.yml tools/build-env.sh
 contracts/voice-commands.json contracts/voiceprint-model.json shared-android/LinkProtocol.kt
 helper-android/AndroidManifest.xml mobile-android/AndroidManifest.xml
 mobile-ios/Signing.xcconfig mobile-ios/OpenGMVoice.xcodeproj/project.pbxproj

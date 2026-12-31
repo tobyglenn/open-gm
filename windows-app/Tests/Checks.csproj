@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../ManagerClient.cs" Link="ManagerClient.cs" />
     <Compile Include="../MachineSetup.cs" Link="MachineSetup.cs" />
+    <Compile Include="../RemoteCommands.cs" Link="RemoteCommands.cs" />
     <Compile Include="../PhonePairing.cs" Link="PhonePairing.cs" />
     <Compile Include="../Workouts.cs" Link="Workouts.cs" />
   </ItemGroup>

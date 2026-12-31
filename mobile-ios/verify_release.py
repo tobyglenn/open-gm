@@ -56,6 +56,10 @@ def inspect(app, store):
     names = {p.name for p in app.rglob("*")}
     require({"voiceprint-model.json", "voice-commands.json", "Metadata.appintents", "Assets.car"} <= names, "Missing app resources")
     require(not store or not any(name.endswith(".apk") for name in names), "Leave the Gym Monster helper out of a store build")
+    # The phone's own Hub needs certifi's public certificate list for HTTPS. No other .pem belongs here.
+    roots = app / "hub/certifi/cacert.pem"
+    require(not roots.exists() or b"PRIVATE KEY" not in roots.read_bytes(), "Private key in the certificate list")
+    names = {p.name for p in app.rglob("*") if p != roots}
     require(not any(name.endswith((".env", ".db", ".sqlite", ".xcconfig", ".xctest", ".p8", ".pem", ".p12", ".key")) or
                     name in {".git", "config.json", "secret.key", "UITests"} for name in names), "Unexpected private or test file")
     executable = (app / info["CFBundleExecutable"]).read_bytes()

@@ -133,6 +133,7 @@ Check(!quiet.Asks([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xC0, 12]) && !quiet.Asks
 var said = quiet.Reply(IPAddress.Parse("192.168.1.20"), 120);
 Check(said.Length < 1200 && Encoding.UTF8.GetString(said) is var words && words.Contains("manager_port=5002") && words.Contains("pairing=2") && words.Contains("ipv4=192.168.1.20") && !words.Contains('\uFFFD'.ToString() + "manager"), "Announcement is incomplete");
 Check(PhoneBeacon.Local(IPAddress.Parse("172.16.0.4")) && !PhoneBeacon.Local(IPAddress.Parse("8.8.8.8")) && !PhoneBeacon.Local(IPAddress.IPv6Loopback), "Announced a public address");
+await RemoteChecks.Run(Check);
 Console.WriteLine($"{checks} desktop model and transport checks passed");
 
 sealed class FixtureHandler : HttpMessageHandler

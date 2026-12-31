@@ -250,7 +250,7 @@ static class Ui
     public static Border Entry(string title, string detail, string more, params IEnumerable<UIElement?> actions) =>
         Panel(Row(12, Col(3, Strong(title), detail.Length > 0 ? Dim(detail, 12) : null, more.Length > 0 ? Text(more) : null).Grow(), Row(6, actions).Top()), 12);
 
-    public static Button SignIn() => Btn("Sign in to Speediance", () => Hub.OpenWeb("/settings"), Kind.Primary).Tip("Opens the sign-in page in your browser.");
+    public static Button SignIn() => Btn("Sign in to Speediance", SignInDialog.Show, Kind.Primary);
 
     /// A plain table. The wide column takes the spare room and may wrap.
     /// Buttons one after another, onto the next line when a line is full.

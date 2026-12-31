@@ -1,0 +1,108 @@
+name: Windows Hub
+
+# Uses the real window on a real Windows PC, then packs the download. Run by hand.
+# With a release tag it takes the Android apps out of that release's Mac download, packs them with Google's adb, and adds the zip to the release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release to add the Windows download to, such as v1.4.23. Leave empty to test only.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Use the window on Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Model and safety checks
+        run: dotnet run --project windows-app/Tests/Checks.csproj --configuration Release
+      - name: Pack the test version
+        run: ./windows-app/build.ps1 -Out "$env:RUNNER_TEMP\selftest\Open GM" -SelfTest
+      - name: Use every page, signed out and signed in to a made-up account
+        run: |
+          $failed = $false
+          foreach ($kind in 'new', 'signed-in') {
+            $out = "$env:RUNNER_TEMP\pictures\$kind"
+            $list = @('--selftest', "`"$out`"") + $(if ($kind -eq 'signed-in') { '--signed-in' })
+            $p = Start-Process "$env:RUNNER_TEMP\selftest\Open GM\OpenGM.exe" -ArgumentList $list -PassThru
+            if (-not $p.WaitForExit(600000)) { $p.Kill($true); Write-Host "$kind did not finish"; $failed = $true }
+            elseif ($p.ExitCode -ne 0) { $failed = $true }
+            Write-Host "===== $kind"
+            if (Test-Path "$out\results.txt") { Get-Content "$out\results.txt" } else { Write-Host 'No results were written'; $failed = $true }
+          }
+          if ($failed) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-hub-pictures
+          path: ${{ runner.temp }}/pictures
+
+  pack:
+    name: Pack the download
+    needs: test
+    if: inputs.tag != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Take the Android apps out of the Mac download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Use a tag such as v1.4.23.' }
+          $app = ([xml](Get-Content windows-app/OpenGM.csproj)).Project.PropertyGroup[0].Version
+          if ("v$app" -ne $env:TAG) { throw "The Windows app says $app, not $env:TAG." }
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern 'OpenGM-Mac-*.zip' --dir "$env:RUNNER_TEMP\mac"
+          $zip = (Get-ChildItem "$env:RUNNER_TEMP\mac\*.zip")[0]
+          7z e $zip.FullName "-o$env:RUNNER_TEMP\apks" 'OpenGM.app/Contents/Resources/android/*.apk' | Out-Null
+          Get-ChildItem "$env:RUNNER_TEMP\apks"
+      - name: Pack
+        run: |
+          $tools = (Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory | Sort-Object Name)[-1].FullName
+          ./windows-app/build.ps1 -Out "$env:RUNNER_TEMP\release\Open GM" -HelperApk "$env:RUNNER_TEMP\apks\open-gm-helper.apk" -VoiceApk "$env:RUNNER_TEMP\apks\open-gm-voice.apk" -AndroidBuildTools $tools -PlatformTools "$env:ANDROID_HOME\platform-tools"
+      - name: Zip it, unpack it somewhere else and open that copy
+        run: |
+          $zip = "$env:RUNNER_TEMP\OpenGM-Windows-x64-$($env:TAG.Substring(1)).zip"
+          Compress-Archive "$env:RUNNER_TEMP\release\Open GM" $zip
+          Expand-Archive $zip "$env:RUNNER_TEMP\unpacked"
+          foreach ($no in 'fixture.py', 'mock_speediance.py', '*.db', 'secret.key') { if (Get-ChildItem -Recurse "$env:RUNNER_TEMP\unpacked" -Filter $no) { throw "Private or test file: $no" } }
+          $env:OPENGM_DATA_DIR = "$env:RUNNER_TEMP\fresh"
+          $p = Start-Process "$env:RUNNER_TEMP\unpacked\Open GM\OpenGM.exe" -PassThru
+          Start-Sleep 25; $p.Refresh()
+          if ($p.HasExited) { throw "It closed by itself with $($p.ExitCode)." }
+          if ($p.MainWindowHandle -eq 0) { throw 'No window opened.' }
+          $server = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | Where-Object Name -eq 'python.exe'
+          if (-not $server) { throw 'Its server is not running.' }
+          $port = (Get-NetTCPConnection -State Listen -OwningProcess $server.ProcessId | Where-Object LocalAddress -eq '127.0.0.1')[0].LocalPort
+          $page = Invoke-WebRequest "http://127.0.0.1:$port/gm-hub" -UseBasicParsing
+          Write-Host "Window '$($p.MainWindowTitle)' is open and its server answered $($page.StatusCode)."
+          $p.CloseMainWindow() | Out-Null
+          if (-not $p.WaitForExit(15000)) { throw 'It did not close.' }
+          Start-Sleep 2; if (Get-Process -Id $server.ProcessId -ErrorAction SilentlyContinue) { throw 'Its server stayed behind.' }
+          & "$env:RUNNER_TEMP\unpacked\Open GM\adb\adb.exe" version
+          Get-FileHash -Algorithm SHA256 $zip | Format-List
+          "ZIP=$zip" >> $env:GITHUB_ENV
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload $env:TAG $env:ZIP --repo $env:GITHUB_REPOSITORY --clobber

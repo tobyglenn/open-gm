@@ -69,7 +69,7 @@ sealed class TodayPage : Section
             }), () => J.Typed(Val("value")) != null),
             Ui.Dim("The phone app brings these in from Apple Health or Health Connect. Open it and tap Sync health."));
         return Page("Today",
-            hub.Loaded("account") && !hub.Connected ? Ui.Card("Bring in your Speediance workouts", "Sign in through Web Manager on this PC. You can also log activities and measurements here without signing in.", Ui.SignIn()) : null,
+            hub.Loaded("account") && !hub.Connected ? Ui.Card("Bring in your Speediance workouts", "Sign in here. You can also log activities and measurements here without signing in.", Ui.SignIn()) : null,
             hub.Syncing ? Ui.Dim(hub.SyncNote.Length > 0 ? hub.SyncNote : "Checking for new sessions…") : null,
             Ui.Row(16, readiness.Grow(), week.Grow(2)), Ui.Row(16, Ui.Card("Body and recovery", null, body).Grow(), activity.Grow()), Ui.Row(16, log.Grow(), measure.Grow()));
     }
@@ -234,6 +234,7 @@ sealed partial class MachinePage : Section
             rest["enabled"].Bool ? Ui.Dim("Be ready: your next set comes about a second after the last one ends.") : null,
             rest["unknown_buttons"].Texts.Count > 0 ? Ui.Text("OpenGM doesn’t know the button on this rest screen. During a rest, open Mirror in the phone app, choose Teach a control, then End rest, and tap it.", color: "Amber")
                 : rest["stuck"].Bool ? Ui.Text("OpenGM pressed End rest twice, but the rest didn’t end. Press it on the Gym Monster.", color: "Amber") : null));
+        if (live && !setup && !change && !connecting) { parts.Add(RemoteCard()); parts.Add(ExtraWeightCard()); }
         if (live && o.Exists && !change && !connecting) parts.Add(Ui.Card("On the Gym Monster's screen", null, overlays.Select(x => Ui.Switch(x.Item2, o[x.Item1].Bool, on => Run(async () => { await hub.Api("helper/overlays", "PUT", new Dictionary<string, bool> { [x.Item1] = on }); await hub.Load("helper/overlays"); })))));
         var list = understood["actions"].Exists ? understood["actions"].List : understood["commands"].List;
         parts.Add(Ui.Card("Check a voice command", "Shows how a sentence is understood. Nothing is sent to the machine.", [
