@@ -8,8 +8,8 @@ Every app and the helper say 1.0.0. Android and Apple also keep a build number t
 
 | Product | Current package | Before public release |
 | --- | --- | --- |
-| iPhone and iPad | iOS 17+, version 1.0.0, build 11. | Answer Apple's export questions and pass beta review. Test a physical phone and iPad. |
-| Android phone | API 26+, target 36, version 1.0.0, code 14. Development APK and unsigned Play bundle. | Confirm version code and certificate in Play Console. Sign the exact tested AAB with the registered upload key. Complete declarations and provide a reviewable microphone-service video link. |
+| iPhone and iPad | iOS 17+, version 1.0.0, build 12. | Pass Apple's beta review. Test a physical phone and iPad. |
+| Android phone | API 26+, target 36, version 1.0.0, code 16. Signed Play bundle in closed testing, submitted for review. | Confirm version code and certificate in Play Console. Sign the exact tested AAB with the registered upload key. Complete declarations and provide a reviewable microphone-service video link. |
 | Gym Monster helper | Version 1.0.0, build 32. Existing development signing identity for local upgrade continuity. | Separate sideload only. Confirm update compatibility and physical controls in person before replacing a working installation. |
 | Mac | Apple silicon, macOS 14+, Developer ID signature and hardened runtime. | Notarized and stapled for the GitHub download. Repeat for each later build. |
 | Windows | Self-contained x64 WPF desktop bundle with .NET 10 and Python. | Exercise the extracted executable and real GUI on Windows. Complete Authenticode signing and installer review. |

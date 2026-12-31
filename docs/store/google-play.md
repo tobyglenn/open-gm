@@ -1,6 +1,6 @@
 # Open GM Voice for Google Play
 
-Draft for Android phones. No submission has been made.
+Listing for Android phones. Submitted to Google for closed testing on December 31, 2026, with version 1.0.0 (code 16).
 
 | Field | Suggested value |
 |---|---|
