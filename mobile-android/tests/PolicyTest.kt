@@ -124,6 +124,18 @@ fun runPolicyTests(repo: File, work: File): Int {
         val wifi = WifiTransport(Pairing("127.0.0.1", server.address.port, "demo-only"))
         test(runCatching { wifi.request("GET", "/original", null, 1000) }.isFailure && !redirected, "no helper redirect")
     } finally { server.stop(0) }
+    // As Google's speech service sent it on a Motorola Razr: the sentence in parts, then an empty final result.
+    val spoken = SpokenText()
+    listOf("Add", "Add five", "Add five pound", " Add five pounds").forEach { spoken.partial(listOf(it)) }
+    test(spoken.finished(null) == listOf("Add five pounds"), "last partial when the final result is empty")
+    test(spoken.finished(null).isEmpty(), "a partial counts once")
+    spoken.partial(listOf("Turn the weight on"))
+    test(spoken.finished(listOf("turn the weight off", "")) == listOf("turn the weight off"), "a real final result wins")
+    spoken.partial(listOf("Turn the weight on")); spoken.reset()
+    test(spoken.finished(emptyList()).isEmpty(), "nothing is kept after an error")
+    spoken.partial(listOf("Add five")); spoken.partial(listOf(" ")); spoken.partial(null)
+    test(spoken.finished(listOf(null)) == listOf("Add five"), "blank partials do not erase the words")
+
     println("safety, pairing and privacy: ${checks - failures}/$checks passed")
     return failures
 }

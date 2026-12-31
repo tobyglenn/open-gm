@@ -233,3 +233,16 @@ fun activationProblem(state: JSONObject?, preceding: JSONObject?, elapsedMs: Lon
     !canActivate(state) -> "Check that the weight is off on the Gym Monster before turning on."
     else -> null
 }
+
+/**
+ * What was said, once a recognizer has finished. Some phones' speech service ends with an empty result and has already given
+ * the whole sentence as its last partial one. A partial counts only then: never while someone may still be speaking, or after an error.
+ */
+class SpokenText {
+    private var last = emptyList<String>()
+    private fun clean(texts: List<String?>?) = texts.orEmpty().mapNotNull { it?.trim()?.ifEmpty { null } }
+
+    fun partial(texts: List<String?>?) { clean(texts).let { if (it.isNotEmpty()) last = it } }
+    fun finished(texts: List<String?>?): List<String> = clean(texts).ifEmpty { last }.also { last = emptyList() }
+    fun reset() { last = emptyList() }
+}

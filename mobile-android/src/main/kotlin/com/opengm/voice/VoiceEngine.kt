@@ -473,16 +473,19 @@ class VoiceEngine(
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
         .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)  // see SpokenText
 
     private fun listener(onText: (List<String>) -> Unit, onFail: (Int) -> Unit) = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) {}
+        private val spoken = SpokenText()
+        private fun texts(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+        override fun onReadyForSpeech(params: Bundle?) { spoken.reset() }
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rmsdB: Float) {}
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
-        override fun onError(error: Int) = onFail(error)
-        override fun onResults(results: Bundle?) = onText(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty())
-        override fun onPartialResults(partialResults: Bundle?) {}
+        override fun onError(error: Int) { spoken.reset(); onFail(error) }
+        override fun onResults(results: Bundle?) = onText(spoken.finished(texts(results)))
+        override fun onPartialResults(partialResults: Bundle?) = spoken.partial(texts(partialResults))
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
 
