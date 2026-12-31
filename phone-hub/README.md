@@ -16,6 +16,7 @@ uses the computer's Hub. When it isn't, or the computer can't be reached, it can
 | `phone_hub.py` | Starts the Hub and answers one request at a time from the app |
 | `hub_python.c`, `hub_jni.c` | Start Python and call it, from Swift and from Kotlin |
 | `pack.py` | Collects Python's library, the packages and the Hub's files |
+| `OpenSSL.xcprivacy` | OpenSSL's own privacy file, unchanged from its 3.5.10 source. Apple requires it in the iPhone app |
 | `build_android.sh`, `install_ios.sh` | Put all of it in each app. `mobile-android/build_apk.sh` and Xcode run them |
 
 ## Build it

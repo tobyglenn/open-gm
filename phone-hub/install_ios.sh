@@ -25,6 +25,8 @@ rsync -a "$FROM/lib/python3.14/" "$WORK/lib/python3.14/"
 rsync -a "$SLICE/lib-$CPU/python3.14/" "$WORK/lib/python3.14/"
 env -i HOME="$HOME" PATH=/usr/bin:/bin "$PY" -I "$HERE/pack.py" "$WORK/lib/python3.14" "$PACKAGES" "$WORK/pack"
 mv "$WORK/pack/python" "$WORK/pack/hub" "$APP/"
+# OpenSSL is inside these two. Apple refuses an app unless each one carries OpenSSL's own privacy file, which process_dylibs moves into place.
+for m in _hashlib _ssl; do cp "$HERE/OpenSSL.xcprivacy" "$APP/python/lib/python3.14/lib-dynload/$m.xcprivacy"; done
 
 rsync -a --exclude Headers --exclude Modules "$SLICE/Python.framework" "$APP/Frameworks/"
 OURS="$APP/Frameworks/opengmhub.framework"; mkdir "$OURS"

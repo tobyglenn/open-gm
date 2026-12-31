@@ -61,6 +61,10 @@ def inspect(app, store):
         built = run("xcrun", "vtool", "-show-build", str(framework / facts["CFBundleExecutable"])).decode()
         minimum = {line.split()[1] for line in built.splitlines() if line.split()[:1] == ["minos"]}
         require(minimum == {facts["MinimumOSVersion"]}, f"{framework.name} names a different iOS version than it was built for")
+        # Apple refuses OpenSSL without its privacy file (ITMS-91061).
+        if b"openssl" in (framework / facts["CFBundleExecutable"]).read_bytes().lower():
+            privacy = framework / "PrivacyInfo.xcprivacy"
+            require(privacy.exists() and read_plist(privacy).get("NSPrivacyTracking") is False, f"{framework.name} needs OpenSSL's privacy file")
     # The phone's own Hub needs certifi's public certificate list for HTTPS. No other .pem belongs here.
     roots = app / "hub/certifi/cacert.pem"
     require(not roots.exists() or b"PRIVATE KEY" not in roots.read_bytes(), "Private key in the certificate list")

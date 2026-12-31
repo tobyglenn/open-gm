@@ -73,7 +73,7 @@ for _folder, _names in {
         WorkoutPages.cs Workouts.cs app.manifest build.ps1""",
     "mobile-android/tests": "StickTest.kt fake_sticks3.py",
     "firmware/sticks3/loader": "LICENSE-MIT.txt README.md esp32s3.json",
-    "phone-hub": "README.md build_android.sh hub_jni.c hub_python.c hub_python.h install_ios.sh pack.py phone_hub.py",
+    "phone-hub": "README.md OpenSSL.xcprivacy build_android.sh hub_jni.c hub_python.c hub_python.h install_ios.sh pack.py phone_hub.py",
 }.items():
     ADDITIONS.update(f"{_folder}/{name}" for name in _names.split())
 
