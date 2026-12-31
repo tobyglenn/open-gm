@@ -89,12 +89,15 @@ final class MachineFinder: NSObject, ObservableObject, NetServiceBrowserDelegate
 
 /// The helper packed with this copy of the app. A copy from the App Store comes without it.
 enum PackedHelper {
-    static let version: String? = {
+    /// As the helper's build writes it: version, then build number.
+    private static let facts: [String] = {
         guard Bundle.main.url(forResource: "open-gm-helper", withExtension: "apk") != nil,
-              let u = Bundle.main.url(forResource: "open-gm-helper", withExtension: "version") else { return nil }
-        let v = (try? String(contentsOf: u, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return v.isEmpty ? nil : v
+              let u = Bundle.main.url(forResource: "open-gm-helper", withExtension: "version") else { return [] }
+        let v = ((try? String(contentsOf: u, encoding: .utf8)) ?? "").split(whereSeparator: \.isWhitespace).map(String.init)
+        return v.count == 2 ? v : []
     }()
+    static var version: String? { facts.first }
+    static var build: Int? { facts.last.flatMap(Int.init) }
     static func apk() throws -> Data {
         guard let u = Bundle.main.url(forResource: "open-gm-helper", withExtension: "apk") else { throw AdbError.other("This copy of Open GM came without the helper.") }
         return try Data(contentsOf: u, options: .mappedIfSafe)
@@ -283,7 +286,7 @@ enum PackedHelper {
                 _ = try await self.putHelper(self.remote.pairing.helper_host, nil, self.remote.pairing.helper_token)
                 for _ in 0..<25 {
                     try await Task.sleep(for: .seconds(1))
-                    if let r = await self.read(), r.version == PackedHelper.version { self.reading = r; return }
+                    if let r = await self.read(), r.build == PackedHelper.build { self.reading = r; return }
                 }
                 throw AdbError.other("The helper was updated but has not answered yet. Open Open GM Helper on the Gym Monster.")
             }

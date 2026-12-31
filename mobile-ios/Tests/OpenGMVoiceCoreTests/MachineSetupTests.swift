@@ -48,18 +48,19 @@ final class MachineSetupTests: XCTestCase {
     }
 
     func testUpdatesOnlyWithTheWeightOff() {
-        func r(_ state: [String: Any], _ version: String = "1.4.8") -> HelperReading {
-            HelperReading(health: ["version": version, "capabilities": ["accessibility": true, "touch": false, "self_care": true]], state: state)
+        func r(_ state: [String: Any], _ version: String = "1.0.0", build: Int? = 33) -> HelperReading {
+            HelperReading(health: ["version": version, "build": build as Any, "capabilities": ["accessibility": true, "touch": false, "self_care": true]], state: state)
         }
         XCTAssertTrue(r(["weight_on": false, "page": "lift"]).safeToUpdate)
         XCTAssertFalse(r(["weight_on": true, "page": "home"]).safeToUpdate)
         XCTAssertFalse(r(["weight_on": NSNull(), "page": "lift"]).safeToUpdate, "not known is not off")
         XCTAssertFalse(r([:]).safeToUpdate)
         XCTAssertTrue(r(["page": "home"]).safeToUpdate)
-        XCTAssertTrue(r([:]).older(than: "1.4.10"))
-        XCTAssertFalse(r([:]).older(than: "1.4.8"))
-        XCTAssertFalse(r([:]).older(than: "1.4.7"))
-        XCTAssertFalse(r([:], "").older(than: "1.4.9"))
+        XCTAssertTrue(r([:]).older(than: 34))
+        XCTAssertFalse(r([:]).older(than: 33))
+        XCTAssertFalse(r([:]).older(than: 32))
+        XCTAssertFalse(r([:], "").older(than: 34))
+        XCTAssertTrue(r([:], "1.4.19", build: nil).older(than: 32), "1.0.0 replaces the test versions numbered above it")
         XCTAssertFalse(r([:]).older(than: nil))
     }
 

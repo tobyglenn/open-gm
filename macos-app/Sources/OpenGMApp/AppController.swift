@@ -117,6 +117,7 @@ final class AppController: ObservableObject {
     @Published var phoneFailed = false
     @Published var phoneReady = UserDefaults.standard.bool(forKey: "phoneReady") { didSet { UserDefaults.standard.set(phoneReady, forKey: "phoneReady") } }
     @Published var runningHelperVersion = ""
+    private var runningHelperBuild = 0
     private var missedAnswers = 0
     private var sharedConnection = ""
     @Published var hubConnected = false  // GM Hub has the same Gym Monster connection as this app
@@ -271,6 +272,7 @@ final class AppController: ObservableObject {
         machineState = MachineStateSnapshot()
         helperParts.removeAll()
         runningHelperVersion = ""
+        runningHelperBuild = 0
         sharedConnection = ""
         hubConnected = false
         lastVoiceResult = ""
@@ -1308,8 +1310,9 @@ final class AppController: ObservableObject {
         let scan = on["accessibility"] == true ? await helperRequest("GET", "/scan") : nil
         helperParts = on
         runningHelperVersion = h["version"] as? String ?? ""
+        runningHelperBuild = h["build"] as? Int ?? 0
         helperInstalled = true
-        return .init(version: runningHelperVersion, accessibility: on["accessibility"] == true, touch: on["touch"] == true,
+        return .init(version: runningHelperVersion, build: runningHelperBuild, accessibility: on["accessibility"] == true, touch: on["touch"] == true,
                      canOpen: on["remote_care"] == true, selfCare: on["self_care"] == true, page: state["page"] as? String, weightOn: state["weight_on"] as? Bool,
                      scanning: scan?["state"] as? String == "running")
     }
@@ -1324,7 +1327,7 @@ final class AppController: ObservableObject {
             },
             endpoints: { target == self.targetGeneration ? self.debuggableDevices.filter { $0.host == host }.map(\.endpoint).reversed() : [] },
             read: { target == self.targetGeneration ? await self.readForCare() : nil }
-        ), apk: helperApkPath, packed: Self.helperVersion, startTouch: Self.startTouch, turnOnScreenControl: Self.turnOnScreenControl)
+        ), apk: helperApkPath, packed: Self.helperBuild, startTouch: Self.startTouch, turnOnScreenControl: Self.turnOnScreenControl)
     }
 
     func showStickSetupOnMachine() async -> String {
@@ -1339,8 +1342,8 @@ final class AppController: ObservableObject {
         }
         guard let current = await readForCare(), target == targetGeneration, current.canOpen,
               current.page == "home", current.safeToUpdate, !current.scanning,
-              current.version.compare("1.4.5", options: .numeric) != .orderedAscending else {
-            return "Wake the machine and return to Speediance home with resistance off. Wait for Helper 1.4.5 and try again."
+              current.build > 0 else {
+            return "Wake the machine and return to Speediance home with resistance off. Wait for the helper to update and try again."
         }
         if !browser.running { browser.start() }
         do {
@@ -1355,7 +1358,7 @@ final class AppController: ObservableObject {
         let host = activeHost, target = targetGeneration, key = "lastDebugConnection \(host)"
         nextCare = Date().addingTimeInterval(HelperCare.delay(afterFailures: careFailures))
         guard let reading = await readForCare(), target == targetGeneration, !isBusyADB else { return }
-        guard let job = HelperCare.job(reading, packed: Self.helperVersion, lastConnection: UserDefaults.standard.object(forKey: key) as? Date) else {
+        guard let job = HelperCare.job(reading, packed: Self.helperBuild, lastConnection: UserDefaults.standard.object(forKey: key) as? Date) else {
             careFailures = 0; careFailed = false; careStatus = ""
             return
         }
@@ -1487,6 +1490,7 @@ final class AppController: ObservableObject {
         let now = c.compactMapValues { $0 as? Bool }
         if now != helperParts { helperParts = now }
         let v = o["version"] as? String ?? ""
+        runningHelperBuild = o["build"] as? Int ?? 0
         if v != runningHelperVersion { runningHelperVersion = v }
         if !helperInstalled { helperInstalled = true }
         if now["accessibility"] == true, now["touch"] == false, !isBusyADB, !connectedDevice.isEmpty, Date().timeIntervalSince(lastTouchStart) > 15 {
@@ -1659,13 +1663,14 @@ final class AppController: ObservableObject {
     }
     private var lastTouchStart = Date.distantPast
 
-    static let helperVersion = Bundle.main.object(forInfoDictionaryKey: "OpenGMHelperVersion") as? String ?? "1.4.12"
+    static let helperVersion = Bundle.main.object(forInfoDictionaryKey: "OpenGMHelperVersion") as? String ?? "1.0.0"
+    static let helperBuild = Int(Bundle.main.object(forInfoDictionaryKey: "OpenGMHelperBuild") as? String ?? "") ?? 32
     /// Too old to be updated from here, so it needs Wireless debugging turned on by hand one last time.
     var helperIsOld: Bool {
         helperInstalled && !runningHelperVersion.isEmpty && helperParts["remote_care"] != true
-            && runningHelperVersion.compare(Self.helperVersion, options: .numeric) == .orderedAscending
+            && runningHelperBuild < Self.helperBuild
     }
-    private var helperCanScan: Bool { runningHelperVersion.compare(helperEncrypted ? "1.4.0" : "1.3.9", options: .numeric) != .orderedAscending }
+    private var helperCanScan: Bool { runningHelperBuild > 0 }
 
     func installHelperAPK() {
         let host = helperHost.trimmingCharacters(in: .whitespaces)

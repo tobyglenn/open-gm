@@ -1,15 +1,15 @@
 # Release and store review checklist
 
-Reviewed December 26, 2026 for the 1.4.1 release work. These are local engineering findings. Store approval, the right to integrate with Speediance and production behavior remain unverified. Recheck the actual signed builds and both consoles at submission time.
+Reviewed December 26, 2026, before version 1.0.0. These are local engineering findings. Store approval, the right to integrate with Speediance and production behavior remain unverified. Recheck the actual signed builds and both consoles at submission time.
 
 ## Distribution status
 
 | Product | Evidence and remaining work |
 |---|---|
-| Open GM Voice for iPhone and iPad | Release archive with development signing. The current App Store export requires restored Xcode account access or valid distribution signing. The prior 1.1.0 IPA is obsolete. No current IPA upload or TestFlight release. |
+| Open GM Voice for iPhone and iPad | Uploaded to App Store Connect for TestFlight. Earlier builds are obsolete. |
 | Open GM Voice for Android | Target API 36, minimum API 26. The development APK and unsigned Android App Bundle have been checked locally. Confirm an unused version code and sign the final bundle with the registered Play upload key. A sideload certificate cannot establish Play signing. |
 | Open GM Helper | Separate machine-side Android component. Local sideload build for controlled testing only. It uses screen control, overlays and optional capture. Do not include its permissions in the phone-store declaration. Review signing continuity and the right to distribute the helper. |
-| Mac | Direct Apple silicon distribution with Developer ID signing, timestamp and hardened runtime. Version 1.4.3 is notarized and stapled for the GitHub download. Each later build needs its own notarization. A Mac App Store submission would need a separate sandbox and installer review. |
+| Mac | Direct Apple silicon distribution with Developer ID signing, timestamp and hardened runtime. Version 1.0.0 is notarized and stapled for the GitHub download. Each later build needs its own notarization. A Mac App Store submission would need a separate sandbox and installer review. |
 | Windows | Self-contained .NET 10 x64 package, unsigned. A GitHub workflow packs it on Windows, uses every page and opens the unpacked download. Still open: signing, upgrades, and a real Gym Monster. No Microsoft Store submission. |
 
 Before distributing desktop bundles, verify redistribution rights and required notices for all included runtimes, Android Platform Tools, APKs and other dependencies. Confirm embedded Manager and helper versions match the tested source.

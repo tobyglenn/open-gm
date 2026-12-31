@@ -6,7 +6,8 @@ import Foundation
 @MainActor
 final class HelperCare {
     struct Reading: Equatable {
-        var version = "", accessibility = false, touch = false, canOpen = false
+        /// `build` only ever goes up, so it decides what is newer. Helpers from before 1.0.0 do not say theirs, which leaves 0.
+        var version = "", build = 0, accessibility = false, touch = false, canOpen = false
         /// A newer helper brings touch control back by itself after a restart.
         var selfCare = false
         var page: String?, weightOn: Bool?, scanning = false
@@ -34,9 +35,9 @@ final class HelperCare {
     /// Android forgets a paired computer after 7 days without a connection.
     static let pairingAge: TimeInterval = 3 * 86_400
 
-    static func job(_ r: Reading, packed: String, lastConnection: Date?, now: Date = Date()) -> Job? {
+    static func job(_ r: Reading, packed: Int, lastConnection: Date?, now: Date = Date()) -> Job? {
         guard r.canOpen, !r.scanning, !r.version.isEmpty else { return nil }
-        if r.version.compare(packed, options: .numeric) == .orderedAscending, r.safeToUpdate { return .update }
+        if r.build < packed, r.safeToUpdate { return .update }
         if r.accessibility, !r.touch, !r.selfCare { return .touch }
         if now.timeIntervalSince(lastConnection ?? .distantPast) > pairingAge { return .pairing }
         return nil
@@ -46,9 +47,10 @@ final class HelperCare {
     static func delay(afterFailures n: Int) -> TimeInterval { n == 0 ? 20 : [60, 180, 600, 1800][min(n, 4) - 1] }
 
     let machine: Machine
-    let apk: String, packed: String, startTouch: String, turnOnScreenControl: String
+    let packed: Int
+    let apk: String, startTouch: String, turnOnScreenControl: String
 
-    init(machine: Machine, apk: String, packed: String, startTouch: String, turnOnScreenControl: String) {
+    init(machine: Machine, apk: String, packed: Int, startTouch: String, turnOnScreenControl: String) {
         self.machine = machine; self.apk = apk; self.packed = packed
         self.startTouch = startTouch; self.turnOnScreenControl = turnOnScreenControl
     }
@@ -91,8 +93,8 @@ final class HelperCare {
         if job == .pairing { return }
         if job == .showStickSetup {
             guard let before = await machine.read(), before.page == "home", before.safeToUpdate,
-                  !before.scanning, before.version.compare("1.4.5", options: .numeric) != .orderedAscending else {
-                throw Problem("Return to the Speediance home screen with resistance off and wait for Helper 1.4.5 or later.")
+                  !before.scanning, before.build > 0 else {
+                throw Problem("Return to the Speediance home screen with resistance off and wait for the helper to update.")
             }
             let (code, output) = await machine.adb(["-s", serial, "shell", "am", "start", "-n", "com.opengm.helper/.HelperLauncherActivity"], 15)
             guard HelperInstaller.launched(code, output) else { throw Problem("Check USB access in Open GM Helper on the machine.") }
@@ -104,10 +106,10 @@ final class HelperCare {
             guard HelperInstaller.installed(c, out) else {
                 throw Problem("The helper update did not install: \(out.components(separatedBy: .newlines).last { !$0.isEmpty } ?? "no answer")")
             }
-            let updated = await wait(20) { $0.version == self.packed && ($0.accessibility || !before.accessibility) }
+            let updated = await wait(20) { $0.build == self.packed && ($0.accessibility || !before.accessibility) }
             if updated == nil, before.accessibility {  // Android can drop a service during an update; put back what was on
                 _ = await machine.adb(["-s", serial, "shell", turnOnScreenControl], 15)
-                guard await wait(10, until: { $0.version == self.packed && $0.accessibility }) != nil else {
+                guard await wait(10, until: { $0.build == self.packed && $0.accessibility }) != nil else {
                     throw Problem("The helper was updated but did not start again. Open Open GM Helper on the Gym Monster.")
                 }
             }

@@ -7,7 +7,9 @@ static class MachineCare
 {
     private static readonly string android = Path.Combine(AppContext.BaseDirectory, "Android"), adbFile = Path.Combine(AppContext.BaseDirectory, "adb", "adb.exe");
     public static readonly string Apk = Path.Combine(android, "open-gm-helper.apk");
-    public static readonly string Packed = Text(Path.Combine(android, "helper-version.txt"));
+    private static readonly string[] facts = Text(Path.Combine(android, "helper-version.txt")).Split(' ', StringSplitOptions.RemoveEmptyEntries);   // version, build number
+    public static readonly string Packed = facts.Length == 2 ? facts[0] : "";
+    public static readonly int Build = facts.Length == 2 && int.TryParse(facts[1], out var n) ? n : 0;
     /// A small download can come without these. The written guide is used then.
     public static bool Ready => Packed.Length > 0 && File.Exists(Apk) && File.Exists(adbFile);
     private static readonly Adb adb = new(adbFile);
@@ -42,7 +44,7 @@ static class MachineCare
 
     public static async Task Do(CareJob job, string host)
     {
-        await Link.Care(job, host, Apk, Packed, Open, Read);
+        await Link.Care(job, host, Apk, Build, Open, Read);
         Connected(host);
     }
 
@@ -55,7 +57,7 @@ static class MachineCare
         {
             if (host.Length == 0) host = (await Hub.Shared.Api("helper/config"))["host"].Text;
             if (!MachineLink.Local(host) || await Read() is not { } r || Busy) return;
-            if (CareRules.Next(r, Packed, Prefs.Now.DebugConnections.TryGetValue(host, out var last) ? last : null, DateTime.UtcNow) is not { } job) { failures = 0; Say(""); return; }
+            if (CareRules.Next(r, Build, Prefs.Now.DebugConnections.TryGetValue(host, out var last) ? last : null, DateTime.UtcNow) is not { } job) { failures = 0; Say(""); return; }
             Busy = true;
             Say(job switch { CareJob.Update => "Updating the helper on your Gym Monster…", CareJob.Touch => "Starting touch control again…", _ => "" });
             try { await Do(job, host); failures = 0; Say(""); }

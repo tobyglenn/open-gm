@@ -7,7 +7,7 @@ It needs no USB dongle.
 > working at any time. Voice commands change real resistance: keep the machine's own off control in reach.
 
 **What works and what is still unproven: [docs/PARITY_MATRIX.md](docs/PARITY_MATRIX.md).** The controls have been tried on one real Gym
-Monster 2S with Speediance 3.17. With 1.4.3 the weight was turned on and off, and set by voice from an iPhone, on that machine, and touch control came back by itself after a restart. Voice control during an actual exercise set still needs a supervised test. See the [release notes and checklist](docs/store/RELEASE.md).
+Monster 2S with Speediance 3.17. The weight was turned on and off, and set by voice from an iPhone, on that machine, and touch control came back by itself after a restart. Voice control during an actual exercise set still needs a supervised test. See the [release notes and checklist](docs/store/RELEASE.md).
 
 | Part | Where | Build or run |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Monster 2S with Speediance 3.17. With 1.4.3 the weight was turned on and off, an
 | AI assistants (MCP) | `mcp_server.py` | `python3 mcp_server.py`, or the `/mcp` address shown in GM Hub, Access |
 | Pretend Gym Monster | `bridge/gm_wifi_bridge.py` | `python3 bridge/gm_wifi_bridge.py mock-server` |
 
-- [Optional M5Stack StickS3 voice setup](docs/OPTIONAL_DONGLE_NOTES.md) connects to Helper 1.4.8 over USB and uses the paired Mac for offline recognition over encrypted Wi-Fi.
+- [Optional M5Stack StickS3 voice setup](docs/OPTIONAL_DONGLE_NOTES.md) connects to the helper over USB and uses the paired Mac for offline recognition over encrypted Wi-Fi.
 - Setting up the machine from a Mac, a Windows PC or an Android phone: [docs/SETUP_WIFI_PAIRING.md](docs/SETUP_WIFI_PAIRING.md)
 - Running it as a website, for example under `/opengm`: [docs/HOSTING.md](docs/HOSTING.md)
 - Everything you can say: [docs/VOICE_COMMANDS.md](docs/VOICE_COMMANDS.md)

@@ -184,19 +184,21 @@ struct MachineInstaller {
 
 /// What the helper on the machine says about itself, and what that allows.
 struct HelperReading: Equatable {
-    let version: String, screen: Bool, touch: Bool, bluetooth: Bool, canOpen: Bool, selfCare: Bool, safeToUpdate: Bool
+    let version: String, build: Int, screen: Bool, touch: Bool, bluetooth: Bool, canOpen: Bool, selfCare: Bool, safeToUpdate: Bool
 
     init(health: [String: Any], state: [String: Any]) {
         let on = health["capabilities"] as? [String: Any] ?? [:]
         func has(_ k: String) -> Bool { on[k] as? Bool == true }
         version = health["version"] as? String ?? ""
+        build = health["build"] as? Int ?? 0  // helpers from before 1.0.0 do not say
         screen = has("accessibility"); touch = has("touch"); bluetooth = has("bluetooth"); canOpen = has("remote_care"); selfCare = has("self_care")
         // An update takes the helper away for some seconds, so the weight has to be known to be off. Not known is not off.
         let weight = state["weight_on"] as? Bool
         safeToUpdate = weight == false || state["page"] as? String == "home" && weight != true
     }
-    func older(than packed: String?) -> Bool {
-        guard let packed, !packed.isEmpty, !version.isEmpty else { return false }
-        return version.compare(packed, options: .numeric) == .orderedAscending
+    /// The version went back to 1.0.0, but the build number only ever goes up.
+    func older(than packed: Int?) -> Bool {
+        guard let packed, !version.isEmpty else { return false }
+        return build < packed
     }
 }

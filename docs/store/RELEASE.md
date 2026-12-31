@@ -1,28 +1,23 @@
-# Open GM 1.4.3
+# Open GM 1.0.0
 
-Released for the Mac and Windows on GitHub. The phone apps are in preparation for TestFlight and Google Play testing. A store release needs the remaining signatures, user-facing disclosures, policy checks and supervised device testing.
+This is the first release. Earlier downloads numbered 1.2.0 to 1.4.23 were tests and are obsolete. The Mac and Windows apps are on GitHub. The phone apps are in preparation for TestFlight and Google Play testing. A store release needs the remaining signatures, user-facing disclosures, policy checks and supervised device testing.
 
-## New since 1.2.0
+## How versions work
 
-- Touch control comes back by itself after the Gym Monster restarts, and helper updates install from the Mac app while the weight is off.
-- Turning the weight on takes one tap, and spoken weight amounts work.
-- Listening compares two speech recognizers on Apple devices, accepts common mishearings, ignores harmless extra words and copes better with background noise. Unclear amounts change nothing.
-- Sign in to Speediance inside the Mac app. The web version on the same Mac uses the same sign-in.
-- Workout building by voice, calendar, progress pages and optional encrypted Wi-Fi.
-- History shows resistance correctly when both cables are in use, and exercises without a coach or video open.
+Every app and the helper say 1.0.0. Android and Apple also keep a build number that only goes up. The apps compare the helper's build number, not its version, so a machine with a test helper numbered 1.4.x still gets 1.0.0. The M5 Stick's software has its own numbers.
 
 | Product | Current package | Before public release |
 | --- | --- | --- |
-| iPhone and iPad | iOS 17+, version 1.4.3, build 5. Development-signed Release archive and simulator screenshots. | Restore Apple distribution signing, confirm an unused build number, export and validate the App Store package. Test a physical phone and iPad. |
-| Android phone | API 26+, target 36, version 1.4.3, code 7. Development APK and unsigned Play bundle. | Confirm version code and certificate in Play Console. Sign the exact tested AAB with the registered upload key. Complete declarations and provide a reviewable microphone-service video link. |
-| Gym Monster helper | Version 1.4.3, code 18. Existing development signing identity for local upgrade continuity. | Separate sideload only. Confirm update compatibility and physical controls in person before replacing a working installation. |
+| iPhone and iPad | iOS 17+, version 1.0.0, build 11. | Answer Apple's export questions and pass beta review. Test a physical phone and iPad. |
+| Android phone | API 26+, target 36, version 1.0.0, code 14. Development APK and unsigned Play bundle. | Confirm version code and certificate in Play Console. Sign the exact tested AAB with the registered upload key. Complete declarations and provide a reviewable microphone-service video link. |
+| Gym Monster helper | Version 1.0.0, build 32. Existing development signing identity for local upgrade continuity. | Separate sideload only. Confirm update compatibility and physical controls in person before replacing a working installation. |
 | Mac | Apple silicon, macOS 14+, Developer ID signature and hardened runtime. | Notarized and stapled for the GitHub download. Repeat for each later build. |
 | Windows | Self-contained x64 WPF desktop bundle with .NET 10 and Python. | Exercise the extracted executable and real GUI on Windows. Complete Authenticode signing and installer review. |
 | Source | Clean source export with a local web manager, tests, build scripts and preserved attribution. | Review the snapshot and public documentation before updating the public repository. Keep local state, private logs, signing files and provisioning profiles out of releases. |
 
 ## Compatibility and safety
 
-Original Wi-Fi is the default for the machine, including 1.3.9 helpers. This exposes pairing codes, notes and media on the local network. Only use trusted Wi-Fi. Encrypted Wi-Fi requires an updated helper and refuses a failed verification. Check both modes in person. Review the original mode against store privacy and security requirements before public distribution.
+Original Wi-Fi is the default for the machine. This exposes pairing codes, notes and media on the local network. Only use trusted Wi-Fi. Encrypted Wi-Fi requires an updated helper and refuses a failed verification. Check both modes in person. Review the original mode against store privacy and security requirements before public distribution.
 
 Connect the desktop subscription in GM Hub → Voice builder. Verify provider authorization, real dictation, permission withdrawal, changes of provider, calculation accuracy and new-workout saves with a dedicated account. Confirm subscription terms permit this integration. Google reports OAuth sign-in and quota, so the operator must confirm the subscription tier. Keep current working devices and software unchanged until you can test at the machine. Use the built-in Demo mode for a first look.
 

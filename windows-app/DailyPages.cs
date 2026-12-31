@@ -226,7 +226,7 @@ sealed partial class MachinePage : Section
                 Ui.Row(12, Ui.Labeled("Address", Field("host", "192.168.1.50")).Grow(), Ui.Labeled(c["token"].Text.Length > 0 ? "Pairing code (optional for the same address and port)" : "Pairing code", Ui.Free(pairing)).Grow()),
                 Ui.Switch("Use encrypted Wi-Fi", encrypted, value => { if (!connecting) { encryptedChoice = value; Draw(); } }),
                 encrypted ? Ui.Dim("Encrypted Wi-Fi verifies the helper using its usual port. If verification fails, the connection stops.")
-                    : Ui.Text("Original Wi-Fi works with Helper 1.3.9. The pairing code, commands and workout data travel unencrypted. Use only private Wi-Fi you trust.", color: "Amber"),
+                    : Ui.Text("With Original Wi-Fi the pairing code, commands and workout data travel unencrypted. Use only private Wi-Fi you trust.", color: "Amber"),
                 Ui.Row(8, Btn("Connect", Connect, () => !Empty("host") && !connecting), change ? Ui.Btn("Cancel", () => { pairing.Clear(); Clear("host"); encryptedChoice = null; change = false; Draw(); }) : null)));
         }
         if (live && state["auto_skip_rest"] is { Exists: true } rest && !change && !connecting) parts.Add(Ui.Card("Auto Skip Rest", "When the rest screen comes up, OpenGM presses End rest and your workout moves on.",

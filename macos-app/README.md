@@ -8,7 +8,7 @@ Android Studio, Android SDK Platform-Tools and Build-Tools 34.0.0. See
 ## Connect the Gym Monster and phone
 
 Use **Wi-Fi Pairing** to choose a helper connection. Original Wi-Fi is
-the default and works with Helper 1.3.9. It sends the pairing code,
+the default. It sends the pairing code,
 commands and workout data unencrypted. Use it only on a private network
 you trust. For a current helper, switch on **Use encrypted Wi-Fi** and
 keep the same address and port. Verification failure stops the connection.
@@ -31,7 +31,7 @@ choose **Teach a control** and **End rest**, and tap the button once.
 ## StickS3 voice
 
 Open **Wi-Fi Pairing** and use the **M5 Stick** card for the [installer and practice test](../docs/OPTIONAL_DONGLE_NOTES.md).
-During workouts keep this Mac awake with Open GM running. The Stick connects to the Gym Monster by USB. Helper 1.4.8 pauses the Stick when the Gym Monster enters Android standby and resumes on wake. It sends audio to the paired Mac over encrypted local Wi-Fi for offline speech recognition.
+During workouts keep this Mac awake with Open GM running. The Stick connects to the Gym Monster by USB. The helper pauses the Stick when the Gym Monster enters Android standby and resumes on wake. It sends audio to the paired Mac over encrypted local Wi-Fi for offline speech recognition.
 The packed app contains the firmware, Python and esptool. A plain Swift build
 only includes the guide. Rebuilding [the firmware](../firmware/sticks3/README.md)
 requires updating the expected digest in `sticks3_setup.py` after verification.

@@ -23,7 +23,7 @@ class MachineSetupActivity : UiActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var body: LinearLayout
     private var screens: DebugDoor.Finder? = null      // machines that show a code now
-    private var packed: String? = null
+    private var packed: MachineInstaller.Packed? = null
     private var ready = false
 
     private var step = 1
@@ -50,7 +50,7 @@ class MachineSetupActivity : UiActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
         if (remote.demoMode) { note = "Leave Demo Mode first."; noteOk = false }
         if (remote.target.hasHelper && remote.target.helperHost.isNotEmpty()) step = 5
-        worker.execute { val v = installer.packedVersion(); main.post { packed = v; ready = true; draw() } }
+        worker.execute { val v = installer.packedHelper(); main.post { packed = v; ready = true; draw() } }
         draw()
     }
 
@@ -151,7 +151,7 @@ class MachineSetupActivity : UiActivity() {
             installer.install(host, null, remote.target.helperToken, ::progress)
             for (i in 0 until 25) {
                 Thread.sleep(1000)
-                if (runCatching { ask("GET", "/health").optString("version") }.getOrNull() == packed) return@visit
+                if (runCatching { ask("GET", "/health").optLong("build") }.getOrNull() == packed?.build) return@visit
             }
             throw java.io.IOException("The helper was updated but has not answered yet. Open Open GM Helper on the Gym Monster.")
         }
@@ -275,7 +275,7 @@ class MachineSetupActivity : UiActivity() {
             addView(label("This copy of Open GM came without the helper. Install the helper from Open GM on a Mac or Windows PC.", 14f, amber))
             return
         }
-        addView(label((if (m.helper) "Open GM Helper is already there and will be updated. Its data stays. " else "This puts Open GM Helper ${packed.orEmpty()} on the Gym Monster and turns on screen control. ") +
+        addView(label((if (m.helper) "Open GM Helper is already there and will be updated. Its data stays. " else "This puts Open GM Helper ${packed?.version.orEmpty()} on the Gym Monster and turns on screen control. ") +
             "It also lets the helper open Wireless debugging for a moment by itself, to bring touch control back after a restart.", 14f, textMuted))
         button(if (m.helper) "Update the helper" else "Install the helper", true, ready) { install(m) }
     }
@@ -298,12 +298,12 @@ class MachineSetupActivity : UiActivity() {
             addView(label("The helper does not answer. Check that the Gym Monster is on and on this Wi-Fi.", 14f, amber))
             return
         }
-        addView(label("Helper ${r.version}" + if (r.olderThan(packed)) ". Version $packed is ready to install." else "", 15f))
-        if (r.olderThan(packed) && r.canOpen) {
+        addView(label("Helper ${r.version}" + if (r.olderThan(packed?.build)) ". Version ${packed?.version} is ready to install." else "", 15f))
+        if (r.olderThan(packed?.build) && r.canOpen) {
             if (!r.safeToUpdate) addView(label("Turn the weight off or go to Speediance's home page first.", 14f, amber))
             button("Update the helper", true, r.safeToUpdate) { update() }
         }
-        else if (r.olderThan(packed)) addView(label("This helper is too old to be updated from here. Start again at step 2.", 14f, amber))
+        else if (r.olderThan(packed?.build)) addView(label("This helper is too old to be updated from here. Start again at step 2.", 14f, amber))
         if (!r.screenControl) addView(label("Turn on screen control in Open GM Helper on the machine.", 14f, amber))
         else if (!r.touch) {
             addView(label("Touch control is off. " + if (r.selfCare) "The helper brings it back by itself within a few minutes." else "It stops when the machine restarts.", 14f, amber).apply { setPadding(0, dp(6), 0, 0) })

@@ -41,6 +41,8 @@ if ($HelperApk -or $VoiceApk) {
         if ($pair[1] -eq 'com.opengm.helper') {
             if ($badging[0] -notmatch "versionName='([0-9.]+)'") { throw 'The helper APK has no version.' }
             $helperVersion = $Matches[1]
+            if ($badging[0] -notmatch "versionCode='([0-9]+)'") { throw 'The helper APK has no build number.' }
+            $helperVersion += " $($Matches[1])"
         }
     }
 }

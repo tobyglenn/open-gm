@@ -10,25 +10,18 @@ namespace OpenGM;
 // Sets up a Gym Monster and looks after its helper, as the Mac app does. Nothing here needs a window, so it is tested on any computer.
 
 /// What the helper says about itself, and what that allows.
-readonly record struct HelperReading(string Version, bool Screen, bool Touch, bool Bluetooth, bool CanOpen, bool SelfCare, string Page, bool? WeightOn, bool Scanning)
+readonly record struct HelperReading(string Version, int Build, bool Screen, bool Touch, bool Bluetooth, bool CanOpen, bool SelfCare, string Page, bool? WeightOn, bool Scanning)
 {
     /// An update takes the helper away for some seconds, so the weight has to be known to be off. Not known is not off.
     public bool SafeToUpdate => WeightOn == false || Page == "home" && WeightOn != true;
-    public bool OlderThan(string packed) => Version.Length > 0 && packed.Length > 0 && Compare(Version, packed) < 0;
+    /// The version went back to 1.0.0, but the build number only ever goes up. Helpers from before that do not say theirs.
+    public bool OlderThan(int packed) => Version.Length > 0 && Build < packed;
 
     public static HelperReading From(J health, J state, J scan)
     {
         var on = health["capabilities"];
         bool? weight = state["weight_on"].Node?.GetValueKind() switch { System.Text.Json.JsonValueKind.True => true, System.Text.Json.JsonValueKind.False => false, _ => null };
-        return new(health["version"].Text, on["accessibility"].Bool, on["touch"].Bool, on["bluetooth"].Bool, on["remote_care"].Bool, on["self_care"].Bool, state["page"].Text, weight, scan["state"].Text == "running");
-    }
-
-    public static int Compare(string a, string b)
-    {
-        static int[] Parts(string s) => s.Split('.', '-').Select(x => int.TryParse(x, out var n) ? n : 0).ToArray();
-        int[] x = Parts(a), y = Parts(b);
-        for (var i = 0; i < Math.Max(x.Length, y.Length); i++) { var c = x.ElementAtOrDefault(i).CompareTo(y.ElementAtOrDefault(i)); if (c != 0) return c; }
-        return 0;
+        return new(health["version"].Text, health["build"].Node is { } b && int.TryParse(b.ToString(), out var build) ? build : 0, on["accessibility"].Bool, on["touch"].Bool, on["bluetooth"].Bool, on["remote_care"].Bool, on["self_care"].Bool, state["page"].Text, weight, scan["state"].Text == "running");
     }
 }
 
@@ -39,7 +32,7 @@ static class CareRules
     /// Android forgets a paired computer after 7 days without a connection.
     public static readonly TimeSpan PairingAge = TimeSpan.FromDays(3);
 
-    public static CareJob? Next(HelperReading r, string packed, DateTime? lastConnection, DateTime now)
+    public static CareJob? Next(HelperReading r, int packed, DateTime? lastConnection, DateTime now)
     {
         if (!r.CanOpen || r.Scanning || r.Version.Length == 0) return null;
         if (r.OlderThan(packed) && r.SafeToUpdate) return CareJob.Update;
@@ -217,7 +210,7 @@ sealed class MachineLink(Func<string[], double, Task<(int Code, string Text)>> a
     }
 
     /// Has the helper open Wireless debugging for a moment, does one job, and has it closed again whatever happens.
-    public async Task Care(CareJob job, string host, string apk, string packed, Func<bool, Task<bool>> open, Func<Task<HelperReading?>> read)
+    public async Task Care(CareJob job, string host, string apk, int packed, Func<bool, Task<bool>> open, Func<Task<HelperReading?>> read)
     {
         if (!await open(true)) throw new HubError("The Gym Monster did not open a connection for this PC.");
         string? serial = null;
@@ -234,10 +227,10 @@ sealed class MachineLink(Func<string[], double, Task<(int Code, string Text)>> a
             {
                 if (await read() is not { SafeToUpdate: true, Scanning: false } before) throw new HubError("The helper update waits until the weight is off.");
                 await Put(serial, apk);
-                if (!await Until(20, r => r.Version == packed && (r.Screen || !before.Screen)) && before.Screen)
+                if (!await Until(20, r => r.Build == packed && (r.Screen || !before.Screen)) && before.Screen)
                 {
                     await Shell(serial, ScreenControl);   // Android can drop a service during an update; put back what was on
-                    if (!await Until(10, r => r.Version == packed && r.Screen)) throw new HubError("The helper was updated but did not start again. Open Open GM Helper on the Gym Monster.");
+                    if (!await Until(10, r => r.Build == packed && r.Screen)) throw new HubError("The helper was updated but did not start again. Open Open GM Helper on the Gym Monster.");
                 }
                 if (!before.Screen) return;
             }

@@ -13,13 +13,14 @@ import java.security.SecureRandom
 
 /** Pairs this phone with a Gym Monster and puts Open GM Helper on it, as the Mac app does, without a computer. Call it off the main thread. */
 class MachineInstaller(private val app: Context) {
+    class Packed(val version: String, val build: Long)
     class Machine(val host: String, val port: Int, val name: String, val helper: Boolean)
 
     private val key by lazy { DebugDoor.key("opengm-phone") }
 
     /** The helper that came with this app, or null in a build without one. */
-    fun packedVersion(): String? = runCatching {
-        @Suppress("DEPRECATION") app.packageManager.getPackageArchiveInfo(apk().path, 0)?.takeIf { it.packageName == HelperShell.PACKAGE }?.versionName
+    fun packedHelper(): Packed? = runCatching {
+        @Suppress("DEPRECATION") app.packageManager.getPackageArchiveInfo(apk().path, 0)?.takeIf { it.packageName == HelperShell.PACKAGE }?.let { Packed(it.versionName.orEmpty(), it.versionCode.toLong()) }
     }.getOrNull()
 
     private fun apk(): File {

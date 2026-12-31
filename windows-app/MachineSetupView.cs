@@ -131,7 +131,7 @@ sealed partial class MachinePage
     private UIElement? CareCard()
     {
         if (reading is not { } r || !state.Exists) return null;
-        var free = !MachineCare.Busy; var old = r.OlderThan(MachineCare.Packed); var running = scan["state"].Text == "running";
+        var free = !MachineCare.Busy; var old = r.OlderThan(MachineCare.Build); var running = scan["state"].Text == "running";
         return Ui.Card("Look after it", null,
             Ui.Text($"Helper {r.Version}" + (old ? $". Version {MachineCare.Packed} is ready and installs by itself while the weight is off." : "")),
             old && r.CanOpen ? Ui.Btn("Update the helper now", UpdateHelper, on: free && r.SafeToUpdate) : old ? Ui.Text("This helper is too old to be updated from here. Set it up again once.", color: "Amber") : null,

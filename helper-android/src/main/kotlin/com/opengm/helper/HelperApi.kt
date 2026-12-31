@@ -10,10 +10,13 @@ import java.util.concurrent.FutureTask
 class HelperApi(private val context: Context) {
     class Reply(val status: Int, val body: JSONObject)
 
-    private val version: String = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
+    private val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+    private val version: String = installed.versionName ?: "?"
 
     fun health(): JSONObject = JSONObject()
-        .put("status", "ok").put("version", version).put("android_sdk", Build.VERSION.SDK_INT)
+        .put("status", "ok").put("version", version)
+        .put("build", @Suppress("DEPRECATION") installed.versionCode)  // apps compare this one: the version went back to 1.0.0, the build never does
+        .put("android_sdk", Build.VERSION.SDK_INT)
         .put("capabilities", JSONObject()
             .put("accessibility", SpeedianceAccessibilityService.instance != null)
             .put("touch", SpeedianceAccessibilityService.instance?.canTouch() == true)

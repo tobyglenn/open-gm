@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release to add the Windows download to, such as v1.4.23. Leave empty to test only.'
+        description: 'Release to add the Windows download to, such as v1.0.0. Leave empty to test only.'
         required: false
         default: ''
 
@@ -69,7 +69,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Use a tag such as v1.4.23.' }
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Use a tag such as v1.0.0.' }
           $app = [regex]::Match((Get-Content -Raw windows-app/OpenGM.csproj), '<Version>([\d.]+)</Version>').Groups[1].Value
           if ("v$app" -ne $env:TAG) { throw "The Windows app says $app, not $env:TAG." }
           gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern 'OpenGM-Mac-*.zip' --dir "$env:RUNNER_TEMP\mac"

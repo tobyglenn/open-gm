@@ -89,7 +89,7 @@ struct RemoteTab: View {
     private var touchIssue: some View {
         GMCard {
             Label("Touch control is off", systemImage: "hand.tap").foregroundStyle(GMTheme.amber).font(.headline)
-            Text("It stops when the Gym Monster restarts. Helper 1.4.9 and later brings it back by itself within a few minutes. Until then, only turning the weight on or off can work.")
+            Text("It stops when the Gym Monster restarts. The helper brings it back by itself within a few minutes. Until then, only turning the weight on or off can work.")
                 .font(.subheadline)
             if PackedHelper.version != nil { BigBtn("Start touch control", GMTheme.surfaceAlt, icon: "hand.tap") { sheet = .machine } }
             else { Text("If it stays off, open OpenGM on your Mac.").font(.footnote).foregroundStyle(GMTheme.textMuted) }

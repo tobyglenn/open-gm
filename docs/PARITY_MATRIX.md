@@ -4,17 +4,19 @@
   Speediance server, made-up history).
 - **Built, partly tested**: the parts that could be run here work; the note says what is left.
 
-**1.4.3.** On a real Gym Monster 2S: the weight turned on and straight back off at 8 lbs, the weight was set by voice from an iPhone, and after a real restart the Mac app brought touch control back in about 8 seconds without a keyboard. Helper updates from the Mac app were also done on that machine. Speech was otherwise tested with computer voices, with and without gym noise.
+**Version 1.0.0 is the first release.** Earlier downloads numbered 1.2.0 to 1.4.23 were tests of the same apps and are obsolete.
 
-**Earlier, for 1.4.1.** The Manager read an existing account's library, saved templates, calendar and set history. Account writes were exercised with simulated data. The encrypted transport was timed on a sleeping Android 13 Gym Monster using a temporary isolated responder and the new helper's server code. No physical control was exercised in that test. Physical controls mentioned below are earlier observations on a Gym Monster 2S running Speediance 3.17. Bluetooth, health permissions and voice control during live training are still to be checked.
+**On the machine, during those tests.** On a real Gym Monster 2S: the weight turned on and straight back off at 8 lbs, the weight was set by voice from an iPhone, and after a real restart the Mac app brought touch control back in about 8 seconds without a keyboard. Helper updates from the Mac app were also done on that machine. Speech was otherwise tested with computer voices, with and without gym noise.
+
+**Earlier.** The Manager read an existing account's library, saved templates, calendar and set history. Account writes were exercised with simulated data. The encrypted transport was timed on a sleeping Android 13 Gym Monster using a temporary isolated responder and the new helper's server code. No physical control was exercised in that test. Physical controls mentioned below are earlier observations on a Gym Monster 2S running Speediance 3.17. Bluetooth, health permissions and voice control during live training are still to be checked.
 
 ## Phone apps and Gym Monster helper
 
 | Feature | iPhone | Android | Still unproven |
 | --- | --- | --- | --- |
 | All commands per mode, chaining, "Fred", own phrases | Tested | Tested | 324 shared sentences, including ordinary talk that must do nothing, give the same result in Python, Swift and Kotlin. The full list is in [VOICE_COMMANDS.md](VOICE_COMMANDS.md) |
-| Pressing the controls | Tested | Tested | On a real Gym Monster 2S (Speediance 3.17, weight off): weight, extra weight, mode and accessory, and turning the weight on and off once at 8 lbs a side. Speediance locks the weight, mode and accessory while the weight is on. Also Pilates bands, rowing levels, flip, and assistance (Speediance's Spotter: off, I, II). From a real iPhone: weight up and down, Chain, Eccentric. Turned on and off from a real iPhone with 1.4.3. Not yet: guided workouts |
-| Auto Skip Rest | Built, partly tested | Built, partly tested | From helper 1.4.14. The helper ends every rest by itself, with all apps closed; the Mac, Windows and web hub have the switch too. It skipped rests in a real Free Lift workout on a Gym Monster 2S. Not yet: a guided workout. OpenGM looks for "End Rest" or "Skip Rest"; other wording and languages have to be taught once from Mirror |
+| Pressing the controls | Tested | Tested | On a real Gym Monster 2S (Speediance 3.17, weight off): weight, extra weight, mode and accessory, and turning the weight on and off once at 8 lbs a side. Speediance locks the weight, mode and accessory while the weight is on. Also Pilates bands, rowing levels, flip, and assistance (Speediance's Spotter: off, I, II). From a real iPhone: weight up and down, Chain, Eccentric. Turned on and off from a real iPhone. Not yet: guided workouts |
+| Auto Skip Rest | Built, partly tested | Built, partly tested | The helper ends every rest by itself, with all apps closed; the Mac, Windows and web hub have the switch too. It skipped rests in a real Free Lift workout on a Gym Monster 2S. Not yet: a guided workout. OpenGM looks for "End Rest" or "Skip Rest"; other wording and languages have to be taught once from Mirror |
 | Learning Speediance's screens by itself | On the machine | On the machine | One button in the Mac app; run it again after a Speediance update. It never turns the weight on |
 | Hot Mic, offline recognition | Built, partly tested | Built, partly tested | A real voice on the iPhone, not yet on Android. Android needs its offline English pack on the phone |
 | Voice Guard | Built, partly tested | Built, partly tested | See below |
@@ -38,7 +40,7 @@ The phone apps are in English.
 | --- | --- | --- | --- | --- |
 | Guided steps, pairing with the 6-digit code | Tested | Tested | Built, partly tested | Tested |
 | Install and update the helper | Tested | Tested | Built, partly tested | Tested |
-| Touch control back after a restart | The helper does it by itself from 1.4.9. Tested | same | same | same |
+| Touch control back after a restart | The helper does it by itself. Tested | same | same | same |
 | Start touch control by hand | Tested | Tested | Built, partly tested | Tested |
 | Scan Speediance's screens | Tested | Built, partly tested | Built, partly tested | Built, not tested |
 | Set up the StickS3 | Tested | A Razr checked a real Stick. A real installation is tested against a pretend Stick only | Not possible, see below | Not available |
@@ -49,7 +51,7 @@ If a box with a pairing code is open while something else pairs, Android 16 can 
 
 ## The Hub's pages on a phone
 
-From 1.4.22 a phone doesn't need a computer. Paired with a Mac or PC, it shows and changes what that computer holds. Without one, Open Manager runs inside the app. See `phone-hub/README.md`.
+A phone doesn't need a computer. Paired with a Mac or PC, it shows and changes what that computer holds. Without one, Open Manager runs inside the app. See `phone-hub/README.md`.
 
 - **Simulator**: used in the iOS simulator against a pretend Speediance with made-up history.
 - **Real phone**: opened and used on a Motorola Razr, with the same made-up history on a computer.
@@ -80,8 +82,8 @@ An automatic test uses the real window on a Windows PC at GitHub, with a made-up
 | Job | Mac | Windows |
 | --- | --- | --- |
 | Today, calendar, workouts, progress, coach, community, notes, archive, food, exports, themes | Yes | Yes |
-| Sign in to Speediance inside the app | Yes | Yes, from 1.4.23 |
-| Buttons and typed commands for the Gym Monster | Yes | Yes, from 1.4.23 |
+| Sign in to Speediance inside the app | Yes | Yes |
+| Buttons and typed commands for the Gym Monster | Yes | Yes |
 | Auto Skip Rest, on-screen panels, extra weight for chain and eccentric | Yes | Yes |
 | Set up a Gym Monster and keep its helper up to date | Yes | Yes |
 | Approve phones that ask to connect | Yes | Yes |

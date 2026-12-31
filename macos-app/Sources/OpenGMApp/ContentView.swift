@@ -444,7 +444,7 @@ struct PairingView: View {
                 )).toggleStyle(.switch).disabled(ctrl.isBusyADB)
                 Text(ctrl.helperEncrypted
                      ? "Encrypted Wi-Fi verifies the helper before sending commands. Use the address and port shown by the helper. If verification fails, the connection stops."
-                     : "Original Wi-Fi works with Helper 1.3.9. Your pairing code, commands and workout data travel unencrypted. Use only private Wi-Fi you trust.")
+                     : "With Original Wi-Fi your pairing code, commands and workout data travel unencrypted. Use only private Wi-Fi you trust.")
                     .font(.callout).foregroundStyle(ctrl.helperEncrypted ? MacTheme.muted : MacTheme.amber)
                     .fixedSize(horizontal: false, vertical: true)
                 if ctrl.setupFailed { statusLine }

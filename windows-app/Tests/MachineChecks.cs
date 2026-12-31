@@ -11,25 +11,26 @@ static class MachineChecks
         check(list.SequenceEqual([new Seen("adb-A", true, "192.168.1.5", 37123), new Seen("adb-A", false, "192.168.1.5", 41234)]), "Announced machines");
 
         J Json(string s) => new(System.Text.Json.Nodes.JsonNode.Parse(s));
-        HelperReading Reading(string version = "1.4.8", string on = "\"accessibility\":true,\"touch\":true,\"remote_care\":true", string state = "{\"weight_on\":false}", string scan = "{}") =>
-            HelperReading.From(Json("{\"version\":\"" + version + "\",\"capabilities\":{" + on + "}}"), Json(state), Json(scan));
+        HelperReading Reading(int build = 38, string on = "\"accessibility\":true,\"touch\":true,\"remote_care\":true", string state = "{\"weight_on\":false}", string scan = "{}") =>
+            HelperReading.From(Json("{\"version\":\"1.0.0\"" + (build > 0 ? $",\"build\":{build}" : "") + ",\"capabilities\":{" + on + "}}"), Json(state), Json(scan));
         const string off = "\"accessibility\":true,\"touch\":false,\"remote_care\":true";
         var now = new DateTime(2026, 12, 30); DateTime? recent = now.AddDays(-1);
-        check(CareRules.Next(Reading(), "1.4.8", recent, now) == null, "Nothing to do");
-        check(CareRules.Next(Reading("1.4.7"), "1.4.10", recent, now) == CareJob.Update, "Update when newer");
-        check(CareRules.Next(Reading("1.4.10"), "1.4.9", recent, now) == null, "Never install an older helper");
-        check(CareRules.Next(Reading("1.4.7", state: "{\"weight_on\":true,\"page\":\"home\"}"), "1.4.8", recent, now) == null, "No update with the weight on");
-        check(CareRules.Next(Reading("1.4.7", state: "{\"weight_on\":null}"), "1.4.8", recent, now) == null, "No update while the weight is not known");
-        check(CareRules.Next(Reading("1.4.7", state: "{\"page\":\"home\"}"), "1.4.8", recent, now) == CareJob.Update, "Update on the home page");
-        check(CareRules.Next(Reading("1.4.7", scan: "{\"state\":\"running\"}"), "1.4.8", recent, now) == null, "No update during a scan");
-        check(CareRules.Next(Reading(on: off), "1.4.8", recent, now) == CareJob.Touch, "Touch control comes back");
-        check(CareRules.Next(Reading(on: off + ",\"self_care\":true"), "1.4.8", recent, now) == null, "A helper that can do it itself is left to it");
-        check(CareRules.Next(Reading(on: "\"accessibility\":true,\"touch\":false"), "1.4.8", recent, now) == null, "An old helper cannot be reached");
-        check(CareRules.Next(Reading(), "1.4.8", now.AddDays(-4), now) == CareJob.Pairing && CareRules.Next(Reading(), "1.4.8", null, now) == CareJob.Pairing, "Connect before Android forgets this PC");
+        check(CareRules.Next(Reading(), 38, recent, now) == null, "Nothing to do");
+        check(CareRules.Next(Reading(37), 40, recent, now) == CareJob.Update, "Update when newer");
+        check(CareRules.Next(Reading(40), 39, recent, now) == null, "Never install an older helper");
+        check(CareRules.Next(Reading(0), 32, recent, now) == CareJob.Update, "1.0.0 replaces the test versions numbered above it");
+        check(CareRules.Next(Reading(37, state: "{\"weight_on\":true,\"page\":\"home\"}"), 38, recent, now) == null, "No update with the weight on");
+        check(CareRules.Next(Reading(37, state: "{\"weight_on\":null}"), 38, recent, now) == null, "No update while the weight is not known");
+        check(CareRules.Next(Reading(37, state: "{\"page\":\"home\"}"), 38, recent, now) == CareJob.Update, "Update on the home page");
+        check(CareRules.Next(Reading(37, scan: "{\"state\":\"running\"}"), 38, recent, now) == null, "No update during a scan");
+        check(CareRules.Next(Reading(on: off), 38, recent, now) == CareJob.Touch, "Touch control comes back");
+        check(CareRules.Next(Reading(on: off + ",\"self_care\":true"), 38, recent, now) == null, "A helper that can do it itself is left to it");
+        check(CareRules.Next(Reading(on: "\"accessibility\":true,\"touch\":false"), 38, recent, now) == null, "An old helper cannot be reached");
+        check(CareRules.Next(Reading(), 38, now.AddDays(-4), now) == CareJob.Pairing && CareRules.Next(Reading(), 38, null, now) == CareJob.Pairing, "Connect before Android forgets this PC");
         check(CareRules.Delay(0).TotalSeconds == 20 && CareRules.Delay(9).TotalSeconds == 1800, "Waits longer after failures");
 
         // A pretend Gym Monster behind a pretend adb.
-        var log = new List<string>(); var version = "1.4.7"; var touch = false; var install = "Performing Streamed Install\nSuccess"; var paired = true;
+        var log = new List<string>(); var version = 37; var touch = false; var install = "Performing Streamed Install\nSuccess"; var paired = true;
         Task<(int, string)> Fake(string[] a, double _)
         {
             var line = string.Join(' ', a); log.Add(line);
@@ -49,7 +50,7 @@ static class MachineChecks
                 _ => (0, ""),
             });
         }
-        (int, string) Installed() { if (install.EndsWith("Success")) version = "1.4.8"; return (install.EndsWith("Success") ? 0 : 1, install); }
+        (int, string) Installed() { if (install.EndsWith("Success")) version = 38; return (install.EndsWith("Success") ? 0 : 1, install); }
         (int, string) Touched() { touch = true; return (0, ""); }
         var link = new MachineLink(Fake, _ => Task.CompletedTask);
         await link.Pair("192.168.1.5", 37123, "123 456"); check(true, "Pairs with a code typed with a space");
@@ -67,15 +68,15 @@ static class MachineChecks
 
         var doors = new List<bool>(); Task<bool> Open(bool on) { doors.Add(on); return Task.FromResult(true); }
         Task<HelperReading?> Read() => Task.FromResult<HelperReading?>(Reading(version, touch ? "\"accessibility\":true,\"touch\":true,\"remote_care\":true" : off));
-        version = "1.4.7"; touch = false; log.Clear();
-        await link.Care(CareJob.Update, "192.168.1.5", "h.apk", "1.4.8", Open, Read);
-        check(version == "1.4.8" && touch && doors.SequenceEqual([true, false]) && log[^1] == "disconnect 192.168.1.5:41234", "Updates, starts touch control and closes the door");
+        version = 37; touch = false; log.Clear();
+        await link.Care(CareJob.Update, "192.168.1.5", "h.apk", 38, Open, Read);
+        check(version == 38 && touch && doors.SequenceEqual([true, false]) && log[^1] == "disconnect 192.168.1.5:41234", "Updates, starts touch control and closes the door");
         doors.Clear(); install = "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]";
-        await Fails(() => link.Care(CareJob.Update, "192.168.1.5", "h.apk", "1.4.9", Open, Read), "someone else"); check(doors.SequenceEqual([true, false]), "Closes the door after a failure");
+        await Fails(() => link.Care(CareJob.Update, "192.168.1.5", "h.apk", 39, Open, Read), "someone else"); check(doors.SequenceEqual([true, false]), "Closes the door after a failure");
         doors.Clear(); log.Clear();
-        await Fails(() => link.Care(CareJob.Update, "192.168.1.5", "h.apk", "1.4.9", Open, () => Task.FromResult<HelperReading?>(Reading(state: "{\"weight_on\":true}"))), "weight is off"); check(!log.Any(l => l.Contains("install")), "Checks the weight again just before installing");
-        paired = false; doors.Clear(); await Fails(() => link.Care(CareJob.Touch, "192.168.1.5", "h.apk", "1.4.8", Open, Read), "does not know this PC"); check(doors.SequenceEqual([true, false]), "Closes the door when refused");
-        doors.Clear(); await Fails(() => link.Care(CareJob.Touch, "192.168.1.5", "", "", on => { doors.Add(on); return Task.FromResult(false); }, Read), "did not open"); check(doors.SequenceEqual([true]), "Does nothing when the helper says no");
+        await Fails(() => link.Care(CareJob.Update, "192.168.1.5", "h.apk", 39, Open, () => Task.FromResult<HelperReading?>(Reading(state: "{\"weight_on\":true}"))), "weight is off"); check(!log.Any(l => l.Contains("install")), "Checks the weight again just before installing");
+        paired = false; doors.Clear(); await Fails(() => link.Care(CareJob.Touch, "192.168.1.5", "h.apk", 38, Open, Read), "does not know this PC"); check(doors.SequenceEqual([true, false]), "Closes the door when refused");
+        doors.Clear(); await Fails(() => link.Care(CareJob.Touch, "192.168.1.5", "", 0, on => { doors.Add(on); return Task.FromResult(false); }, Read), "did not open"); check(doors.SequenceEqual([true]), "Does nothing when the helper says no");
 
         if (Environment.GetEnvironmentVariable("OPENGM_LIVE_ADB") is { Length: > 0 } file) await Live(file, check);
     }

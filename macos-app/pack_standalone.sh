@@ -64,7 +64,10 @@ for a in helper-android:open-gm-helper mobile-android:open-gm-voice; do
   if [ "$package" = com.opengm.helper ] && [ -f "$RES/../Info.plist" ]; then
     version="$("$SDK/build-tools/34.0.0/aapt2" dump badging "$apk" | sed -n "s/^package: .*versionName='\\([^']*\\)'.*/\\1/p")"
     [ -n "$version" ] || { echo "Missing helper version." >&2; exit 1; }
+    build="$("$SDK/build-tools/34.0.0/aapt2" dump badging "$apk" | sed -n "s/^package: .*versionCode='\\([0-9]*\\)'.*/\\1/p")"
+    [ -n "$build" ] || { echo "Missing helper build number." >&2; exit 1; }
     plutil -insert OpenGMHelperVersion -string "$version" "$RES/../Info.plist"
+    plutil -insert OpenGMHelperBuild -string "$build" "$RES/../Info.plist"
   fi
   cp "$apk" "$RES/android/${a##*:}.apk"
 done

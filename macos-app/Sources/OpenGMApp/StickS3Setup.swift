@@ -548,7 +548,7 @@ struct StickS3Sheet: View {
             if step == .move || ctrl.helperInstalled {
                 DisclosureGroup("Help connecting to the Gym Monster") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Use a data cable and Helper 1.4.8 or later. On the machine, allow USB access and choose Always use if offered.")
+                        Text("Use a data cable. On the machine, allow USB access and choose Always use if offered.")
                         Text("To open Helper, return to the Speediance home screen with resistance off.")
                         Button("Open Helper on Gym Monster") {
                             opening = true

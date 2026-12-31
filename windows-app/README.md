@@ -19,7 +19,7 @@ emulator. It has not yet run with a real Gym Monster.
 ## Connect the Gym Monster and phone
 
 Open **Gym Monster → Change the connection** to choose the helper mode.
-Original Wi-Fi works with Helper 1.3.9 and is selected by default. The
+Original Wi-Fi is selected by default. The
 pairing code, commands and workout data travel unencrypted, so use only
 a private network you trust. **Use encrypted Wi-Fi** verifies a current
 helper using the same address and port. Select **Connect** to save.

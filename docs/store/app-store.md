@@ -55,6 +55,6 @@ The audio background mode supports hands-free listening during user-started sets
 
 ## Owner checklist
 
-- Bundle `com.imobuild.opengmvoice`, minimum iOS or iPadOS 17. Verify the next build number in App Store Connect. Export and validate the current distribution IPA with an authorized account. The older 1.1.0 export does not contain these changes.
+- Bundle `com.imobuild.opengmvoice`, minimum iOS or iPadOS 17. Verify the next build number in App Store Connect. Export and validate the current distribution IPA with an authorized account. Test builds from before 1.0.0 are obsolete.
 - Use the current nine 6.9-inch iPhone captures at 1320 × 2868 and nine 13-inch iPad captures at 2752 × 2064 from the release evidence. They contain sample data. Refresh any changed screens before upload.
 - Publish the matching privacy policy and setup guide before submission. Check the support contact and confirm what additional review access or hardware Apple needs. Resolve the [compliance checklist](COMPLIANCE.md), including data disclosures, Speediance authorization and safety testing. Do not paste test instructions that rely on unarranged equipment.

@@ -450,10 +450,10 @@ private struct DevicesSheet: View {
                 .disabled(remote.nearbyName != nil || remote.changingConnectionUnsafe)
                 .accessibilityIdentifier("machineWiFi")
                 if draft.helper_encrypted {
-                    Text("Encrypted uses verified HTTPS with Open GM Helper 1.4 or later. It never falls back to Original.")
+                    Text("Encrypted uses verified HTTPS with Open GM Helper. It never falls back to Original.")
                         .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("encryptedWiFiNotice")
                 } else {
-                    Text("Original works with Helper 1.3.9. Use trusted home Wi-Fi only. The pairing code, commands, overlay notes, screen and audio travel unencrypted.")
+                    Text("Use Original on trusted home Wi-Fi only. The pairing code, commands, overlay notes, screen and audio travel unencrypted.")
                         .font(.footnote).foregroundStyle(GMTheme.amber).accessibilityIdentifier("originalWiFiNotice")
                 }
                 TextField("Local address or host name", text: $draft.helper_host).keyboardType(.URL)
@@ -465,7 +465,7 @@ private struct DevicesSheet: View {
                 SecureField("Pairing code", text: Binding(get: { draft.helper_token }, set: { draft.helper_token = $0; editedCode = true }))
                     .accessibilityIdentifier("helperToken")
             } header: { Text("Gym Monster") } footer: {
-                Text("Use the address and code from Open GM Helper. For Bluetooth only, enter just the code and confirm system pairing with Helper 1.4 or later. Open Manager always uses HTTPS.")
+                Text("Use the address and code from Open GM Helper. For Bluetooth only, enter just the code and confirm system pairing. Open Manager always uses HTTPS.")
             }
 
             Section {

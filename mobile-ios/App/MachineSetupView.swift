@@ -131,7 +131,7 @@ struct MachineSetupSheet: View {
 
     @ViewBuilder private var care: some View {
         if let r = setup.reading {
-            let old = r.older(than: PackedHelper.version)
+            let old = r.older(than: PackedHelper.build)
             Text("Helper \(r.version)" + (old ? ". Version \(PackedHelper.version ?? "") is ready to install." : "")).accessibilityIdentifier("setupVersion")
             if old && r.canOpen {
                 if !r.safeToUpdate { Text("Turn the weight off or go to Speediance's home page first.").font(.footnote).foregroundStyle(GMTheme.amber) }

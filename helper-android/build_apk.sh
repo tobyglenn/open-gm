@@ -47,5 +47,6 @@ fi
 
 "$BT/apksigner" verify "$OUT/open-gm-helper-debug.apk"
 # The iPhone app reads the version from here, because it cannot open an APK.
-sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$DIR/AndroidManifest.xml" | head -1 > "$OUT/open-gm-helper.version"
+# Version and build number, for the apps that pack this helper.
+echo "$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$DIR/AndroidManifest.xml" | head -1) $(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' "$DIR/AndroidManifest.xml" | head -1)" > "$OUT/open-gm-helper.version"
 ls -lh "$OUT/open-gm-helper-debug.apk"
